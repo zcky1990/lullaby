@@ -14,6 +14,10 @@ import "@/chrome.css";
 // Terakhir: aturan scroll menimpa default sehingga gaya scrollbar konsisten di
 // semua panel (lihat `web/src/scroll.css`).
 import "@/scroll.css";
+// Sistem ikon (ukuran/ketebalan/gaya). Diimpor setelah `index.css` supaya
+// `stroke-width` gabungan menang atas aturan lama di sana — lihat header
+// `web/src/icons.css`.
+import "@/icons.css";
 
 installZoomShortcuts();
 installLayoutShortcut();

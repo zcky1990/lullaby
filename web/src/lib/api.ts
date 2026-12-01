@@ -481,6 +481,7 @@ export interface UiPreferences {
   chatFontSize?: number;
   iconSize?: "sm" | "md" | "lg";
   iconWeight?: "light" | "regular" | "bold";
+  iconStyle?: "outline" | "rounded" | "toon" | "pixel" | "neon";
   language?: "id" | "en";
 }
 

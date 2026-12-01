@@ -16,7 +16,7 @@ Section nav di aside (`GlobalSettingsPanel`):
 
 | Section             | Isi                                                                              |
 | ------------------- | -------------------------------------------------------------------------------- |
-| Appearance & Editor | Tema, font aplikasi/chat, ukuran font chat, icon, Monaco theme                   |
+| Appearance & Editor | Tema, font aplikasi/chat, ukuran font chat, ikon (ukuran, ketebalan, **gaya**), Monaco theme |
 | LLM Providers       | CRUD provider global                                                             |
 | Roles               | Persona + optional provider                                                      |
 | Prompts             | Override system prompt Build, Plan, dan generate-ticket                          |
@@ -133,6 +133,11 @@ Preferensi tampilan (tema, font aplikasi/editor/chat, ukuran, ikon) disimpan ke 
 `app_settings.ui_preferences` melalui `GET/PUT /api/settings/ui`, dengan `localStorage` sebagai
 cache awal. Ini penting karena origin webview desktop memakai port loopback yang bisa berubah tiap
 launch.
+
+Ikon punya tiga preferensi terpisah — `iconSize` (`sm`/`md`/`lg`), `iconWeight`
+(`light`/`regular`/`bold`), dan `iconStyle` (`outline`/`rounded`/`toon`/`pixel`/`neon`). `iconStyle`
+divalidasi `UiPreferencesInput` (strict) dan diterapkan CSS lewat `data-icon-style` di `<html>`;
+detail mekanisme + cara menambah gaya: [icon-style.md](icon-style.md).
 
 Preferensi lain masih disimpan di `localStorage` browser/webview, misalnya:
 

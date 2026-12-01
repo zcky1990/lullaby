@@ -334,6 +334,7 @@ export const UiPreferencesInput = z
     chatFontSize: z.number().int().min(10).max(32).optional(),
     iconSize: z.enum(["sm", "md", "lg"]).optional(),
     iconWeight: z.enum(["light", "regular", "bold"]).optional(),
+    iconStyle: z.enum(["outline", "rounded", "toon", "pixel", "neon"]).optional(),
     language: z.enum(["id", "en"]).optional(),
   })
   .strict();

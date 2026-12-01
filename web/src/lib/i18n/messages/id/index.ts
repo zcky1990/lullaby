@@ -6,6 +6,7 @@ import { docStudio } from "./docStudio";
 import { documents } from "./documents";
 import { explorer } from "./explorer";
 import { git } from "./git";
+import { icons } from "./icons";
 import { language } from "./language";
 import { nav } from "./nav";
 import { review } from "./review";
@@ -25,6 +26,7 @@ export const id: MessageDict = {
   ...documents,
   ...explorer,
   ...git,
+  ...icons,
   ...review,
   ...settings,
   ...settingsAdvanced,

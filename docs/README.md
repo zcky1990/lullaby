@@ -26,6 +26,7 @@ pengguna maupun developer.
 | [features/chat-thinking.md](features/chat-thinking.md) | Proses berpikir chat (collapsible) + aturan buka/tutup   |
 | [features/tab-layout.md](features/tab-layout.md)     | Urutan tab (drag & drop, `Alt+←/→`) + split view dua editor group (ala VS Code) |
 | [features/ui-scroll.md](features/ui-scroll.md)       | Scrollbar, scroll chaining, dan gutter (satu sumber di `scroll.css`) |
+| [features/icon-style.md](features/icon-style.md)     | Gaya ikon (garis/lembut/toon/piksel/neon) di Global Settings |
 | [features/autoskill.md](features/autoskill.md)       | Slash `/autoskill` → npx autoskills di workspace          |
 | [features/code-review.md](features/code-review.md)   | Builtin `/code-review` (Plan + git context)               |
 | [features/git-terminal.md](features/git-terminal.md) | Git CLI UI dan terminal PTY                               |

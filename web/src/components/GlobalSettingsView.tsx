@@ -1,6 +1,18 @@
 import type { ReactNode } from "react";
 import { Suspense, lazy, useEffect, useState, useSyncExternalStore } from "react";
-import { Contrast, Monitor, Moon, Sun, Wand2 } from "lucide-react";
+import {
+  Contrast,
+  GitBranch,
+  MessageSquare,
+  Monitor,
+  Moon,
+  Settings2,
+  Sparkles,
+  SquareTerminal,
+  Sun,
+  Users,
+  Wand2,
+} from "lucide-react";
 import type { GlobalSection } from "@/components/GlobalSettingsPanel";
 import { LanguageSettings } from "@/components/LanguageSettings";
 import {
@@ -9,6 +21,7 @@ import {
   type EditorFont,
   type EditorTheme,
   type IconSize,
+  type IconStyle,
   type IconWeight,
   type Theme,
   type ThemePreset,
@@ -159,6 +172,17 @@ const ICON_WEIGHT_OPTIONS: { id: IconWeight; labelKey: string }[] = [
   { id: "regular", labelKey: "settings.global.iconWeight.regular" },
   { id: "bold", labelKey: "settings.global.iconWeight.bold" },
 ];
+
+// Urutan = urutan di `web/src/icons.css` (dijaga `web/src/lib/icon-style.test.ts`).
+const ICON_STYLE_OPTIONS: { id: IconStyle; labelKey: string; hintKey: string }[] = [
+  { id: "outline", labelKey: "icons.style.outline", hintKey: "icons.style.outlineHint" },
+  { id: "rounded", labelKey: "icons.style.rounded", hintKey: "icons.style.roundedHint" },
+  { id: "toon", labelKey: "icons.style.toon", hintKey: "icons.style.toonHint" },
+  { id: "pixel", labelKey: "icons.style.pixel", hintKey: "icons.style.pixelHint" },
+  { id: "neon", labelKey: "icons.style.neon", hintKey: "icons.style.neonHint" },
+];
+
+const ICON_PREVIEW = [Sparkles, MessageSquare, Settings2, SquareTerminal, GitBranch, Users];
 
 const EDITOR_THEME_OPTIONS: { id: EditorTheme; labelKey: string; icon: typeof Sun }[] = [
   { id: "auto", labelKey: "settings.global.editorTheme.auto", icon: Wand2 },
@@ -537,7 +561,14 @@ function ChatSettings() {
 
 function IconSettings() {
   const { t } = useI18n();
-  const { iconSize, setIconSize, iconWeight, setIconWeight } = useTheme();
+  const {
+    iconSize,
+    setIconSize,
+    iconWeight,
+    setIconWeight,
+    iconStyle,
+    setIconStyle,
+  } = useTheme();
   return (
     <Section
       title={t("settings.global.icons.title")}
@@ -576,6 +607,34 @@ function IconSettings() {
             </SelectContent>
           </Select>
         </Field>
+        <Field label={t("icons.style")}>
+          <Select value={iconStyle} onValueChange={(value) => setIconStyle(value as IconStyle)}>
+            <SelectTrigger size="sm" className="w-40" aria-label={t("icons.style")}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectGroup>
+                {ICON_STYLE_OPTIONS.map((option) => (
+                  <SelectItem key={option.id} value={option.id} title={t(option.hintKey)}>
+                    {t(option.labelKey)}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+        </Field>
+      </div>
+      <p className="max-w-md text-xs text-muted-foreground">{t("icons.styleHint")}</p>
+      <div className="flex flex-col gap-2">
+        <span className="text-xs text-muted-foreground">{t("icons.preview")}</span>
+        <div
+          aria-hidden="true"
+          className="flex w-fit items-center gap-3 rounded-md border bg-muted/30 px-3 py-2"
+        >
+          {ICON_PREVIEW.map((Icon, index) => (
+            <Icon key={index} className="size-4" />
+          ))}
+        </div>
       </div>
     </Section>
   );

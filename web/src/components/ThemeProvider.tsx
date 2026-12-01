@@ -9,6 +9,7 @@ export type AppFont = "system" | "inter" | "manrope" | "jetbrains";
 export type EditorFont = "jetbrains" | "fira" | "menlo" | "consolas" | "monospace";
 export type IconSize = "sm" | "md" | "lg";
 export type IconWeight = "light" | "regular" | "bold";
+export type IconStyle = "outline" | "rounded" | "toon" | "pixel" | "neon";
 
 const STORAGE_KEY = "rnd.theme:v1";
 const EDITOR_KEY = "rnd.editorTheme:v1";
@@ -20,6 +21,7 @@ const CHAT_FONT_KEY = "rnd.chatFont:v1";
 const CHAT_FONT_SIZE_KEY = "rnd.chatFontSize:v1";
 const ICON_SIZE_KEY = "rnd.iconSize:v1";
 const ICON_WEIGHT_KEY = "rnd.iconWeight:v1";
+const ICON_STYLE_KEY = "rnd.iconStyle:v1";
 
 export const APP_FONT_STACKS: Record<AppFont, string> = {
   system:
@@ -60,6 +62,8 @@ interface ThemeContextValue {
   setIconSize: (size: IconSize) => void;
   iconWeight: IconWeight;
   setIconWeight: (weight: IconWeight) => void;
+  iconStyle: IconStyle;
+  setIconStyle: (style: IconStyle) => void;
 }
 
 const ThemeContext = createContext<ThemeContextValue>({
@@ -85,6 +89,8 @@ const ThemeContext = createContext<ThemeContextValue>({
   setIconSize: () => {},
   iconWeight: "regular",
   setIconWeight: () => {},
+  iconStyle: "outline",
+  setIconStyle: () => {},
 });
 
 function readTheme(): Theme {
@@ -170,6 +176,13 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const [iconWeight, setIconWeightState] = useState<IconWeight>(() =>
     readString(ICON_WEIGHT_KEY, ["light", "regular", "bold"] as const, "regular")
   );
+  const [iconStyle, setIconStyleState] = useState<IconStyle>(() =>
+    readString(
+      ICON_STYLE_KEY,
+      ["outline", "rounded", "toon", "pixel", "neon"] as const,
+      "outline",
+    )
+  );
   const [hydrated, setHydrated] = useState(false);
   const [systemDark, setSystemDark] = useState<boolean>(() =>
     typeof window !== "undefined"
@@ -213,6 +226,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     document.documentElement.dataset.iconWeight = iconWeight;
   }, [iconWeight]);
+
+  useEffect(() => {
+    document.documentElement.dataset.iconStyle = iconStyle;
+  }, [iconStyle]);
 
   const setTheme = (next: Theme) => {
     setThemeState(next);
@@ -304,6 +321,15 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  const setIconStyle = (next: IconStyle) => {
+    setIconStyleState(next);
+    try {
+      localStorage.setItem(ICON_STYLE_KEY, next);
+    } catch {
+      // ignore
+    }
+  };
+
   useEffect(() => {
     let cancelled = false;
     api
@@ -320,6 +346,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         if (preferences.chatFontSize) setChatFontSize(preferences.chatFontSize);
         if (preferences.iconSize) setIconSize(preferences.iconSize);
         if (preferences.iconWeight) setIconWeight(preferences.iconWeight);
+        if (preferences.iconStyle) setIconStyle(preferences.iconStyle);
       })
       .catch(() => {
         // backend unavailable; keep local preferences
@@ -347,6 +374,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
           chatFontSize,
           iconSize,
           iconWeight,
+          iconStyle,
         })
         .catch(() => {
           // keep localStorage as fallback
@@ -365,6 +393,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     chatFontSize,
     iconSize,
     iconWeight,
+    iconStyle,
   ]);
 
   const resolvedEditorTheme =
@@ -395,6 +424,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         setIconSize,
         iconWeight,
         setIconWeight,
+        iconStyle,
+        setIconStyle,
       }}
     >
       {children}

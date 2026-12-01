@@ -1,0 +1,109 @@
+/*
+ * Sistem ikon: ukuran, ketebalan, dan **gaya** (style).
+ *
+ * Tiga preferensi di `ThemeProvider` menulis atribut di `<html>`:
+ *   - `data-icon-size`   → `sm` | `md` | `lg`   (diatur di `index.css`)
+ *   - `data-icon-weight` → `light` | `regular` | `bold`
+ *   - `data-icon-style`  → `outline` | `rounded` | `toon` | `pixel` | `neon`
+ *
+ * Kenapa ketebalan dipindah ke variabel: gaya butuh menambah/mengurangi
+ * ketebalan *di atas* pilihan weight. Kalau kedua aturan menulis
+ * `stroke-width` langsung dengan spesifisitas sama (`html[data-icon-*] svg.lucide`
+ * = 0,2,2), berkas yang diimpor terakhir menang dan salah satu preferensi
+ * diabaikan. Jadi weight menulis `--icon-stroke-base`, gaya menulis
+ * `--icon-style-stroke-extra`, dan satu aturan menggabungkannya dengan `calc()`.
+ *
+ * Berkas ini diimpor **setelah** `index.css` (`web/src/main.tsx`), sehingga
+ * aturan gabungan menang atas `stroke-width` lama di `index.css` tanpa
+ * `!important`.
+ *
+ * Cakupan sengaja hanya `svg.lucide`: logo brand, diagram Mermaid, dan ikon di
+ * dalam Monaco tidak ikut berubah. Filter hanya dipakai gaya yang memang butuh
+ * (`toon`, `neon`) supaya ikon biasa tidak membayar biaya compositing.
+ */
+
+:root {
+  --icon-stroke-base: 2;
+  --icon-style-stroke-extra: 0;
+  --icon-style-cap: round;
+  --icon-style-join: round;
+  --icon-style-filter: none;
+  --icon-style-render: auto;
+}
+
+/* Weight → ketebalan dasar. */
+html[data-icon-weight="light"] {
+  --icon-stroke-base: 1.5;
+}
+
+html[data-icon-weight="regular"] {
+  --icon-stroke-base: 2;
+}
+
+html[data-icon-weight="bold"] {
+  --icon-stroke-base: 2.5;
+}
+
+/* Gaya → karakter stroke (dan efek visual opsional). */
+
+/* Default: garis lucide apa adanya. */
+html[data-icon-style="outline"] {
+  --icon-style-stroke-extra: 0;
+  --icon-style-cap: round;
+  --icon-style-join: round;
+  --icon-style-filter: none;
+  --icon-style-render: auto;
+}
+
+/* Lembut: lebih tipis, sudut membulat, tanpa bayangan. */
+html[data-icon-style="rounded"] {
+  --icon-style-stroke-extra: -0.35;
+  --icon-style-cap: round;
+  --icon-style-join: round;
+  --icon-style-filter: none;
+  --icon-style-render: auto;
+}
+
+/*
+ * Toon: garis tebal + halo tipis (drop-shadow 0 blur memakai `currentColor`
+ * sehingga terbaca sebagai outline) + bayangan stiker. Efeknya seperti ikon
+ * kartun yang ditempel, bukan garis datar.
+ */
+html[data-icon-style="toon"] {
+  --icon-style-stroke-extra: 0.9;
+  --icon-style-cap: round;
+  --icon-style-join: round;
+  --icon-style-filter:
+    drop-shadow(0 0 0.5px currentColor)
+    drop-shadow(0 1px 1.5px rgb(0 0 0 / 0.35));
+  --icon-style-render: auto;
+}
+
+/* Piksel/retro: ujung kotak, sambungan tajam, antialias dimatikan. */
+html[data-icon-style="pixel"] {
+  --icon-style-stroke-extra: 0.25;
+  --icon-style-cap: butt;
+  --icon-style-join: miter;
+  --icon-style-filter: none;
+  --icon-style-render: crispEdges;
+}
+
+/* Neon: sedikit lebih tebal + glow dua lapis dari warna teks. */
+html[data-icon-style="neon"] {
+  --icon-style-stroke-extra: 0.4;
+  --icon-style-cap: round;
+  --icon-style-join: round;
+  --icon-style-filter:
+    drop-shadow(0 0 1.5px currentColor)
+    drop-shadow(0 0 4px currentColor);
+  --icon-style-render: auto;
+}
+
+/* Satu aturan gabungan: weight + extra gaya. */
+html[data-icon-style] svg.lucide {
+  stroke-width: calc(var(--icon-stroke-base) + var(--icon-style-stroke-extra));
+  stroke-linecap: var(--icon-style-cap);
+  stroke-linejoin: var(--icon-style-join);
+  filter: var(--icon-style-filter);
+  shape-rendering: var(--icon-style-render);
+}
