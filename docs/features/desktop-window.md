@@ -120,6 +120,23 @@ Aturan yang relevan untuk `src/desktop/window.ts`:
 - Handler berjalan dengan permission proses (`--allow-*` di-bake saat compile),
   jadi input webview wajib divalidasi di sisi Deno. Contoh: `setWindowTitle`
   memotong judul ke 200 karakter dan menolak string kosong.
+- Handler **wajib** mengembalikan `Promise` (signature runtime:
+  `(...args: any[]) => Promise<unknown>`). Lihat
+  [Kendala type-check](#kendala-type-check-deno-check---desktop).
+
+## Kendala type-check (`deno check --desktop`)
+
+Dua kegagalan yang mudah terulang di berkas ini. Keduanya **tidak terlihat** oleh
+`deno test` biasa, karena `Deno.BrowserWindow` tidak ada di runtime test:
+
+| Gejala | Sebab | Perbaikan |
+| ------ | ----- | --------- |
+| `TS2322: Type 'Timeout' is not assignable to type 'number'` | `setTimeout` mengembalikan `number` pada type lib Deno, tetapi `Timeout` bila type lib lain (mis. dependency ber-`@types/node`) ikut termuat | handle timer ditulis `ReturnType<typeof setTimeout>` (`type TimerHandle`), bukan `number` |
+| `TS2345: Type 'boolean' is not assignable to type 'Promise<unknown>'` | `win.bind()` bertipe `(this: BrowserWindow, ...args: any[]) => Promise<unknown>`; handler yang mengembalikan nilai primitif ditolak | jadikan handler `async` (atau bungkus `Promise.resolve(...)`) |
+
+Penjaganya `test/desktop-window.test.ts`: membaca sumber `window.ts` dan gagal
+bila pola lama kembali (handle timer `number`, handler `bind` mengembalikan
+boolean literal, atau `new Deno.BrowserWindow()` lebih dari satu kali).
 
 ## Pemakaian di Lullaby
 
@@ -147,7 +164,7 @@ Windows/Linux**, dan bar HTML hanya memuat judul + dua tombol kecil.
 
 ```bash
 deno task check          # deno check --desktop main.ts
-deno task test           # termasuk test/window-state.test.ts
+deno task test           # termasuk test/window-state.test.ts, test/desktop-window.test.ts
 deno fmt --check && deno lint
 deno task dev            # uji manual: judul ikut project, ukuran/posisi bertahan
 ```

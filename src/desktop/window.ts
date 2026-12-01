@@ -18,6 +18,17 @@ const MAX_TITLE = 200;
 const SAVE_DEBOUNCE_MS = 400;
 
 /**
+ * Tipe handle timer, bukan `number`.
+ *
+ * `setTimeout` di Deno mengembalikan `number`, tetapi type lib lain yang ikut
+ * termuat (mis. `@types/node` lewat dependency) mengembalikan `Timeout`. Menulis
+ * `number` membuat `deno check --desktop` gagal dengan
+ * `TS2322: Type 'Timeout' is not assignable to type 'number'`, jadi handle
+ * diturunkan dari fungsi aslinya dan `clearTimeout` tetap menerima nilai itu.
+ */
+type TimerHandle = ReturnType<typeof setTimeout>;
+
+/**
  * Bagian API window yang dipakai di sini, sengaja longgar.
  *
  * Dokumentasi resmi (`docs.deno.com/runtime/desktop/windows/`) memuat
@@ -93,7 +104,7 @@ function liveGeometry(win: Deno.BrowserWindow, fallback: WindowGeometry): Window
  */
 function trackGeometry(win: Deno.BrowserWindow, path: string, saved: WindowGeometry): void {
   let last = saved;
-  let timer: number | undefined;
+  let timer: TimerHandle | undefined;
 
   const flush = () => {
     const next = liveGeometry(win, last);
@@ -178,7 +189,13 @@ export function createMainWindow(options: { title: string }): Deno.BrowserWindow
     async (path: unknown) => typeof path === "string" ? await directoryExists(path) : false,
   );
 
-  win.bind("setWindowTitle", (title: unknown) => {
+  /**
+   * Handler `bind()` **wajib** mengembalikan `Promise`, karena signature runtime
+   * adalah `(...args: any[]) => Promise<unknown>`. Mengembalikan `boolean` gagal
+   * type-check dengan `TS2345: Type 'boolean' is not assignable to type
+   * 'Promise<unknown>'`, jadi fungsinya `async` dan `false` otomatis dibungkus.
+   */
+  win.bind("setWindowTitle", async (title: unknown) => {
     if (typeof title !== "string") return false;
     const next = title.trim().slice(0, MAX_TITLE);
     if (next.length === 0) return false;
