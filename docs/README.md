@@ -18,6 +18,7 @@ pengguna maupun developer.
 | [ui.md](ui.md)                                       | Shell UI (activity bar, panel, tab, chat, terminal)       |
 | [data-model.md](data-model.md)                       | SQLite, `app_settings`, path data aplikasi                |
 | [api.md](api.md)                                     | Peta endpoint HTTP / WebSocket                            |
+| [features/desktop-window.md](features/desktop-window.md) | `Deno.BrowserWindow` terverifikasi: opsi, judul, geometri, matriks platform |
 | [features/documents.md](features/documents.md)       | Dokumen lokal, Docmost, Notion, Confluence                |
 | [features/doc-studio.md](features/doc-studio.md)     | Doc Studio: PRD/BRD/RFC/RCA terpandu AI + role             |
 | [features/tickets.md](features/tickets.md)           | Tiket lokal, Jira/ClickUp, Kanban (tampilan board), sync   |

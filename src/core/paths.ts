@@ -85,3 +85,15 @@ export function dbPath(): string {
 export function configPath(): string {
   return join(appDataDir(), "config.json");
 }
+
+/**
+ * Geometri window desktop terakhir (LOCAL-C7E1A4).
+ *
+ * `Deno.BrowserWindow` tidak menyimpan ukuran/posisi antar-run, jadi aplikasi
+ * yang menyimpannya sendiri di sini. Berkas terpisah dari `config.json` supaya
+ * menulis geometri tidak pernah menimpa konfigurasi pengguna.
+ * Lihat `src/desktop/window-state.ts` untuk normalisasi dan batas nilainya.
+ */
+export function windowStatePath(): string {
+  return join(appDataDir(), "window.json");
+}

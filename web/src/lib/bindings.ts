@@ -7,6 +7,8 @@ interface AppBindings {
   }>;
   chooseDirectory?: () => Promise<string | null>;
   checkDirectory?: (path: string) => Promise<boolean>;
+  /** Mirror `document.title` ke judul window native (desktop saja). */
+  setWindowTitle?: (title: string) => Promise<boolean>;
 }
 
 export function getBindings(): AppBindings | undefined {
@@ -36,5 +38,28 @@ export async function chooseWorkspaceDirectory(): Promise<string | null> {
     return typeof result === "string" && result.length > 0 ? result : null;
   } catch {
     return null;
+  }
+}
+
+/**
+ * Judul window native mengikuti judul project (LOCAL-C7E1A4).
+ *
+ * `document.title` sudah dipakai sebagai sumber utama; binding ini menutup
+ * kasus webview yang tidak meneruskan perubahan judul dokumen ke window
+ * (`src/desktop/window.ts` → `win.bind("setWindowTitle", …)`).
+ *
+ * Selalu `Promise<boolean>` dan **tidak pernah melempar**: di browser biasa
+ * binding tidak ada (return `false`), dan implementasi native boleh menolak
+ * tanpa mengganggu render.
+ */
+export async function syncWindowTitle(title: string): Promise<boolean> {
+  const bindings = getBindings();
+  if (!bindings?.setWindowTitle) return false;
+  const next = typeof title === "string" ? title.trim() : "";
+  if (next.length === 0) return false;
+  try {
+    return (await bindings.setWindowTitle(next)) === true;
+  } catch {
+    return false;
   }
 }

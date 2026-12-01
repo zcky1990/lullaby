@@ -20,15 +20,15 @@ html[data-layout="focus"] footer {
 }
 
 /*
- * Fail-safe: right chrome rail MUST stay visible in focus mode.
+ * Fail-safe: title bar MUST stay visible in focus mode.
  *
- * Rail kanan (`web/src/components/RightRail.tsx`) adalah satu-satunya tempat
+ * Title bar (`web/src/components/TitleBar.tsx`) adalah satu-satunya tempat
  * tombol Chat + keluar focus mode, jadi menyembunyikannya akan mengunci user
- * (hanya shortcut `Cmd/Ctrl+Shift+D` yang tersisa). Rail sengaja `div` (bukan
+ * (hanya shortcut `Cmd/Ctrl+Shift+D` yang tersisa). Bar sengaja `<div>` (bukan
  * `nav`/`aside`/`footer`) dan tidak memakai lebar activity bar `w-12`, supaya
  * tidak tersapu selector di atas; rule ini mendokumentasikannya dan dijaga
- * `web/src/lib/chrome-rail.test.ts`.
+ * `web/src/lib/title-bar.test.ts`.
  */
-html[data-layout="focus"] .chrome-rail {
+html[data-layout="focus"] .app-titlebar {
   display: flex;
 }
