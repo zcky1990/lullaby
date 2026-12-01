@@ -1,0 +1,134 @@
+/*
+ * Scroll — satu sumber kebenaran untuk scrollbar, scroll chaining, dan gutter.
+ *
+ * Kenapa dulu gaya scroll "kadang-kadang tidak terapply":
+ *
+ * 1. **Dua mekanisme dicampur.** Di Chromium ≥ 121 dan Firefox, begitu
+ *    `scrollbar-color`/`scrollbar-width` diset pada sebuah elemen, Chromium
+ *    *mengabaikan* `::-webkit-scrollbar` untuk elemen itu. Gaya
+ *    `::-webkit-scrollbar` yang ditulis selektif (per komponen) hanya menang
+ *    pada elemen yang cocok selektornya, jadi sebagian panel tampil styled dan
+ *    sebagian tampil native — tergantung versi mesin dan kelas yang dipakai.
+ * 2. **Spesifisitas & cakupan.** Aturan scrollbar yang ditulis per komponen
+ *    tidak otomatis berlaku untuk panel/pane baru (dokumen, split pane, dialog).
+ * 3. **Scroll chaining & gutter.** Tanpa `overscroll-behavior: contain`, scroll
+ *    "nyangkut" ke induk saat mentok; tanpa gutter, layout bergeser saat isi
+ *    bertambah dan scrollbar muncul/hilang.
+ *
+ * Aturan di file ini:
+ * - **satu mekanisme**: properti standar `scrollbar-width` + `scrollbar-color`;
+ * - fallback `::-webkit-scrollbar` hanya di dalam `@supports not (scrollbar-color: auto)`
+ *   (Safari < 18.2 / WebKit lama), sehingga tidak bertabrakan di Chromium baru;
+ * - selektor dasar memakai `:where()` → spesifisitas 0, komponen boleh menimpa
+ *   tanpa `!important` dan tanpa bergantung urutan file;
+ * - warna diturunkan dari variabel tema, jadi semua tema (light/dark/vscode/…)
+ *   otomatis ikut.
+ *
+ * Diimpor setelah `index.css` + `focus-layout.css` (lihat `web/src/main.tsx`).
+ */
+
+:root {
+  --scrollbar-size: 10px;
+  --scrollbar-thumb: color-mix(in oklab, var(--foreground) 26%, transparent);
+  --scrollbar-thumb-hover: color-mix(in oklab, var(--foreground) 44%, transparent);
+  --scrollbar-track: color-mix(in oklab, var(--foreground) 6%, transparent);
+}
+
+/*
+ * Shell aplikasi mengelola scroll sendiri (setiap panel punya scroller).
+ * Dulu `body` ikut bisa menggulir sehingga muncul scrollbar ganda dan elemen
+ * `position: sticky/fixed` meleset saat konten panjang.
+ */
+body {
+  overflow: hidden;
+}
+
+html {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+/* Semua elemen — spesifisitas 0 supaya mudah ditimpa komponen. */
+:where(*) {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+/*
+ * Fallback WebKit lama. Sengaja di dalam `@supports not (...)` agar tidak
+ * pernah aktif di mesin yang sudah mendukung `scrollbar-color` — inilah yang
+ * dulu membuat hasilnya tidak konsisten antar mesin.
+ */
+@supports not (scrollbar-color: auto) {
+  *::-webkit-scrollbar {
+    width: var(--scrollbar-size);
+    height: var(--scrollbar-size);
+  }
+
+  *::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    background-clip: content-box;
+    border: 2px solid transparent;
+    border-radius: 999px;
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background: var(--scrollbar-thumb-hover);
+    background-clip: content-box;
+  }
+
+  *::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+}
+
+/*
+ * Scroll chaining: saat panel mentok, roda mouse tidak "menular" ke parent
+ * (gejala: panel di dalam panel ikut bergulir / halaman melompat).
+ */
+:where(.overflow-y-auto, .overflow-auto, .overflow-x-auto, .overflow-scroll) {
+  overscroll-behavior: contain;
+}
+
+/*
+ * Utility untuk kode baru. `.scroll-y` sengaja memberi `scrollbar-gutter: stable`
+ * supaya lebar konten tidak berubah saat scrollbar muncul — sumber layout shift
+ * yang paling sering terlihat di panel daftar.
+ */
+.scroll-y {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.scroll-x {
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+
+.scroll-pane {
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+/*
+ * xterm menggambar slider sendiri (`web/src/index.css` →
+ * `.xterm-scrollable-element > .scrollbar > .slider`), jadi scrollbar native di
+ * viewport-nya disembunyikan agar tidak ada dua scrollbar berdampingan.
+ */
+.terminal-host .xterm-viewport {
+  scrollbar-width: none;
+}
+
+.terminal-host .xterm-viewport::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}

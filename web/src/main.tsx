@@ -8,6 +8,9 @@ import { applyLayoutMode, installLayoutShortcut, readLayoutMode } from "@/lib/la
 import { installZoomShortcuts } from "@/lib/zoom";
 import "@/index.css";
 import "@/focus-layout.css";
+// Terakhir: aturan scroll menimpa default sehingga gaya scrollbar konsisten di
+// semua panel (lihat `web/src/scroll.css`).
+import "@/scroll.css";
 
 installZoomShortcuts();
 installLayoutShortcut();

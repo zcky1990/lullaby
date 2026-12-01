@@ -1,0 +1,46 @@
+/**
+ * Tipe tab editor.
+ *
+ * Sebelumnya `TabKind`/`EditorTab` tinggal di `web/src/components/TabsBar.tsx`.
+ * Setelah split view memakai model **editor group** (seperti VS Code), tipe ini
+ * dipakai tiga modul (`TabsBar`, `TabStrip`, `TabWorkspace`) dan hook state.
+ * Menaruhnya di modul murni mencegah import melingkar
+ * (`TabsBar` → `TabStrip` → `TabsBar`) sekaligus membuat `tab-groups.ts` bisa
+ * mengimpor tipe ini tanpa menyentuh React.
+ *
+ * `TabsBar` tetap menge-*re-export* kedua tipe ini, jadi import lama
+ * (`import type { EditorTab } from "@/components/TabsBar"`) tetap valid.
+ */
+
+export type TabKind =
+  | "workspace"
+  | "ticket"
+  | "settings"
+  | "global"
+  | "document"
+  | "file"
+  | "review"
+  | "git"
+  | "workflow"
+  | "workflow-docs"
+  | "cron"
+  | "cron-docs";
+
+export interface EditorTab {
+  id: string;
+  kind: TabKind;
+  title: string;
+  ref?: string;
+  loading?: boolean;
+  error?: string;
+  content?: string;
+  binary?: boolean;
+  size?: number;
+  source?: "local" | "docmost" | "notion" | "confluence";
+  syncStatus?: "local" | "synced" | "error";
+  syncTarget?: "docmost" | "notion" | "confluence";
+  pageId?: string;
+  preview?: boolean;
+  dirty?: boolean;
+  line?: number;
+}

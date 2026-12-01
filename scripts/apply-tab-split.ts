@@ -1,5 +1,6 @@
 /**
- * Patch ber-anchor untuk `web/src/App.tsx` — split view A/B tab.
+ * Patch ber-anchor untuk `web/src/App.tsx` — **split view ala VS Code**
+ * (dua editor group, masing-masing dengan strip tab sendiri).
  *
  * Kenapa script, bukan edit langsung?
  * `read_file` memotong berkas > ±50.000 karakter dan `write_file` menimpa
@@ -8,15 +9,12 @@
  * menghapus komponen tersebut. Script ini membaca/menulis berkas secara utuh di
  * runtime dan hanya melakukan penggantian teks ber-anchor.
  *
- * Yang dilakukan (5 langkah, semuanya harus cocok **tepat 1x**):
+ * Yang dilakukan (3 langkah, semuanya harus cocok **tepat 1x**):
  *   1. import `TabWorkspace` (setelah `RightRail`),
- *   2. `useEditorTabs` mengembalikan `splitTab` / `openInSplit` / `closeSplit`,
- *   3. `selectTab` menukar pane bila tab yang dipin diklik,
- *   4. `<TabsBar>` menerima `splitId`,
- *   5. blok area konten (`cn(...)` panjang) diganti `<TabWorkspace … />`.
- *
- * Langkah 1–4 tidak mengubah perilaku sebelum langkah 5 masuk; setelah patch,
- * drag & drop urutan tab dan split view aktif bersamaan.
+ *   2. `useEditorTabs` mengembalikan `tabWorkspace` (satu objek: grup, strip,
+ *      aksi split) — menu tab lain tidak perlu di-destructure satu per satu,
+ *   3. strip lama `<TabsBar … />` + blok area konten `cn(...)` diganti
+ *      `<TabWorkspace … />`.
  *
  * Kalau ada anchor yang tidak cocok (0 atau >1), script berhenti tanpa menulis.
  * Penulisan atomik (`*.tab-split.tmp` → rename) dan hanya dengan `--write`.
@@ -46,7 +44,7 @@ const STEPS: Step[] = [
     ].join("\n"),
   },
   {
-    label: "destructure split view dari useEditorTabs",
+    label: "destructure tabWorkspace dari useEditorTabs",
     find: [
       "  const {",
       "    tabs,",
@@ -71,51 +69,16 @@ const STEPS: Step[] = [
       "    patchTab,",
       "    closeTab,",
       "    openSingleton,",
-      "    // Split view: tab yang dipin di pane kanan + aksi pin/lepas.",
-      "    splitTab,",
-      "    openInSplit,",
-      "    closeSplit,",
+      "    // Split view ala VS Code: grup editor + strip per pane + aksi split.",
+      "    tabWorkspace,",
       "  } = useEditorTabs(setMenu, currentId);",
     ].join("\n"),
   },
   {
-    label: "selectTab menukar pane split",
+    label: "strip lama + area konten diganti TabWorkspace",
     find: [
-      "  const selectTab = (id: string) => {",
-      "    const tab = tabs.find((item) => item.id === id);",
-      "    setActiveTabId(id);",
-      "    if (tab) setMenu(PANEL_FOR_KIND[tab.kind]);",
-      "  };",
-    ].join("\n"),
-    replace: [
-      "  const selectTab = (id: string) => {",
-      "    const tab = tabs.find((item) => item.id === id);",
-      "    // Split view: memilih tab yang sedang dipin berarti menukar kedua pane,",
-      "    // bukan menampilkan isi yang sama dua kali (Monaco ganda).",
-      "    if (splitTab && id === splitTab.id && activeTabId && activeTabId !== id) {",
-      "      openInSplit(activeTabId);",
-      "    }",
-      "    setActiveTabId(id);",
-      "    if (tab) setMenu(PANEL_FOR_KIND[tab.kind]);",
-      "  };",
-    ].join("\n"),
-  },
-  {
-    label: "TabsBar menerima splitId",
-    find: "        <TabsBar tabs={tabs} activeId={activeTabId} onSelect={selectTab} onClose={closeTab} />",
-    replace: [
-      "        <TabsBar",
-      "          tabs={tabs}",
-      "          activeId={activeTabId}",
-      "          splitId={splitTab?.id ?? null}",
-      "          onSelect={selectTab}",
-      "          onClose={closeTab}",
-      "        />",
-    ].join("\n"),
-  },
-  {
-    label: "area konten diganti TabWorkspace",
-    find: [
+      "        <TabsBar tabs={tabs} activeId={activeTabId} onSelect={selectTab} onClose={closeTab} />",
+      "",
       "        <div",
       "          className={cn(",
       '            "min-h-0 flex-1",',
@@ -139,10 +102,7 @@ const STEPS: Step[] = [
     ].join("\n"),
     replace: [
       "        <TabWorkspace",
-      "          activeTab={activeTab}",
-      "          splitTab={splitTab}",
-      "          onActivateSplit={selectTab}",
-      "          onCloseSplit={closeSplit}",
+      "          workspace={tabWorkspace}",
       "          renderTab={renderTab}",
       '          fallback={<Empty text="Buka menu dari activity bar di kiri." />}',
       "        />",
@@ -169,6 +129,7 @@ const NEXT_STEPS = [
   "  1. cd web && npx tsc --noEmit",
   "  2. cd web && npx vitest run",
   "  3. deno task build:web  (pastikan chunk utama tetap ≤ 400 KB)",
+  "  4. hapus import `TabsBar`/`cn` di App.tsx bila tak terpakai (opsional)",
 ].join("\n");
 
 function occurrences(source: string, needle: string): number {
@@ -200,7 +161,7 @@ async function main(): Promise<void> {
   console.log(`mode: ${mode}\n`);
   console.log(`== web/src/App.tsx (${kb(source)})`);
 
-  if (source.includes("<TabWorkspace") && source.includes("splitId={splitTab")) {
+  if (source.includes("<TabWorkspace") && source.includes("workspace={tabWorkspace}")) {
     console.log("   sudah diterapkan — tidak ada yang perlu diubah.");
     return;
   }
@@ -224,16 +185,19 @@ async function main(): Promise<void> {
     next = next.split(step.find).join(step.replace);
   }
 
-  // Verifikasi akhir: split view hanya sekali, tidak ada sisa blok lama.
+  // Verifikasi akhir: split view hanya sekali, strip lama sudah hilang.
   const problems: string[] = [];
   if (occurrences(next, "<TabWorkspace") !== 1) {
     problems.push("`<TabWorkspace` harus muncul tepat 1x");
   }
-  if (occurrences(next, "splitId={splitTab?.id ?? null}") !== 1) {
-    problems.push("`splitId` di TabsBar harus muncul tepat 1x");
+  if (occurrences(next, "workspace={tabWorkspace}") !== 1) {
+    problems.push("prop `workspace={tabWorkspace}` harus muncul tepat 1x");
   }
-  if (occurrences(next, "closeSplit,") !== 1) {
-    problems.push("destructure `closeSplit` harus muncul tepat 1x");
+  if (occurrences(next, "    tabWorkspace,") !== 1) {
+    problems.push("destructure `tabWorkspace` harus muncul tepat 1x");
+  }
+  if (occurrences(next, "<TabsBar") !== 0) {
+    problems.push("strip lama `<TabsBar` harus sudah tidak ada");
   }
   for (const anchor of ANCHORS) {
     if (!next.includes(anchor)) problems.push(`anchor hilang setelah patch: ${anchor}`);
@@ -247,6 +211,10 @@ async function main(): Promise<void> {
   if (occurrences(next, "cn(") === 0) {
     console.log('   catatan: `cn(` tidak dipakai lagi di App.tsx — import `@/lib/utils`');
     console.log("   boleh dihapus manual (tidak wajib; tidak ada noUnusedLocals).");
+  }
+  if (occurrences(next, "<TabsBar") === 0) {
+    console.log("   catatan: import `TabsBar` di App.tsx tidak terpakai lagi");
+    console.log("   (opsional dibersihkan; tidak ada noUnusedLocals).");
   }
 
   if (next === source) {
