@@ -22,10 +22,12 @@ export const nav: MessageDict = {
   "status.lsp.connecting": "LSP · Connecting",
   "status.lsp.ready": "LSP · Ready",
   "status.lsp.error": "LSP · Error",
+  "toolbar.rail.label": "Chat & layout",
   "toolbar.noWorkspace": "No workspace",
   "toolbar.focus.activate": "Enable deep work",
   "toolbar.focus.deactivate": "Exit deep work",
   "toolbar.focus.on": "Deep work (Kanban + Chat)",
   "toolbar.focus.off": "Exit deep work",
   "toolbar.chat": "Chat",
+  "toolbar.chat.close": "Close chat",
 };

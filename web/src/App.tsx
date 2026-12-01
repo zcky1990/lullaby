@@ -60,7 +60,7 @@ import { CronPanel } from "@/components/CronPanel";
 import { CronTab } from "@/components/CronTab";
 import { WorkflowDocsTab } from "@/components/WorkflowDocsTab";
 import { WorkflowPanel } from "@/components/WorkflowPanel";
-import { WindowToolbar } from "@/components/WindowToolbar";
+import { RightRail } from "@/components/RightRail";
 import { WorkspacePanel } from "@/components/WorkspacePanel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -1246,12 +1246,6 @@ export default function App() {
 
   return (
     <div className="flex h-full flex-col">
-      <WindowToolbar
-        projectName={detail?.project.name}
-        workspace={detail?.project.workspace_path}
-        chatOpen={chatOpen}
-        onToggleChat={() => setChatOpen((open) => !open)}
-      />
       <div className="flex min-h-0 flex-1">
         <ActivityBar
         active={menu}
@@ -1435,6 +1429,13 @@ export default function App() {
         onClose={() => setChatOpen(false)}
         onTicketsChanged={() => currentId && loadTickets(currentId)}
         hidden={!chatOpen}
+      />
+
+      <RightRail
+        chatOpen={chatOpen}
+        onToggleChat={() => setChatOpen((open) => !open)}
+        projectName={detail?.project.name}
+        workspace={detail?.project.workspace_path}
       />
 
       </div>

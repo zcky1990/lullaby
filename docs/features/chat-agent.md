@@ -3,6 +3,18 @@
 Chat sidebar kanan (`ChatSidebar`) memanggil `POST /api/projects/:id/chat`. Engine:
 `src/server/chat/agent.ts`.
 
+## Membuka & menutup panel chat
+
+Tidak ada top bar lagi (LOCAL-53944F): panel chat dibuka/ditutup dari **rail kanan 36 px**
+(`web/src/components/WindowToolbar.tsx`) — tombol **Chat**, plus tombol **✕** yang hanya muncul saat
+panel terbuka. Keduanya memanggil `onToggleChat` milik `App.tsx`, yang memegang state `chatOpen`
+(satu-satunya pemilik visibility).
+
+Event `rnd:chat-open-request` (`web/src/lib/chat-drag.ts`) tetap kontrak untuk membuka panel dari
+komponen lain: drag dokumen/tiket ke chat, tombol **Kerjakan tiket**, dan masuknya focus mode.
+Listener-nya dimiliki rail (`WindowToolbar`), hanya membuka (tidak menutup), dan tidak berubah sejak
+top bar dihapus.
+
 ## Session-centric turns
 
 Body `messages` berisi **turn baru saja** (biasanya satu pesan `user`, plus lampiran).

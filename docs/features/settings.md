@@ -141,3 +141,13 @@ Preferensi lain masih disimpan di `localStorage` browser/webview, misalnya:
 - Mode chat / role terpilih
 - Font + ukuran font chat (`rnd.chatFont:v1`, `rnd.chatFontSize:v1`)
 - Tinggi terminal
+
+### Focus Mode (layout deep work)
+
+`rnd.layout:v1` (`standard` | `focus`) disimpan lokal per mesin, bukan bagian dari
+`app_settings`. Selama ini tombolnya ada di top bar; sekarang **Focus Mode dinyalakan/dimatikan dari
+rail kanan 36 px** (`WindowToolbar` → ikon maximize/minimize) atau shortcut `Cmd/Ctrl+Shift+D`.
+
+Rail kanan sengaja **tidak** disembunyikan di focus mode (`web/src/focus-layout.css`), karena tombol
+keluar focus mode ada di sana — jadi panel Global Settings yang tersembunyi (termasuk section
+Layout) tidak membuat user terkunci. Detail: [../ui.md](../ui.md) → Layout deep work.

@@ -1,7 +1,48 @@
 # UI shell
 
 Shell meniru VS Code: activity bar kiri, panel konteks, area tab utama, chat kanan, terminal bawah,
-status bar.
+status bar — plus **rail kanan 36 px** untuk tombol Chat & Focus Mode (tidak ada top bar).
+
+## Right chrome rail (36 px)
+
+Dulu ada top bar 52 px (`WindowToolbar`) berisi branding + tombol Chat/Focus. Bar itu dihapus
+(LOCAL-53944F) supaya area konten bertambah ±52 px; tombolnya pindah ke rail vertikal di kanan:
+
+| Bagian          | Isi                                                                                                       |
+| --------------- | --------------------------------------------------------------------------------------------------------- |
+| Atas            | Tombol **Focus Mode** (maximize/minimize), **Chat** (message-square), dan **✕ tutup chat** saat chat terbuka |
+| Divider         | Garis pemisah tipis antara tombol dan area drag                                                            |
+| Sisa tinggi     | `.chrome-rail__drag` — satu-satunya drag region window desktop (tombol `no-drag`)                          |
+
+- Komponen: `web/src/components/RightRail.tsx` (LOCAL-8A470B). Rail adalah **flex sibling**
+  sungguhan — elemen terakhir baris `div.flex.min-h-0.flex-1` di `App.tsx`:
+  `ActivityBar · panel · main (TabsBar) · ChatSidebar · RightRail`.
+- Karena ikut flow: **tidak** ada `position: fixed`, tidak ada `z-index` yang harus dilawan panel
+  chat saat resize, dan tidak ada `padding-right` kompensasi di `#root`. Tinggi rail otomatis
+  mengikuti baris dan urutan tab-order DOM jadi natural (rail = elemen terakhir).
+- Ukuran: rail **36 px** (`w-9 shrink-0`, fallback `--chrome-rail-w`), tombol **28 px**, ikon
+  **16 px**; tiap tombol punya `aria-label`, `aria-pressed`, dan tooltip (termasuk hint
+  `Cmd/Ctrl+Shift+D` untuk Focus Mode).
+- `useLayoutMode()` dan listener `rnd:chat-open-request` hidup di komponen ini; keduanya wajib tetap
+  ter-mount karena rail selalu dirender (masuk focus mode harus auto-buka chat + fokus tab Ticket).
+- Alias lama: `web/src/components/WindowToolbar.tsx` tinggal
+  `export { RightRail as WindowToolbar } from "@/components/RightRail";` selama transisi; file itu
+  boleh dihapus setelah `App.tsx` mengimpor `RightRail` langsung.
+- `App.tsx` berukuran 70,8 KB sehingga tidak bisa ditulis ulang utuh lewat tool chat (batas baca
+  ±50.000 karakter). Perpindahan rail memakai script ber-anchor:
+  `deno task ui:right-rail` (dry-run + laporan) lalu `deno task ui:right-rail --write`
+  (`scripts/apply-right-rail.ts`; tiap anchor harus cocok **tepat 1x**, penulisan atomik, verifikasi
+  anchor wajib setelah patch). Selama patch belum dijalankan, `index.css` masih menyimpan blok
+  **"TRANSISI LOCAL-8A470B"** yang membuat rail `fixed` **hanya** ketika ia masih anak langsung
+  shell kolom (`.flex.h-full.flex-col > .chrome-rail`); blok itu otomatis tidak berlaku lagi setelah
+  rail pindah ke dalam baris flex, lalu boleh dihapus.
+- CSS: `web/src/index.css` (`.chrome-rail`, `.chrome-rail__drag`, `.chrome-rail__divider`).
+- macOS memakai titlebar transparan (`transparentTitlebar`), jadi inset traffic light dipindah dari
+  top bar ke rail kiri: `html[data-platform="macos"] nav[class*="w-12"] { padding-top: 2.25rem }`.
+- Branding (logo, nama project, `workspace_path`) tidak lagi di top bar — info itu ada di
+  `StatusBar` (branch + nama project + workspace + LSP/UTF-8) dan panel Workspace.
+- Rail **tetap terlihat di focus mode** (`web/src/focus-layout.css`) karena tombol keluar focus mode
+  ada di sana. Guard: `web/src/lib/chrome-rail.test.ts`.
 
 ## Activity bar
 
@@ -68,18 +109,20 @@ Mode tampilan minimal untuk sesi fokus panjang: hanya area tab (Kanban) + chat s
 
 - State: `web/src/lib/layout-mode.ts` (`standard` | `focus`, localStorage `rnd.layout:v1`), dibaca
   komponen lewat `web/src/hooks/useLayoutMode.ts` (`useSyncExternalStore`).
-- Toggle: tombol **deep work** di `WindowToolbar` (ikon maximize/minimize) atau
-  `Cmd/Ctrl+Shift+D` (`installLayoutShortcut`, didaftarkan di `web/src/main.tsx` sebelum React
-  mount).
+- Toggle: tombol **deep work** di rail kanan (ikon maximize/minimize) atau `Cmd/Ctrl+Shift+D`
+  (`installLayoutShortcut`, didaftarkan di `web/src/main.tsx` sebelum React mount).
 - Saat aktif: `data-layout="focus"` dipasang di `<html>`; `web/src/focus-layout.css` menyembunyikan
   activity bar, panel kiri (semua `aside` kecuali chat), `TabsBar`, dan status bar. Chat dibuka
   otomatis (`rnd:chat-open-request`) dan tab Ticket difokuskan lewat item activity bar yang sama
   dengan klik user.
+- Rail kanan **tidak** ikut disembunyikan (rule fail-safe di `focus-layout.css`): tombol keluar
+  focus mode ada di sana, jadi user tidak terkunci.
 - Sifatnya presentasional: bila selector CSS tidak cocok lagi, chrome hanya tetap terlihat (shell
   tidak error). Panel Global Settings (termasuk section Layout) ikut tersembunyi saat mode aktif,
-  jadi keluar lewat tombol toolbar atau shortcut.
+  jadi keluar lewat rail kanan atau shortcut.
 - Default `standard`; nilai disimpan lokal per mesin (tidak ikut export/import config).
-- Section pengaturan: **Global Settings → Appearance → Layout**. Tests: `web/src/lib/layout-mode.test.ts`.
+- Section pengaturan: **Global Settings → Appearance → Layout**. Tests:
+  `web/src/lib/layout-mode.test.ts`, `web/src/lib/chrome-rail.test.ts`.
 
 ## Explorer — penanda perubahan & context menu
 
@@ -101,7 +144,8 @@ API: `POST /files` create, `DELETE /files` hapus, `POST /files/move`, `POST /fil
 
 ## Chat sidebar
 
-Tombol **Chat** di header. Fitur:
+Tombol **Chat** di rail kanan membuka panel; tombol **✕** di rail (muncul saat panel terbuka)
+menutupnya. Fitur:
 
 - Mode **Plan** / **Build** (disimpan di localStorage)
 - Provider / role / variant (Low–High)
@@ -126,8 +170,8 @@ Semua sumber drag memakai kontrak di `web/src/lib/chat-drag.ts`:
 
 - Isi dokumen/tiket diambil saat **drop** (`web/src/lib/chat-context.ts`) lalu dikirim sebagai
   lampiran `{ type: "text" }`; maksimal 6 lampiran, konteks dipotong di 180k karakter.
-- `dragstart` memancarkan `rnd:chat-open-request`; `WindowToolbar` meneruskannya ke toggle chat
-  milik `App`, jadi panel chat otomatis terbuka saat item diseret.
+- `dragstart` memancarkan `rnd:chat-open-request`; listener-nya ada di `RightRail` (rail kanan) dan
+  meneruskannya ke toggle chat milik `App`, jadi panel chat otomatis terbuka saat item diseret.
 - Node `space:` (placeholder Docmost) tidak bisa diseret.
 - Kartu tiket tetap memakai dnd-kit untuk pindah kolom. Drag ke chat memakai grip kecil di pojok
   kartu yang `pointerdown`-nya di-`stopPropagation` agar sensor kanban tidak aktif, sehingga drag
@@ -208,7 +252,8 @@ Mode `end` (deferred review):
 - **Klik dua kali** baris project, atau klik ikon **pensil** (muncul saat hover).
 - Input inline: `Enter` simpan, `Escape` batal, tombol ✓ / ✕.
 - Nama baru dikirim lewat `PUT /api/projects/:id` (`{ name }`), daftar project langsung diperbarui.
-- Nama di header/toolbar mengikuti data detail project yang dimuat ulang saat project diganti.
+- Nama project + `workspace_path` tampil di `StatusBar` dan panel Workspace (top bar branding sudah
+  dihapus di LOCAL-53944F).
 
 ## Backup & restore
 

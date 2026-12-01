@@ -18,3 +18,17 @@ html[data-layout="focus"] main > div.flex.items-stretch,
 html[data-layout="focus"] footer {
   display: none;
 }
+
+/*
+ * Fail-safe: right chrome rail MUST stay visible in focus mode.
+ *
+ * Rail kanan (`web/src/components/RightRail.tsx`) adalah satu-satunya tempat
+ * tombol Chat + keluar focus mode, jadi menyembunyikannya akan mengunci user
+ * (hanya shortcut `Cmd/Ctrl+Shift+D` yang tersisa). Rail sengaja `div` (bukan
+ * `nav`/`aside`/`footer`) dan tidak memakai lebar activity bar `w-12`, supaya
+ * tidak tersapu selector di atas; rule ini mendokumentasikannya dan dijaga
+ * `web/src/lib/chrome-rail.test.ts`.
+ */
+html[data-layout="focus"] .chrome-rail {
+  display: flex;
+}

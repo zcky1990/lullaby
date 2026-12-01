@@ -264,7 +264,7 @@ html.dark[data-theme="lullaby"] {
 @theme inline {
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
+  --radius-lg: calc(var(--radius) + 4px);
   --radius-xl: calc(var(--radius) + 4px);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -362,17 +362,93 @@ html[data-icon-weight="bold"] svg.lucide {
   border-radius: 999px;
 }
 
-.window-toolbar {
+/*
+ * Right chrome rail (LOCAL-53944F → LOCAL-8A470B).
+ *
+ * Dulu top bar `.window-toolbar` (bar 52 px di atas shell) memegang tombol
+ * Chat/Focus. Bar itu dihapus supaya konten dapat ±52 px lagi: tombolnya pindah
+ * ke rail vertikal 36 px di kanan.
+ *
+ * Sejak LOCAL-8A470B rail adalah **flex sibling** sungguhan
+ * (`web/src/components/RightRail.tsx`) di dalam baris `div.flex.min-h-0.flex-1`
+ * shell — bukan lagi `position: fixed`. Karena ikut flow:
+ *   - tidak ada `padding-right` kompensasi di `#root`,
+ *   - tidak ada `z-index` yang harus dilawan panel chat saat resize,
+ *   - tinggi rail otomatis mengikuti tinggi baris.
+ *
+ * Rail juga wajib tetap hidup di focus mode (lihat `focus-layout.css`): tombol
+ * keluar focus mode ada di sini.
+ */
+:root {
+  /* Lebar rail saja (bukan lagi kompensasi layout). */
+  --chrome-rail-w: 36px;
+}
+
+.chrome-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  width: var(--chrome-rail-w, 36px);
+  padding-block: 0.375rem;
+  border-left: 1px solid color-mix(in oklab, var(--border) 50%, transparent);
+  background: color-mix(in oklab, var(--activitybar) 80%, transparent);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
   -webkit-app-region: drag;
   user-select: none;
 }
 
-.window-toolbar button,
-.window-toolbar a,
-.window-toolbar input {
+/* Tombol rail: target klik 28 px, ikon 16 px. Jangan ikut men-drag window. */
+.chrome-rail button,
+.chrome-rail a,
+.chrome-rail input,
+.chrome-rail__divider {
   -webkit-app-region: no-drag;
 }
 
-html[data-platform="macos"] .window-toolbar {
-  padding-left: 78px;
+/* Sisa ruang rail jadi handle drag window (rail = satu-satunya drag region). */
+.chrome-rail__drag {
+  flex: 1;
+  width: 100%;
+  -webkit-app-region: drag;
+}
+
+.chrome-rail__divider {
+  flex-shrink: 0;
+  width: 1rem;
+  height: 1px;
+  background: color-mix(in oklab, var(--border) 70%, transparent);
+}
+
+/*
+ * TRANSISI LOCAL-8A470B — hapus blok ini setelah
+ * `deno task ui:right-rail --write` dijalankan.
+ *
+ * Selama `App.tsx` masih merender rail di posisi lama (anak langsung shell kolom
+ * `div.flex.h-full.flex-col`, yaitu `<WindowToolbar />` versi lama), rail belum
+ * menjadi flex sibling: ia harus keluar dari flow dan ruang konten dikompensasi.
+ * Kedua rule hanya cocok pada bentuk lama, jadi otomatis tidak berlaku lagi
+ * begitu rail pindah ke dalam baris flex — app tetap benar di kedua keadaan.
+ */
+.flex.h-full.flex-col > .chrome-rail {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 30;
+}
+
+.flex.h-full.flex-col:has(> .chrome-rail) {
+  padding-right: calc(var(--chrome-rail-w) + env(safe-area-inset-right, 0px));
+}
+
+/*
+ * macOS memakai titlebar transparan (`transparentTitlebar` di
+ * `src/desktop/window.ts`), jadi traffic light menimpa sudut kiri-atas. Dulu
+ * inset ditambahkan ke top bar (`padding-left: 78px`); sekarang rail kiri
+ * (activity bar) yang ada di posisi itu, jadi inset dipindah ke atasnya.
+ */
+html[data-platform="macos"] nav[class*="w-12"] {
+  padding-top: 2.25rem;
 }
