@@ -3,6 +3,7 @@ import { createMainWindow } from "./src/desktop/window.ts";
 import { handleBackupRequest } from "./src/server/routes/backup.ts";
 import { handleChatReviewRequest } from "./src/server/routes/chat-review.ts";
 import { handleDocStudioRequest } from "./src/server/routes/doc-studio.ts";
+import { handleTerminalRequest } from "./src/server/routes/terminal.ts";
 import { handleRequest as handleCoreRequest } from "./src/server/router.ts";
 
 await bootstrap();
@@ -27,6 +28,7 @@ Deno.serve(
   async (req) =>
     (await handleChatReviewRequest(req)) ??
     (await handleDocStudioRequest(req)) ??
+    (await handleTerminalRequest(req)) ??
     (await handleBackupRequest(req)) ??
     await handleCoreRequest(req),
 );

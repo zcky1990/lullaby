@@ -6,6 +6,7 @@ export const terminal: MessageDict = {
   "terminal.panel.title": "Terminal",
   "terminal.panel.resize": "Resize terminal",
   "terminal.panel.closeTab": "Tutup {title}",
+  "terminal.panel.sessionTitle": "{title} · sesi {id}",
   "terminal.panel.shellLabel": "Shell untuk terminal baru",
   "terminal.panel.newSession": "Terminal baru",
   "terminal.panel.newSessionTitle": "Terminal baru ({shell})",
@@ -20,11 +21,13 @@ export const terminal: MessageDict = {
   "terminal.panel.empty": "Tidak ada terminal",
   "terminal.panel.emptyHint": "Klik + untuk membuat session baru.",
   "terminal.panel.connecting": "Connecting…",
+  "terminal.panel.reconnecting": "Menyambung ulang…",
   "terminal.panel.error": "Terminal error",
 
   // Label status sesi terminal
   "terminal.status.ready": "Ready",
   "terminal.status.connecting": "Connecting",
+  "terminal.status.reconnecting": "Menyambung ulang",
   "terminal.status.error": "Error",
   "terminal.status.closed": "Exited",
 

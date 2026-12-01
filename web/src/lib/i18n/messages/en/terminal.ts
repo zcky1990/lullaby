@@ -6,6 +6,7 @@ export const terminal: MessageDict = {
   "terminal.panel.title": "Terminal",
   "terminal.panel.resize": "Resize terminal",
   "terminal.panel.closeTab": "Close {title}",
+  "terminal.panel.sessionTitle": "{title} · session {id}",
   "terminal.panel.shellLabel": "Shell for new terminal",
   "terminal.panel.newSession": "New terminal",
   "terminal.panel.newSessionTitle": "New terminal ({shell})",
@@ -20,11 +21,13 @@ export const terminal: MessageDict = {
   "terminal.panel.empty": "No terminals",
   "terminal.panel.emptyHint": "Click + to create a new session.",
   "terminal.panel.connecting": "Connecting…",
+  "terminal.panel.reconnecting": "Reconnecting…",
   "terminal.panel.error": "Terminal error",
 
   // Terminal session status labels
   "terminal.status.ready": "Ready",
   "terminal.status.connecting": "Connecting",
+  "terminal.status.reconnecting": "Reconnecting",
   "terminal.status.error": "Error",
   "terminal.status.closed": "Exited",
 

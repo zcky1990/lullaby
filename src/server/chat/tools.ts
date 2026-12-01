@@ -24,6 +24,7 @@ import {
   LIST_MCP_TOOLS_NAME,
   listMcpToolsForChat,
 } from "./mcp-tools.ts";
+import { listTerminalsTool, readTerminalTool, writeTerminalTool } from "./terminal-tools.ts";
 import {
   deleteTicketTool,
   getTicketTool,
@@ -120,6 +121,23 @@ export const CHAT_TOOL_CATALOG: ChatToolCatalogEntry[] = [
     name: "transition_ticket",
     description: "Transition a Jira/ClickUp issue to a named status (optional source).",
     requiresApproval: false,
+  },
+  {
+    name: "list_terminals",
+    description:
+      "List live terminal sessions in this workspace (id, shell, status, last lines).",
+    requiresApproval: false,
+  },
+  {
+    name: "read_terminal",
+    description:
+      "Read output of a live terminal session (ANSI stripped by default). Optional wait.",
+    requiresApproval: false,
+  },
+  {
+    name: "write_terminal",
+    description: "Type into a live terminal session, optionally pressing Enter (submit).",
+    requiresApproval: true,
   },
   {
     name: "use_skill",
@@ -369,6 +387,69 @@ const TICKET_WRITE_TOOLS: ToolDef[] = [
   },
 ];
 
+/**
+ * Tool terminal tersedia di mode Build (butuh workspace). Tidak dimasukkan ke
+ * mode Plan karena `agent.ts` memakai allowlist eksplisit untuk Plan.
+ */
+const TERMINAL_READ_TOOLS: ToolDef[] = [
+  {
+    name: "list_terminals",
+    description:
+      "List live terminal sessions for this workspace (id, shell, status, buffered size, preview).",
+    parameters: { type: "object", properties: {} },
+  },
+  {
+    name: "read_terminal",
+    description:
+      "Read output from a live terminal session. ANSI is stripped by default. Use wait=true to " +
+      "let a running command settle, and pass the returned offset as `since` to read only new " +
+      "output.",
+    parameters: {
+      type: "object",
+      properties: {
+        session: {
+          type: "string",
+          description: "Session id from list_terminals. Omit for the most recently used session.",
+        },
+        tailLines: {
+          type: "number",
+          description: "How many last lines to return (1–400, default 40).",
+        },
+        since: {
+          type: "number",
+          description: "Absolute offset from a previous read to fetch only newer output.",
+        },
+        wait: {
+          type: "boolean",
+          description: "Wait briefly for output to settle before reading (default false).",
+        },
+        ansi: { type: "boolean", description: "Keep ANSI escape sequences (default false)." },
+      },
+    },
+  },
+];
+
+const TERMINAL_WRITE_TOOLS: ToolDef[] = [
+  {
+    name: "write_terminal",
+    description:
+      "Type text into a live terminal session (optionally pressing Enter). Use read_terminal " +
+      "afterwards to see the result. Requires user approval.",
+    parameters: {
+      type: "object",
+      properties: {
+        session: {
+          type: "string",
+          description: "Session id from list_terminals. Omit for the most recently used session.",
+        },
+        input: { type: "string", description: "Text to type (single line command)." },
+        submit: { type: "boolean", description: "Append Enter (default true)." },
+      },
+      required: ["input"],
+    },
+  },
+];
+
 const USE_SKILL_TOOL: ToolDef = {
   name: "use_skill",
   description:
@@ -420,6 +501,10 @@ const SPAWN_AGENT_TOOL: ToolDef = {
   },
 };
 
+const TERMINAL_TOOL_NAMES: ReadonlySet<string> = new Set(
+  ["list_terminals", "read_terminal", "write_terminal"],
+);
+
 const TICKET_STATUSES = ["Backlog", "To Do", "In Progress", "Test", "Done"] as const;
 const TICKET_PRIORITIES = ["Low", "Medium", "High", "Urgent"] as const;
 const TICKET_TYPES = ["Task", "Bug", "Story"] as const;
@@ -433,6 +518,13 @@ function pickTicketValue<T extends string>(
   return options.find((option) => option.toLowerCase() === wanted) ?? fallback;
 }
 
+/**
+ * Tool yang ditulis ke disk dan direview via tab Review.
+ *
+ * Catatan: `write_terminal` TIDAK termasuk di sini. Ia butuh approval per-call
+ * (lihat `approval.ts`) dan tidak menghasilkan diff file, jadi tidak boleh masuk
+ * alur `prepareWriteChange`.
+ */
 export const WRITE_TOOLS = new Set(["write_file"]);
 
 const MAX_TOOL_RESULT = 60_000;
@@ -457,7 +549,7 @@ export function toolsFor(
     return tools.filter((tool) => !disabledTools.has(tool.name));
   }
   tools.push(...DOC_WRITE_TOOLS, ...TICKET_WRITE_TOOLS);
-  if (workspace) tools.push(...TOOL_DEFS);
+  if (workspace) tools.push(...TERMINAL_READ_TOOLS, ...TERMINAL_WRITE_TOOLS, ...TOOL_DEFS);
   return tools.filter((tool) => !disabledTools.has(tool.name));
 }
 
@@ -513,6 +605,12 @@ export async function executeTool(run: Run, call: ToolCall): Promise<string> {
   if (call.name === "delete_ticket") return await deleteTicketTool(run.projectId, args);
   if (call.name === "sync_ticket") return await syncTicketTool(run.projectId, args);
   if (call.name === "transition_ticket") return await transitionTicketTool(run.projectId, args);
+
+  if (TERMINAL_TOOL_NAMES.has(call.name)) {
+    if (call.name === "list_terminals") return await listTerminalsTool(run.workspace);
+    if (call.name === "read_terminal") return await readTerminalTool(run.workspace, args);
+    return await writeTerminalTool(run.workspace, args);
+  }
 
   if (call.name === "create_ticket") {
     const parsed = LocalTicketInput.safeParse({

@@ -9,7 +9,17 @@ import { Button } from "@/components/ui/button";
 import type { TerminalShell } from "@/lib/api";
 import { registerFinder } from "@/lib/find";
 import { useI18n } from "@/lib/i18n";
+import {
+  buildTerminalSocketUrl,
+  MAX_RECONNECT_ATTEMPTS,
+  reconnectDelayMs,
+  socketOriginFrom,
+  statusFromServer,
+  type TerminalStatus,
+} from "@/lib/terminal-attach";
 import { cn } from "@/lib/utils";
+
+export type { TerminalStatus } from "@/lib/terminal-attach";
 
 const DARK_THEME = {
   background: "#1e1e1e",
@@ -57,19 +67,39 @@ const LIGHT_THEME = {
   brightWhite: "#a5a5a5",
 };
 
-export type TerminalStatus = "connecting" | "ready" | "closed" | "error";
-
 export interface TerminalHandle {
   clear: () => void;
   focus: () => void;
 }
 
+export interface TerminalAttachInfo {
+  id: string;
+  cwd?: string;
+  replayed: number;
+  attached: boolean;
+}
+
 interface Props {
   projectId: string;
+  /** Id sesi stabil: dipakai untuk reattach (shell tidak ikut mati saat refresh). */
+  sessionId: string;
   shell: TerminalShell;
   active: boolean;
   onStatus?: (status: TerminalStatus, detail?: string) => void;
   onReady?: (handle: TerminalHandle) => void;
+  onAttach?: (info: TerminalAttachInfo) => void;
+}
+
+interface ServerMessage {
+  type?: string;
+  id?: string;
+  cwd?: string;
+  message?: string;
+  code?: number;
+  status?: string;
+  error?: string;
+  replayed?: number;
+  attached?: boolean;
 }
 
 function canFit(host: HTMLElement | null): boolean {
@@ -87,7 +117,21 @@ function safeFit(fit: FitAddon | null, host: HTMLElement | null): boolean {
   }
 }
 
-export function TerminalSession({ projectId, shell, active, onStatus, onReady }: Props) {
+function bytesOf(data: unknown): Uint8Array | null {
+  if (data instanceof ArrayBuffer) return new Uint8Array(data);
+  if (data instanceof Uint8Array) return data;
+  return null;
+}
+
+export function TerminalSession({
+  projectId,
+  sessionId,
+  shell,
+  active,
+  onStatus,
+  onReady,
+  onAttach,
+}: Props) {
   const { t } = useI18n();
   const hostRef = useRef<HTMLDivElement>(null);
   const fitRef = useRef<FitAddon | null>(null);
@@ -100,8 +144,10 @@ export function TerminalSession({ projectId, shell, active, onStatus, onReady }:
   const [query, setQuery] = useState("");
   const statusRef = useRef(onStatus);
   const onReadyRef = useRef(onReady);
+  const onAttachRef = useRef(onAttach);
   statusRef.current = onStatus;
   onReadyRef.current = onReady;
+  onAttachRef.current = onAttach;
   activeRef.current = active;
   const { resolved, editorFont, editorFontSize } = useTheme();
 
@@ -134,85 +180,135 @@ export function TerminalSession({ projectId, shell, active, onStatus, onReady }:
     statusRef.current?.("connecting");
 
     const encoder = new TextEncoder();
-    const cols = Math.max(term.cols, 2);
-    const rows = Math.max(term.rows, 1);
-    const protocol = location.protocol === "https:" ? "wss" : "ws";
-    const socket = new WebSocket(
-      `${protocol}://${location.host}/api/projects/${projectId}/terminal?cols=${cols}&rows=${rows}&shell=${encodeURIComponent(shell)}`,
-    );
-    socket.binaryType = "arraybuffer";
-    socketRef.current = socket;
+    const origin = socketOriginFrom(location.protocol, location.host);
+    let disposed = false;
+    let socket: WebSocket | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+    let attempts = 0;
+    // Replay scrollback hanya pada attach pertama; setelah itu xterm sudah
+    // menyimpan isinya sehingga replay akan menggandakan teks.
+    let replay = true;
 
     const sendJson = (payload: unknown) => {
-      if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(payload));
+      if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(payload));
     };
 
-    const sendInput = (data: string) => {
-      if (socket.readyState !== WebSocket.OPEN || !data) return;
-      socket.send(encoder.encode(data));
+    const sendResize = () => {
+      if (term.cols > 1 && term.rows > 1) {
+        sendJson({ type: "resize", cols: term.cols, rows: term.rows });
+      }
     };
 
     const resizeIfVisible = () => {
       if (!activeRef.current) return;
       if (!safeFit(fit, host)) return;
-      if (term.cols > 1 && term.rows > 1) {
-        sendJson({ type: "resize", cols: term.cols, rows: term.rows });
-      }
+      sendResize();
     };
 
-    socket.onopen = () => {
-      if (term.cols > 1 && term.rows > 1) {
-        sendJson({ type: "resize", cols: term.cols, rows: term.rows });
-      }
-    };
-    socket.onmessage = (event) => {
-      if (typeof event.data !== "string") {
-        const bytes = event.data instanceof ArrayBuffer
-          ? new Uint8Array(event.data)
-          : event.data instanceof Uint8Array
-          ? event.data
-          : null;
-        if (bytes?.byteLength) term.write(bytes);
-        return;
-      }
-      try {
-        const message = JSON.parse(event.data) as {
-          type?: string;
-          cwd?: string;
-          message?: string;
-          code?: number;
-        };
+    const connect = () => {
+      if (disposed) return;
+      socket = new WebSocket(
+        buildTerminalSocketUrl({
+          origin,
+          projectId,
+          sessionId,
+          shell,
+          cols: Math.max(term.cols, 2),
+          rows: Math.max(term.rows, 1),
+          replay,
+        }),
+      );
+      socket.binaryType = "arraybuffer";
+      socketRef.current = socket;
+
+      socket.onopen = () => {
+        attempts = 0;
+        sendResize();
+      };
+
+      socket.onmessage = (event) => {
+        if (typeof event.data !== "string") {
+          const bytes = bytesOf(event.data);
+          if (bytes?.byteLength) term.write(bytes);
+          return;
+        }
+        let message: ServerMessage;
+        try {
+          message = JSON.parse(event.data) as ServerMessage;
+        } catch {
+          return;
+        }
+        if (message.type === "ping") {
+          if (socket?.readyState === WebSocket.OPEN) {
+            socket.send(JSON.stringify({ type: "pong" }));
+          }
+          return;
+        }
         if (message.type === "ready") {
-          statusRef.current?.("ready", message.cwd);
-        } else if (message.type === "exit") {
+          replay = false;
+          const status = statusFromServer(message.status);
+          statusRef.current?.(status, message.cwd);
+          if (message.error) statusRef.current?.("error", message.error);
+          onAttachRef.current?.({
+            id: message.id ?? sessionId,
+            cwd: message.cwd,
+            replayed: message.replayed ?? 0,
+            attached: message.attached === true,
+          });
+          sendResize();
+          return;
+        }
+        if (message.type === "exit") {
           statusRef.current?.("closed");
-          term.write(`\r\n\x1b[2m[process exited ${message.code}]\x1b[0m\r\n`);
-        } else if (message.type === "error") {
+          term.write(`\r\n\x1b[2m[process exited ${message.code ?? 0}]\x1b[0m\r\n`);
+          return;
+        }
+        if (message.type === "error") {
           statusRef.current?.("error", message.message);
         }
-      } catch {
-        // ignore malformed messages
-      }
-    };
-    socket.onerror = () => statusRef.current?.("error");
-    socket.onclose = () => statusRef.current?.("closed");
+      };
 
-    const input = term.onData((data) => sendInput(data));
+      socket.onerror = () => {
+        // `onclose` yang menentukan reconnect; jangan set status di sini.
+      };
+
+      socket.onclose = () => {
+        socketRef.current = null;
+        if (disposed) return;
+        if (attempts >= MAX_RECONNECT_ATTEMPTS) {
+          statusRef.current?.("closed");
+          return;
+        }
+        const delay = reconnectDelayMs(attempts);
+        attempts += 1;
+        statusRef.current?.("reconnecting");
+        reconnectTimer = setTimeout(connect, delay);
+      };
+    };
+
+    connect();
+
+    const input = term.onData((data) => {
+      if (socket?.readyState !== WebSocket.OPEN || !data) return;
+      socket.send(encoder.encode(data));
+    });
 
     const observer = new ResizeObserver(() => resizeIfVisible());
     observer.observe(host);
 
     return () => {
+      disposed = true;
+      if (reconnectTimer !== undefined) clearTimeout(reconnectTimer);
       observer.disconnect();
       input.dispose();
-      socket.close();
+      socket?.close();
       socketRef.current = null;
       term.dispose();
       termRef.current = null;
       fitRef.current = null;
       searchRef.current = null;
     };
-  }, [projectId, shell]);
+  }, [projectId, sessionId, shell]);
 
   useEffect(() => {
     const term = termRef.current;

@@ -61,6 +61,7 @@ import { CronTab } from "@/components/CronTab";
 import { WorkflowDocsTab } from "@/components/WorkflowDocsTab";
 import { WorkflowPanel } from "@/components/WorkflowPanel";
 import { RightRail } from "@/components/RightRail";
+import { TabWorkspace } from "@/components/TabWorkspace";
 import { WorkspacePanel } from "@/components/WorkspacePanel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -161,6 +162,8 @@ export default function App() {
     patchTab,
     closeTab,
     openSingleton,
+    // Split view ala VS Code: grup editor + strip per pane + aksi split.
+    tabWorkspace,
   } = useEditorTabs(setMenu, currentId);
 
   const [docSource, setDocSource] = useState<PanelDocSource>("local");
@@ -1393,28 +1396,11 @@ export default function App() {
       )}
 
       <main className="flex min-w-0 flex-1 flex-col">
-        <TabsBar tabs={tabs} activeId={activeTabId} onSelect={selectTab} onClose={closeTab} />
-
-        <div
-          className={cn(
-            "min-h-0 flex-1",
-            activeTab?.kind === "file" ||
-              activeTab?.kind === "review" ||
-              activeTab?.kind === "git" ||
-              activeTab?.kind === "workflow" ||
-              activeTab?.kind === "workflow-docs" ||
-              activeTab?.kind === "cron" ||
-              activeTab?.kind === "cron-docs" ||
-              activeTab?.kind === "document" ||
-              activeTab?.kind === "ticket" ||
-              activeTab?.kind === "settings" ||
-              activeTab?.kind === "global"
-              ? "overflow-hidden"
-              : "overflow-y-auto p-6",
-          )}
-        >
-          {activeTab ? renderTab(activeTab) : <Empty text="Buka menu dari activity bar di kiri." />}
-        </div>
+        <TabWorkspace
+          workspace={tabWorkspace}
+          renderTab={renderTab}
+          fallback={<Empty text="Buka menu dari activity bar di kiri." />}
+        />
         <TerminalPanel
           projectId={currentId}
           open={terminalOpen}

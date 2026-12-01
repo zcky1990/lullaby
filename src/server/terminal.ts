@@ -1,10 +1,47 @@
+/**
+ * Endpoint WebSocket terminal (`/api/projects/:id/terminal`).
+ *
+ * Sejak sesi terminal dipindah ke registry (`terminal-sessions.ts`):
+ * - PTY tidak lagi dimiliki socket. Socket hanya attach/detach, jadi refresh
+ *   UI, remount komponen, atau HMR tidak lagi membunuh shell.
+ * - Output disimpan di ring buffer sesi → bisa di-replay (`?replay=1`) dan
+ *   dibaca agent chat (`read_terminal`).
+ * - Pesan `input`/`resize` yang datang sebelum PTY siap tidak hilang lagi
+ *   (dulu di-drop karena `pty === null`).
+ * - Ada ping/pong JSON: socket mati karena sleep/jaringan putus terdeteksi,
+ *   bukan menggantung "ready" selamanya.
+ */
 import { Pty } from "@sigma/pty-ffi";
 import type { TerminalShell } from "../config/schema.ts";
 import { getAppSetting } from "../db/db.ts";
+import {
+  attachTerminalController,
+  createTerminalSession,
+  getTerminalSession,
+  pushTerminalOutput,
+  resizeTerminal,
+  setTerminalStatus,
+  subscribeTerminalOutput,
+  sweepTerminalSessions,
+  type TerminalSession,
+  writeTerminalInput,
+} from "./terminal-sessions.ts";
+import {
+  clampTerminalSize,
+  parseTerminalReplay,
+  parseTerminalSessionId,
+  parseTerminalShell,
+  parseTerminalSize,
+} from "./terminal-size.ts";
 
-const FLUSH_MS = 8;
-const MAX_BATCH_BYTES = 32_768;
+export { clampTerminalSize, parseTerminalSize, parseTerminalShell } from "./terminal-size.ts";
+
 const POLL_IDLE_MS = 8;
+const PING_INTERVAL_MS = 20_000;
+const PONG_TIMEOUT_MS = 60_000;
+const SWEEP_INTERVAL_MS = 60_000;
+const MAX_PRE_ATTACH_INPUT = 32;
+
 export const TERMINAL_SHELL_KEY = "terminal_shell";
 
 const SHELL_CANDIDATES: Record<TerminalShell, string[]> = {
@@ -32,7 +69,7 @@ export async function resolveShellPath(kind: TerminalShell): Promise<string> {
       const st = await Deno.stat(path);
       if (st.isFile) return path;
     } catch {
-      // try next
+      // coba kandidat berikutnya
     }
   }
   return SHELL_CANDIDATES[kind][0];
@@ -44,39 +81,52 @@ function shellArgs(shell: string): string[] {
   return [];
 }
 
-export function clampTerminalSize(cols: number, rows: number): { cols: number; rows: number } {
-  const nextCols = Number.isFinite(cols) && cols > 0 ? Math.floor(cols) : 80;
-  const nextRows = Number.isFinite(rows) && rows > 0 ? Math.floor(rows) : 24;
-  return {
-    cols: Math.min(Math.max(nextCols, 2), 500),
-    rows: Math.min(Math.max(nextRows, 1), 200),
-  };
-}
-
-export function parseTerminalSize(url: string): { cols: number; rows: number } {
-  try {
-    const parsed = new URL(url);
-    return clampTerminalSize(
-      Number(parsed.searchParams.get("cols")),
-      Number(parsed.searchParams.get("rows")),
-    );
-  } catch {
-    return { cols: 80, rows: 24 };
-  }
-}
-
-export function parseTerminalShell(url: string): TerminalShell | null {
-  try {
-    const value = new URL(url).searchParams.get("shell");
-    if (value === "zsh" || value === "bash") return value;
-  } catch {
-    // ignore
-  }
-  return null;
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+let sweeper: ReturnType<typeof setInterval> | undefined;
+
+function ensureSweeper(): void {
+  if (sweeper !== undefined) return;
+  sweeper = setInterval(() => {
+    try {
+      sweepTerminalSessions();
+    } catch {
+      // sweeper tidak boleh mematikan server
+    }
+  }, SWEEP_INTERVAL_MS);
+}
+
+/**
+ * Pompa output PTY seumur sesi (bukan seumur socket), sehingga output tetap
+ * terkumpul walau tidak ada UI yang menempel.
+ */
+function startPump(session: TerminalSession, pty: Pty): void {
+  void (async () => {
+    while (!session.closed) {
+      let got = false;
+      try {
+        for (let i = 0; i < 64; i++) {
+          const { data, done } = pty.readBytes();
+          if (done) {
+            setTerminalStatus(session, "exited", { exitCode: pty.exitCode ?? 0 });
+            return;
+          }
+          if (data.byteLength) {
+            pushTerminalOutput(session, data);
+            got = true;
+          } else {
+            break;
+          }
+        }
+      } catch (error) {
+        setTerminalStatus(session, "error", { error: (error as Error).message });
+        return;
+      }
+      await sleep(got ? 0 : POLL_IDLE_MS);
+    }
+  })();
 }
 
 export function handleTerminal(
@@ -88,136 +138,167 @@ export function handleTerminal(
     return new Response("WebSocket upgrade required", { status: 400 });
   }
 
-  const { socket, response } = Deno.upgradeWebSocket(req);
+  ensureSweeper();
+
   const initialSize = parseTerminalSize(req.url);
   const shellKind = parseTerminalShell(req.url) ?? defaultShell;
-  let pty: Pty | null = null;
-  let closed = false;
-  let pending: Uint8Array[] = [];
-  let pendingLen = 0;
-  let flushTimer: ReturnType<typeof setTimeout> | undefined;
+  const requestedSessionId = parseTerminalSessionId(req.url);
+  const replay = parseTerminalReplay(req.url);
+  const { socket, response } = Deno.upgradeWebSocket(req);
+
+  let detached = false;
+  let attached = false;
+  let pendingFrames: Uint8Array[] = [];
+  /** Input yang masuk sebelum sesi terpasang (PTY masih dibuat). */
+  let pendingInput: string[] = [];
+  let unsubscribe: (() => void) | null = null;
+  let pingTimer: ReturnType<typeof setInterval> | undefined;
+  let pongAt = Date.now();
+  // Sesi aktif untuk koneksi ini. Penting: koneksi pertama tidak mengirim
+  // `?session=`, jadi id tidak bisa dibaca ulang dari URL di `onmessage`.
+  let current: TerminalSession | null = null;
+
+  const sendBytes = (bytes: Uint8Array) => {
+    if (socket.readyState === WebSocket.OPEN) socket.send(bytes);
+  };
 
   const sendJson = (payload: unknown) => {
     if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(payload));
   };
 
-  const flush = () => {
-    if (flushTimer !== undefined) {
-      clearTimeout(flushTimer);
-      flushTimer = undefined;
-    }
-    if (!pendingLen || socket.readyState !== WebSocket.OPEN) {
-      pending = [];
-      pendingLen = 0;
+  // Frame yang datang sebelum replay selesai dikirim ditahan agar urutannya benar.
+  const sink = (bytes: Uint8Array) => {
+    if (attached) {
+      sendBytes(bytes);
       return;
     }
-    const out = new Uint8Array(pendingLen);
-    let offset = 0;
-    for (const chunk of pending) {
-      out.set(chunk, offset);
-      offset += chunk.byteLength;
-    }
-    pending = [];
-    pendingLen = 0;
-    socket.send(out);
+    pendingFrames.push(bytes);
+    if (pendingFrames.length > 512) pendingFrames.shift();
   };
 
-  const enqueue = (chunk: Uint8Array) => {
-    if (!chunk.byteLength || closed) return;
-    pending.push(chunk);
-    pendingLen += chunk.byteLength;
-    if (pendingLen >= MAX_BATCH_BYTES) {
-      flush();
-      return;
-    }
-    if (flushTimer === undefined) {
-      flushTimer = setTimeout(flush, FLUSH_MS);
-    }
+  const detach = () => {
+    if (detached) return;
+    detached = true;
+    if (pingTimer !== undefined) clearInterval(pingTimer);
+    pingTimer = undefined;
+    unsubscribe?.();
+    unsubscribe = null;
+    pendingFrames = [];
+    pendingInput = [];
+    // Sesi sengaja TIDAK ditutup: shell tetap hidup supaya bisa di-reattach dan
+    // dibaca agent. Pembersihan lewat `sweepTerminalSessions` atau tombol Kill.
   };
 
-  const cleanup = () => {
-    if (closed) return;
-    closed = true;
-    if (flushTimer !== undefined) {
-      clearTimeout(flushTimer);
-      flushTimer = undefined;
+  const attach = (session: TerminalSession, created: boolean) => {
+    unsubscribe = subscribeTerminalOutput(session, sink);
+    if (replay) {
+      const text = session.buffer.raw();
+      if (text) sendBytes(new TextEncoder().encode(text));
     }
-    pending = [];
-    pendingLen = 0;
-    try {
-      pty?.close();
-    } catch {
-      // ignore
-    }
-    pty = null;
-  };
-
-  const pump = async () => {
-    while (!closed && pty) {
-      let got = false;
-      try {
-        for (let i = 0; i < 64; i++) {
-          const { data, done } = pty.readBytes();
-          if (done) {
-            flush();
-            sendJson({ type: "exit", code: pty.exitCode ?? 0 });
-            cleanup();
-            if (socket.readyState === WebSocket.OPEN) socket.close();
-            return;
-          }
-          if (data.byteLength) {
-            enqueue(data);
-            got = true;
-          } else {
-            break;
-          }
+    attached = true;
+    for (const chunk of pendingFrames) sendBytes(chunk);
+    pendingFrames = [];
+    for (const data of pendingInput.splice(0)) writeTerminalInput(session, data);
+    sendJson({
+      type: "ready",
+      id: session.id,
+      cwd: session.workspace,
+      shell: session.shell,
+      shellKind: session.shellKind,
+      status: session.status,
+      cols: session.cols,
+      rows: session.rows,
+      attached: !created,
+      replayed: replay ? session.buffer.size : 0,
+      error: session.error ?? undefined,
+    });
+    if (session.status === "exited") sendJson({ type: "exit", code: session.exitCode ?? 0 });
+    pongAt = Date.now();
+    pingTimer = setInterval(() => {
+      if (Date.now() - pongAt > PONG_TIMEOUT_MS) {
+        try {
+          socket.close();
+        } catch {
+          // sudah tertutup
         }
-      } catch (error) {
-        flush();
-        sendJson({ type: "error", message: (error as Error).message });
-        cleanup();
-        if (socket.readyState === WebSocket.OPEN) socket.close();
         return;
       }
-      await sleep(got ? 0 : POLL_IDLE_MS);
-    }
+      sendJson({ type: "ping" });
+    }, PING_INTERVAL_MS);
   };
 
   socket.onopen = () => {
     void (async () => {
-      const shell = await resolveShellPath(shellKind);
-      try {
-        pty = new Pty(shell, {
-          args: shellArgs(shell),
-          cwd,
-          env: {
-            ...Deno.env.toObject(),
-            TERM: "xterm-256color",
-            COLORTERM: "truecolor",
-            SHELL: shell,
-          },
-          size: initialSize,
+      let session = requestedSessionId ? getTerminalSession(requestedSessionId) : undefined;
+      if (session && session.workspace !== cwd) session = undefined;
+      const shellPath = session?.shell ?? await resolveShellPath(shellKind);
+      let created = false;
+
+      if (!session) {
+        session = createTerminalSession({
+          id: requestedSessionId || undefined,
+          workspace: cwd,
+          shell: shellPath,
+          shellKind,
+          cols: initialSize.cols,
+          rows: initialSize.rows,
         });
-      } catch (error) {
-        sendJson({ type: "error", message: (error as Error).message });
-        socket.close();
-        return;
+        created = true;
       }
-      sendJson({ type: "ready", cwd, shell, shellKind });
-      void pump();
+      const active = session;
+
+      if (created) {
+        try {
+          const pty = new Pty(shellPath, {
+            args: shellArgs(shellPath),
+            cwd,
+            env: {
+              ...Deno.env.toObject(),
+              TERM: "xterm-256color",
+              COLORTERM: "truecolor",
+              SHELL: shellPath,
+            },
+            size: { cols: active.cols, rows: active.rows },
+          });
+          attachTerminalController(active, {
+            write: (data: string) => pty.write(data),
+            resize: (cols: number, rows: number) => pty.resize({ cols, rows }),
+            close: () => {
+              try {
+                pty.close();
+              } catch {
+                // sudah mati
+              }
+            },
+          });
+          setTerminalStatus(active, "ready");
+          startPump(active, pty);
+        } catch (error) {
+          setTerminalStatus(active, "error", { error: (error as Error).message });
+        }
+      }
+
+      current = active;
+      if (detached) return;
+      attach(active, created);
     })();
   };
 
+  const queueInput = (data: string) => {
+    if (!data) return;
+    if (current) {
+      writeTerminalInput(current, data);
+      return;
+    }
+    pendingInput.push(data);
+    if (pendingInput.length > MAX_PRE_ATTACH_INPUT) pendingInput.shift();
+  };
+
   socket.onmessage = (event) => {
-    if (closed || !pty) return;
     if (typeof event.data !== "string") {
       const applyBytes = (bytes: Uint8Array) => {
-        if (!bytes.byteLength || !pty) return;
-        try {
-          pty.write(new TextDecoder().decode(bytes));
-        } catch {
-          // ignore write failures
-        }
+        if (!bytes.byteLength) return;
+        queueInput(new TextDecoder().decode(bytes));
       };
       if (event.data instanceof ArrayBuffer) {
         applyBytes(new Uint8Array(event.data));
@@ -228,25 +309,28 @@ export function handleTerminal(
       }
       return;
     }
+    let message: { type?: string; data?: string; cols?: number; rows?: number };
     try {
-      const message = JSON.parse(event.data) as {
-        type?: string;
-        data?: string;
-        cols?: number;
-        rows?: number;
-      };
-      if (message.type === "input" && typeof message.data === "string") {
-        pty.write(message.data);
-      } else if (message.type === "resize") {
-        pty.resize(clampTerminalSize(Number(message.cols), Number(message.rows)));
-      }
+      message = JSON.parse(event.data);
     } catch {
-      // ignore malformed messages
+      return;
+    }
+    if (message.type === "pong") {
+      pongAt = Date.now();
+      return;
+    }
+    if (message.type === "input" && typeof message.data === "string") {
+      queueInput(message.data);
+      return;
+    }
+    if (message.type === "resize") {
+      const size = clampTerminalSize(Number(message.cols), Number(message.rows));
+      if (current) resizeTerminal(current, size.cols, size.rows);
     }
   };
 
-  socket.onclose = cleanup;
-  socket.onerror = cleanup;
+  socket.onclose = detach;
+  socket.onerror = detach;
 
   return response;
 }

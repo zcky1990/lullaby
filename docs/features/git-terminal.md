@@ -25,14 +25,94 @@ diasumsikan GitHub. Auth memakai credential git lokal.
 
 ## Terminal
 
-- Upgrade WebSocket: `/api/projects/:id/terminal?cols=&rows=&shell=`
-- `shell` query: `zsh` | `bash` (opsional; fallback ke default global)
-- Default shell global: `GET`/`PUT` `/api/settings/terminal` → `{ shell }` (`app_settings.terminal_shell`)
-- PTY interaktif lewat `@sigma/pty-ffi` (butuh `--allow-ffi`)
-- cwd = workspace project; resize didukung
-- Output di-batch sebagai frame binary; kontrol tetap JSON
-- Auth sama dengan HTTP (cookie sesi)
+### Model: sesi dimiliki server, bukan socket
 
-UI: `TerminalPanel` (tinggi tersimpan, picker zsh/bash +) + multi `TerminalSession` (xterm.js).
-Session tetap mounted saat panel disembunyikan. Global Settings → Terminal mengatur default
-untuk session baru.
+`src/server/terminal-sessions.ts` menyimpan registry sesi PTY:
+
+| Field | Arti |
+|---|---|
+| `id` | Id sesi (dibuat klien saat membuka tab, atau UUID server) |
+| `workspace` | cwd shell (= `projects.workspace_path`), sekaligus scope kepemilikan |
+| `status` | `starting` → `ready` → `exited` / `error` |
+| `buffer` | `TerminalRingBuffer` (default 400.000 karakter, offset absolut) |
+| `subscribers` | Socket yang sedang menempel |
+| `pendingInput` / `pendingResize` | Input/resize yang datang sebelum PTY siap |
+
+Socket WebSocket hanya **attach/detach**. Konsekuensinya (yang dulu rusak):
+
+- refresh UI / remount komponen / HMR **tidak** membunuh shell;
+- output tidak hilang: saat attach ulang, server mengirim ulang scrollback
+  (`?replay=1`, dimatikan klien pada percobaan reconnect agar isi xterm tidak dobel);
+- keystroke/resize yang dikirim sebelum PTY siap **diantrekan**, bukan dibuang;
+- status tidak menggantung "ready" saat socket mati: ada ping JSON tiap 20 detik dan
+  socket ditutup bila tidak ada pong dalam 60 detik;
+- sesi mati tanpa penonton dibersihkan otomatis (exit/error: 5 menit, idle: 2 jam),
+  dan jumlah sesi dibatasi 6 per workspace / 24 total.
+
+### Protokol WebSocket
+
+Upgrade: `/api/projects/:id/terminal?cols=&rows=&shell=&session=&replay=`
+
+- `shell`: `zsh` | `bash` (opsional; fallback ke default global)
+- `session`: id sesi untuk attach ulang (opsional; tanpa ini dibuat sesi baru)
+- `replay`: `0` = jangan kirim scrollback (dipakai saat reconnect)
+
+Klien → server:
+
+| Frame | Isi |
+|---|---|
+| biner | input mentah (UTF-8) |
+| `{type:"input",data}` | input teks |
+| `{type:"resize",cols,rows}` | ubah ukuran PTY |
+| `{type:"pong"}` | balasan ping |
+
+Server → klien:
+
+| Frame | Isi |
+|---|---|
+| biner | output PTY |
+| `{type:"ready",id,cwd,shell,status,cols,rows,attached,replayed,error?}` | sesi siap/di-attach |
+| `{type:"exit",code}` | proses selesai |
+| `{type:"error",message}` | gagal membuat PTY |
+| `{type:"ping"}` | keepalive (balas `pong`) |
+
+Default shell global: `GET`/`PUT` `/api/settings/terminal` → `{ shell }`
+(`app_settings.terminal_shell`). PTY lewat `@sigma/pty-ffi` (butuh `--allow-ffi`).
+
+### REST (dipakai UI dan agent)
+
+| Method | Path | Fungsi |
+|---|---|---|
+| GET | `/api/projects/:id/terminals` | daftar sesi + cuplikan output (tanpa ANSI) |
+| GET | `/api/projects/:id/terminals/:sessionId` | detail + output (`since`, `tailLines`, `ansi=1`) |
+| DELETE | `/api/projects/:id/terminals/:sessionId` | kill sesi (PTY ikut mati) |
+
+Ketiganya memeriksa `workspace` project: sesi milik workspace lain → `404 session_not_found`.
+
+### UI
+
+`TerminalPanel` (tinggi tersimpan, picker zsh/bash +) + multi `TerminalSession` (xterm.js).
+Session tetap mounted saat panel disembunyikan. Menutup tab = `DELETE` (shell mati);
+menyembunyikan panel **tidak** mematikan shell. Status `reconnecting` muncul saat socket
+sedang disambung ulang (backoff 300ms → 5s, maks 6 percobaan).
+
+### Agent membaca terminal
+
+Tiga tool chat (`src/server/chat/terminal-tools.ts`, hanya mode **Build** + butuh workspace):
+
+| Tool | Approval | Fungsi |
+|---|---|---|
+| `list_terminals` | – | sesi aktif: id, shell, status, ukuran buffer, 3 baris terakhir |
+| `read_terminal` | – | baca output; parameter `session?`, `tailLines` (default 40), `since`, `wait`, `ansi` |
+| `write_terminal` | **ya** (per-call) | kirim input ke sesi; `submit` default true (Enter) |
+
+Pola pemakaian agent: `write_terminal` → `read_terminal` dengan `wait: true` (menunggu output
+"idle" maks 5 detik) → kirim `offset` hasilnya sebagai `since` pada pembacaan berikutnya
+supaya hanya membaca output baru.
+
+`write_terminal` sengaja **tidak** dimasukkan ke `WRITE_TOOLS` (alur diff file): ia butuh
+approval per-call lewat `APPROVAL_REQUIRED_TOOLS`, dan judul step-nya tidak menampilkan isi
+perintah (bisa berisi token/secret).
+
+Batas: output yang dibaca maksimal 20.000 karakter per panggilan; bila offset yang diminta
+sudah dibuang dari buffer, hasil menyertakan `truncated: true`.

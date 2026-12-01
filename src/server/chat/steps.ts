@@ -55,6 +55,17 @@ export function describeToolCall(call: ToolCall): string {
       return "Sinkronisasi tiket";
     case "transition_ticket":
       return "Mengubah status tiket";
+    case "list_terminals":
+      return "Melihat sesi terminal";
+    case "read_terminal": {
+      const session = typeof args.session === "string" ? args.session.trim() : "";
+      return session ? `Membaca terminal ${session.slice(0, 8)}` : "Membaca output terminal";
+    }
+    case "write_terminal": {
+      // Sengaja tidak menampilkan isi perintah: bisa berisi token/secret.
+      const submit = args.submit !== false;
+      return submit ? "Menjalankan perintah di terminal" : "Mengetik ke terminal";
+    }
     case "use_skill":
       return typeof args.name === "string" ? `Memuat skill ${args.name}` : "Memuat skill";
     case "list_mcp_tools":

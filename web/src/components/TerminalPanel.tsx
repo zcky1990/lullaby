@@ -28,6 +28,8 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { api, type TerminalShell } from "@/lib/api";
 import { useI18n, type Translator } from "@/lib/i18n";
+import { shortSessionId } from "@/lib/terminal-attach";
+import { terminalApi } from "@/lib/terminal-api";
 import { cn } from "@/lib/utils";
 
 // PERF-7: xterm.js diangkut TerminalSession, jadi modulnya dimuat saat panel
@@ -40,6 +42,7 @@ const HEIGHT_KEY = "rnd.terminalHeight:v1";
 const MIN_HEIGHT = 140;
 
 interface Instance {
+  /** Sekaligus menjadi id sesi server (dipakai untuk reattach/kill). */
   id: string;
   title: string;
   shell: TerminalShell;
@@ -67,6 +70,8 @@ function statusLabel(status: TerminalStatus | undefined, t: Translator): string 
       return t("terminal.status.ready");
     case "connecting":
       return t("terminal.status.connecting");
+    case "reconnecting":
+      return t("terminal.status.reconnecting");
     case "error":
       return t("terminal.status.error");
     case "closed":
@@ -78,8 +83,8 @@ function statusLabel(status: TerminalStatus | undefined, t: Translator): string 
 
 function shortenPath(path: string | undefined): string {
   if (!path) return "";
-  const home = path.match(/^\/Users\/[^/]+(.*)$/);
-  if (home) return `~${home[1] || ""}`;
+  const home = path.match(/^\/Users\/[^/]+\/?(.*)$/);
+  if (home) return `~${home[1] ? `/${home[1]}` : ""}`;
   return path;
 }
 
@@ -105,8 +110,17 @@ export function TerminalPanel({ projectId, open, onClose }: Props) {
     setActiveId(id);
   }, [shell]);
 
+  /**
+   * Menutup tab = benar-benar mematikan sesi di server (PTY ikut mati).
+   * Menutup panel (hide) atau refresh UI tidak mematikan sesi: shell tetap
+   * hidup dan bisa di-reattach, serta bisa dibaca agent.
+   */
   const removeInstance = (id: string) => {
     handlesRef.current.delete(id);
+    if (projectId) {
+      // Kegagalan kill tidak boleh memblokir UI (sesi mungkin sudah mati).
+      void terminalApi.kill(projectId, id).catch(() => undefined);
+    }
     setInstances((current) => {
       const next = current.filter((item) => item.id !== id);
       setActiveId((active) => {
@@ -144,6 +158,8 @@ export function TerminalPanel({ projectId, open, onClose }: Props) {
     return () => {
       cancelled = true;
     };
+    // Catatan: sesi server sengaja TIDAK dibunuh saat project berganti.
+    // Sesi tanpa penonton dibersihkan `sweepTerminalSessions` (idle 2 jam).
   }, [projectId]);
 
   useEffect(() => {
@@ -233,7 +249,10 @@ export function TerminalPanel({ projectId, open, onClose }: Props) {
                     type="button"
                     onClick={() => setActiveId(instance.id)}
                     className="flex max-w-40 items-center gap-1.5"
-                    title={instance.title}
+                    title={t("terminal.panel.sessionTitle", {
+                      title: instance.title,
+                      id: shortSessionId(instance.id),
+                    })}
                   >
                     <span
                       className={cn(
@@ -241,7 +260,8 @@ export function TerminalPanel({ projectId, open, onClose }: Props) {
                         status === "ready" && "bg-emerald-500",
                         status === "error" && "bg-destructive",
                         status === "closed" && "bg-muted-foreground",
-                        (!status || status === "connecting") && "animate-pulse bg-amber-500",
+                        (!status || status === "connecting" || status === "reconnecting") &&
+                          "animate-pulse bg-amber-500",
                       )}
                     />
                     <span className="truncate font-mono text-[12px]">{instance.title}</span>
@@ -308,8 +328,11 @@ export function TerminalPanel({ projectId, open, onClose }: Props) {
             <span
               className={cn(
                 "mr-1 hidden rounded px-1.5 py-0.5 text-[10px] font-medium tracking-wide uppercase sm:inline",
-                activeStatus.status === "ready" && "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400",
-                activeStatus.status === "connecting" && "bg-amber-500/15 text-amber-700 dark:text-amber-400",
+                activeStatus.status === "ready" &&
+                  "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400",
+                (activeStatus.status === "connecting" ||
+                  activeStatus.status === "reconnecting") &&
+                  "bg-amber-500/15 text-amber-700 dark:text-amber-400",
                 activeStatus.status === "error" && "bg-destructive/15 text-destructive",
                 activeStatus.status === "closed" && "bg-muted text-muted-foreground",
               )}
@@ -395,6 +418,14 @@ export function TerminalPanel({ projectId, open, onClose }: Props) {
                       </span>
                     </div>
                   ) : null}
+                  {status === "reconnecting" && selected ? (
+                    <div className="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center">
+                      <span className="inline-flex items-center gap-1.5 rounded-md border bg-popover/95 px-2 py-1 text-[11px] text-muted-foreground shadow-sm backdrop-blur-sm">
+                        <Spinner className="size-3" />
+                        {t("terminal.panel.reconnecting")}
+                      </span>
+                    </div>
+                  ) : null}
                   {status === "error" && selected ? (
                     <div className="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center">
                       <span className="inline-flex max-w-[90%] items-center truncate rounded-md border border-destructive/30 bg-destructive/10 px-2 py-1 text-[11px] text-destructive shadow-sm">
@@ -405,6 +436,7 @@ export function TerminalPanel({ projectId, open, onClose }: Props) {
                   <Suspense fallback={<div className="h-full w-full" />}>
                     <TerminalSession
                       projectId={projectId}
+                      sessionId={instance.id}
                       shell={instance.shell}
                       active={open && selected}
                       onReady={(handle) => handlesRef.current.set(instance.id, handle)}
