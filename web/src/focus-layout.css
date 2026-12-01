@@ -1,34 +1,39 @@
 /*
- * Deep-work ("focus") layout — see web/src/lib/layout-mode.ts.
+ * Deep-work ("focus") layout - lihat `web/src/lib/layout-mode.ts`.
  *
- * Only the tab area (Kanban) and the chat sidebar stay visible. This is purely
- * presentational: when a selector stops matching, the chrome is shown again
- * instead of breaking the shell.
+ * Yang tetap terlihat saat focus: area tab (Kanban/konten) + sidebar chat.
+ * Murni presentasional: begitu selector berhenti cocok, chrome muncul lagi.
  */
 html[data-layout="focus"] nav[class*="w-12"] {
   display: none;
 }
 
-/* Every aside except the chat sidebar (it hosts the resize grip with aria-label). */
+/* Semua aside kecuali sidebar chat (ia punya grip resize ber-aria-label). */
 html[data-layout="focus"] aside:not(:has([aria-label="Resize chat"])) {
   display: none;
 }
 
+/*
+ * Baris strip tab gaya lama (satu strip di atas konten) tetap disembunyikan bila
+ * ada. Sejak split view, strip tinggal di dalam `TabWorkspace`
+ * (`section[data-pane]`), jadi selector ini biasanya tidak mengenai apa pun -
+ * dan itu memang yang diinginkan: strip tab adalah title bar kustom, ia harus
+ * tetap ada di focus mode.
+ */
 html[data-layout="focus"] main > div.flex.items-stretch,
 html[data-layout="focus"] footer {
   display: none;
 }
 
 /*
- * Fail-safe: title bar MUST stay visible in focus mode.
+ * Fail-safe: chrome jendela WAJIB tetap terlihat di focus mode.
  *
- * Title bar (`web/src/components/TitleBar.tsx`) adalah satu-satunya tempat
- * tombol Chat + keluar focus mode, jadi menyembunyikannya akan mengunci user
- * (hanya shortcut `Cmd/Ctrl+Shift+D` yang tersisa). Bar sengaja `<div>` (bukan
- * `nav`/`aside`/`footer`) dan tidak memakai lebar activity bar `w-12`, supaya
- * tidak tersapu selector di atas; rule ini mendokumentasikannya dan dijaga
- * `web/src/lib/title-bar.test.ts`.
+ * `TabBarChrome` (nama project, Chat, Focus, minimize/close) adalah satu-satunya
+ * jalan keluar focus mode dan satu-satunya kontrol jendela pada build
+ * `frameless`. Ia hidup di slot `trailing` strip tab, jadi tidak tersapu
+ * selector `nav`/`aside`/`footer` di atas; aturan ini mendokumentasikan
+ * invariant tersebut dan dijaga `web/src/lib/title-bar.test.ts`.
  */
-html[data-layout="focus"] .app-titlebar {
+html[data-layout="focus"] .tabbar-chrome {
   display: flex;
 }

@@ -5,6 +5,7 @@ import type {
   ReactNode,
 } from "react";
 import { ArrowLeftToLine } from "lucide-react";
+import { TabBarChrome } from "@/components/TabBarChrome";
 import { TabStrip } from "@/components/TabStrip";
 import type { TabWorkspaceModel } from "@/hooks/useEditorTabs";
 import { useI18n } from "@/lib/i18n";
@@ -44,11 +45,16 @@ interface Props {
  *
  * Setiap pane punya strip sendiri, jadi mengklik tab di pane kanan tidak lagi
  * menukar isi pane kiri (batasan model "pin tab" sebelumnya). Sebuah tab hanya
- * boleh berada di satu pane — tidak ada dua Monaco untuk file yang sama.
+ * boleh berada di satu pane - tidak ada dua Monaco untuk file yang sama.
  *
- * Pembungkus luar **tidak** memakai `items-stretch` supaya tidak tersapu
- * `html[data-layout="focus"] main > div.flex.items-stretch` di
- * `web/src/focus-layout.css` (split view harus tetap hidup di focus mode).
+ * Pembungkus luar sengaja tidak memakai perataan regang silang, supaya tidak
+ * tersapu aturan focus layout di `web/src/focus-layout.css` (split view harus
+ * tetap hidup di focus mode). Kontrak ini dijaga `web/src/lib/tab-ui.test.ts`.
+ *
+ * **Chrome jendela** (`TabBarChrome`: nama project, Chat, Focus, minimize/close)
+ * dirender sebagai slot `trailing` pada strip paling kanan - strip kanan bila
+ * split terbuka, strip kiri bila tidak. Dengan begitu tombol selalu berada di
+ * ujung kanan tab bar tanpa baris tambahan (LOCAL-C7E1A4 rev. 2).
  */
 export function TabWorkspace({ workspace, renderTab, fallback }: Props) {
   const { t } = useI18n();
@@ -169,6 +175,9 @@ export function TabWorkspace({ workspace, renderTab, fallback }: Props) {
     </div>
   );
 
+  /** Chrome hanya dirender sekali: di strip paling kanan. */
+  const chrome = <TabBarChrome />;
+
   return (
     <div ref={containerRef} className="flex min-h-0 flex-1">
       <section
@@ -189,6 +198,7 @@ export function TabWorkspace({ workspace, renderTab, fallback }: Props) {
           onSelect={select}
           onClose={close}
           onMoveToGroup={moveToGroup}
+          trailing={splitOpen ? undefined : chrome}
         />
         {paneContent(primaryTab, primaryTabs.length)}
       </section>
@@ -231,15 +241,18 @@ export function TabWorkspace({ workspace, renderTab, fallback }: Props) {
                 onClose={close}
                 onMoveToGroup={moveToGroup}
                 trailing={(
-                  <button
-                    type="button"
-                    onClick={mergeSplit}
-                    aria-label={t("nav.tab.splitMerge")}
-                    title={t("nav.tab.splitMerge")}
-                    className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
-                  >
-                    <ArrowLeftToLine className="size-3" />
-                  </button>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={mergeSplit}
+                      aria-label={t("nav.tab.splitMerge")}
+                      title={t("nav.tab.splitMerge")}
+                      className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+                    >
+                      <ArrowLeftToLine className="size-3" />
+                    </button>
+                    {chrome}
+                  </div>
                 )}
               />
               {paneContent(secondaryTab, secondaryTabs.length)}

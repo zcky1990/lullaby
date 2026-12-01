@@ -1,5 +1,10 @@
 import { useState } from "react";
-import type { DragEvent, KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
+import type {
+  DragEvent,
+  KeyboardEvent as ReactKeyboardEvent,
+  PointerEvent as ReactPointerEvent,
+  ReactNode,
+} from "react";
 import {
   ArrowLeft,
   ArrowLeftToLine,
@@ -27,6 +32,8 @@ import { requestTabMenuAction } from "@/lib/tab-menu";
 import { dropEdgeAt, requestTabReorder, type TabDropEdge } from "@/lib/tab-order";
 import { tabIcon } from "@/lib/tab-shell";
 import type { EditorTab } from "@/lib/tab-types";
+import { endWindowDrag, hasWindowDrag, moveWindowDrag, startWindowDrag } from "@/lib/window-drag";
+import { runWindowAction } from "@/lib/window-controls";
 import { cn } from "@/lib/utils";
 
 interface Props {
@@ -37,14 +44,14 @@ interface Props {
   activeId: string | null;
   /** Grup ini grup yang sedang fokus (judul tab aktif lebih tegas). */
   focused: boolean;
-  /** Jumlah tab seluruh grup — dasar status nonaktif "tutup tab lain". */
+  /** Jumlah tab seluruh grup - dasar status nonaktif "tutup tab lain". */
   totalTabs: number;
   /** Split sedang terbuka (menu "pindah ke pane lain" selalu tersedia). */
   splitOpen: boolean;
   onSelect: (id: string) => void;
   onClose: (id: string) => void;
   onMoveToGroup: (id: string, groupId: TabGroupId) => void;
-  /** Slot kanan strip (mis. tombol gabung pane di strip kanan). */
+  /** Slot kanan strip (chrome jendela, tombol gabung pane, ...). */
   trailing?: ReactNode;
   /** `aria-label` strip. */
   label: string;
@@ -57,6 +64,18 @@ interface Props {
  * `requestTabReorder` (urutan di grup yang sama) atau `requestTabGroupMove`
  * (pindah pane), context menu mengirim `requestTabMenuAction`, dan
  * `useEditorTabs` yang menerapkan semuanya.
+ *
+ * Struktur: `div` pembungkus (border + latar tab bar) -> `role="tablist"`
+ * (tab + area drag kosong) -> slot `trailing` di luar tablist. Slot dipisah dari
+ * tablist supaya tombol non-tab tidak berada di dalam `tablist` (ARIA), dan
+ * supaya area drag tidak menutupi tombol chrome.
+ *
+ * **Area drag** (`data-tabbar-drag`) adalah satu-satunya pegangan untuk
+ * memindahkan window `frameless`: title bar OS tidak ada lagi, dan
+ * `-webkit-app-region: drag` tidak terdokumentasi untuk webview Deno. Karena itu
+ * drag dikerjakan lewat binding `windowDrag` (`web/src/lib/window-drag.ts`).
+ * Klik dua kali di area itu = maximize (best-effort; no-op bila runtime tidak
+ * punya `maximize()`).
  */
 export function TabStrip({
   groupId,
@@ -133,43 +152,83 @@ export function TabStrip({
     event.dataTransfer.dropEffect = "move";
   };
 
+  /**
+   * Drag window dari area kosong strip.
+   *
+   * `screenX`/`screenY` (bukan `clientX`) yang dikirim: posisi window dihitung
+   * dari koordinat layar, jadi pergeseran tidak terpengaruh perubahan layout di
+   * dalam halaman.
+   */
+  const beginWindowDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || !hasWindowDrag()) return;
+    event.preventDefault();
+    startWindowDrag(event.screenX, event.screenY);
+    const onMove = (moveEvent: PointerEvent) => {
+      moveWindowDrag(moveEvent.screenX, moveEvent.screenY);
+    };
+    const onUp = () => {
+      endWindowDrag();
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  };
+
   return (
     <div
-      role="tablist"
-      aria-label={label}
-      aria-orientation="horizontal"
-      data-tab-group={groupId}
-      data-focused={focused ? "true" : undefined}
-      onDragOver={handleStripDragOver}
-      onDrop={handleStripDrop}
       className={cn(
-        "flex shrink-0 items-stretch overflow-x-auto border-b bg-[var(--tabbar)]",
+        "flex shrink-0 items-stretch border-b bg-[var(--tabbar)]",
         focused ? "border-b-border" : "border-b-border/60",
       )}
     >
-      {tabs.map((tab, index) => (
-        <TabItem
-          key={tab.id}
-          tab={tab}
-          groupId={groupId}
-          index={index}
-          total={tabs.length}
-          totalTabs={totalTabs}
-          active={tab.id === activeId}
-          focused={focused}
-          splitOpen={splitOpen}
-          dragging={tab.id === dragId}
-          dropEdge={drop?.id === tab.id ? drop.edge : null}
-          onSelect={onSelect}
-          onClose={onClose}
-          onMoveToGroup={onMoveToGroup}
-          onDragStart={handleDragStart}
-          onDragOver={handleDragOver}
-          onDrop={handleDrop}
-          onDragEnd={resetDrag}
+      <div
+        role="tablist"
+        aria-label={label}
+        aria-orientation="horizontal"
+        data-tab-group={groupId}
+        data-focused={focused ? "true" : undefined}
+        onDragOver={handleStripDragOver}
+        onDrop={handleStripDrop}
+        className="flex min-w-0 flex-1 items-stretch overflow-x-auto"
+      >
+        {tabs.map((tab, index) => (
+          <TabItem
+            key={tab.id}
+            tab={tab}
+            groupId={groupId}
+            index={index}
+            total={tabs.length}
+            totalTabs={totalTabs}
+            active={tab.id === activeId}
+            focused={focused}
+            splitOpen={splitOpen}
+            dragging={tab.id === dragId}
+            dropEdge={drop?.id === tab.id ? drop.edge : null}
+            onSelect={onSelect}
+            onClose={onClose}
+            onMoveToGroup={onMoveToGroup}
+            onDragStart={handleDragStart}
+            onDragOver={handleDragOver}
+            onDrop={handleDrop}
+            onDragEnd={resetDrag}
+          />
+        ))}
+        <div
+          data-tabbar-drag
+          aria-hidden="true"
+          onPointerDown={beginWindowDrag}
+          onDoubleClick={() => {
+            void runWindowAction("maximize");
+          }}
+          className="min-w-6 flex-1 self-stretch"
         />
-      ))}
-      {trailing ? <div className="ml-auto flex shrink-0 items-center pr-1">{trailing}</div> : null}
+      </div>
+      {trailing ? (
+        <div data-tabbar-chrome-slot className="flex shrink-0 items-center pr-1">
+          {trailing}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -221,7 +280,7 @@ function TabItem({
   const hasBefore = index > 0;
   const target: TabGroupId = groupId === PRIMARY ? "secondary" : "primary";
 
-  /** `Alt+←/→` = pindahkan tab satu langkah (tanpa mouse). */
+  /** `Alt+Left/Right` = pindahkan tab satu langkah (tanpa mouse). */
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
     if (!event.altKey || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
     event.preventDefault();
@@ -347,7 +406,7 @@ function TabItem({
           {t("nav.tab.closeLeft")}
         </ContextMenuItem>
         <ContextMenuSeparator />
-        <ContextMenuItem onSelect={() => requestTabMenuAction("close-all")}>
+        <ContextMenuItem onSelect={() => requestTabMenuAction("close-all", tab.id)}>
           <ListX />
           {t("nav.tab.closeAll")}
         </ContextMenuItem>

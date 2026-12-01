@@ -38,7 +38,7 @@ export const nav: MessageDict = {
   "status.lsp.connecting": "LSP · Connecting",
   "status.lsp.ready": "LSP · Ready",
   "status.lsp.error": "LSP · Error",
-  "toolbar.titlebar.label": "Window title bar",
+  "toolbar.titlebar.label": "Window chrome",
   "toolbar.noWorkspace": "No workspace",
   "toolbar.focus.activate": "Enable deep work",
   "toolbar.focus.deactivate": "Exit deep work",
@@ -46,4 +46,6 @@ export const nav: MessageDict = {
   "toolbar.focus.off": "Exit deep work",
   "toolbar.chat": "Chat",
   "toolbar.chat.close": "Close chat",
+  "toolbar.window.minimize": "Minimize window",
+  "toolbar.window.close": "Close window",
 };

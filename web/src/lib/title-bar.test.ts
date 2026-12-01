@@ -2,64 +2,67 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 /**
- * Guard title bar (LOCAL-C7E1A4).
+ * Guard chrome jendela (LOCAL-C7E1A4 rev. 2): **tab bar = title bar kustom**.
  *
- * Riwayat chrome: top bar 52 px dihapus (LOCAL-53944F) dan tombol Chat/Focus
- * pindah ke rail vertikal 36 px (LOCAL-8A470B). Sekarang tombol itu ada di
- * **title bar** karena judulnya harus menampilkan nama project.
+ * Riwayat chrome: top bar 52 px (LOCAL-53944F) -> rail vertikal kanan 36 px
+ * (LOCAL-8A470B) -> title bar 36 px terpisah (LOCAL-C7E1A4) -> sekarang tombol
+ * pindah ke ujung kanan strip tab, tanpa baris tambahan.
  *
- * Kontrak yang dijaga:
- * 1. Root `TitleBar` = `<div class="app-titlebar">` ber-`role="toolbar"`
- *    horizontal, bukan `nav`/`aside`/`footer` dan tanpa lebar activity bar
- *    (`focus-layout.css` menyembunyikan elemen-elemen itu; bar adalah satu-
- *    satunya jalan keluar focus mode).
- * 2. `useLayoutMode()` + listener `rnd:chat-open-request` tetap ter-mount di
- *    komponen ini (masuk focus mode harus auto-buka chat + fokus tab Ticket).
- * 3. Judul = nama project: `titleText()` / `documentTitle()` /
- *    `document.title` / binding desktop `syncWindowTitle()`.
- * 4. Tombol Chat & Focus kecil (28 px, ikon 16 px) dengan `aria-label` +
- *    `aria-pressed`.
- * 5. Posisi render di `App.tsx` tidak lagi penting: alias `RightRail` /
- *    `WindowToolbar` menunjuk ke `TitleBar`, dan CSS memakai `fixed` + padding
- *    kompensasi pada shell kolom.
+ * Kontrak yang dijaga test ini:
+ * 1. `TitleBar` = **host tanpa DOM** (`return null`): tidak ada bar 36 px, tidak
+ *    ada padding kompensasi. Ia tetap wajib memegang `useLayoutMode()`, listener
+ *    `rnd:chat-open-request`, sinkronisasi judul, dan jembatan perintah chrome.
+ * 2. `TabBarChrome` (nama project, Chat, Focus, minimize/close) dirender sebagai
+ *    slot `trailing` strip tab di `TabWorkspace` / `TabsBar`.
+ * 3. `chrome.css` memuat style chrome + area drag; `titlebar.css` sudah pensiun.
+ * 4. Chrome tetap terlihat di focus mode (satu-satunya jalan keluar).
  */
-const titleBar = readFileSync(new URL("../components/TitleBar.tsx", import.meta.url), "utf8");
-const rightRail = readFileSync(new URL("../components/RightRail.tsx", import.meta.url), "utf8");
-const windowToolbar = readFileSync(
-  new URL("../components/WindowToolbar.tsx", import.meta.url),
-  "utf8",
-);
-const appShell = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
-const titleCss = readFileSync(new URL("../titlebar.css", import.meta.url), "utf8");
-const focusCss = readFileSync(new URL("../focus-layout.css", import.meta.url), "utf8");
-const mainTsx = readFileSync(new URL("../main.tsx", import.meta.url), "utf8");
+const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 
-const barRoot = titleBar.match(/return \(\s*<div[^>]*className="([^"]*)"/);
-const barClassName = barRoot?.[1] ?? "";
+const titleBar = read("../components/TitleBar.tsx");
+const tabBarChrome = read("../components/TabBarChrome.tsx");
+const rightRail = read("../components/RightRail.tsx");
+const windowToolbar = read("../components/WindowToolbar.tsx");
+const tabStrip = read("../components/TabStrip.tsx");
+const tabWorkspace = read("../components/TabWorkspace.tsx");
+const tabsBar = read("../components/TabsBar.tsx");
+const appShell = read("../App.tsx");
+const chromeCss = read("../chrome.css");
+const retiredCss = read("../titlebar.css");
+const focusCss = read("../focus-layout.css");
+const mainTsx = read("../main.tsx");
 
-function cssBlock(selector: string): string {
-  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return titleCss.match(new RegExp(`^${escaped} \\{[\\s\\S]*?\\n\\}`, "m"))?.[0] ?? "";
-}
-
-describe("TitleBar: struktur", () => {
-  it("root div ber-class app-titlebar, role toolbar horizontal", () => {
-    expect(barRoot).not.toBeNull();
-    expect(barClassName).toContain("app-titlebar");
-    expect(titleBar).toContain('role="toolbar"');
-    expect(titleBar).toContain('aria-orientation="horizontal"');
-    expect(titleBar).toContain('aria-label={t("toolbar.titlebar.label")}');
+describe("TitleBar: host chrome tanpa DOM", () => {
+  it("tidak menggambar bar sendiri", () => {
+    expect(titleBar).not.toContain("app-titlebar");
+    expect(titleBar).not.toContain("size-7");
+    expect(titleBar).not.toMatch(/<(nav|aside|footer|div|span)\b/);
+    expect(titleBar).toContain("return null;");
   });
 
-  it("bukan nav/aside/footer dan tanpa lebar activity bar", () => {
-    expect(titleBar).not.toMatch(/<(nav|aside|footer)\b/);
-    expect(titleBar).not.toContain("w-12");
-  });
-
-  it("hook layout + listener chat-open tetap milik title bar", () => {
+  it("tetap memegang hook layout + listener chat-open", () => {
     expect(titleBar).toContain("useLayoutMode()");
     expect(titleBar).toContain("window.addEventListener(CHAT_OPEN_REQUEST_EVENT, handler)");
     expect(titleBar).toContain("CHAT_OPEN_REQUEST_EVENT");
+  });
+
+  it("menjembatani perintah tombol chrome ke state shell", () => {
+    expect(titleBar).toContain("publishChromeState(");
+    expect(titleBar).toContain("subscribeChromeCommand(");
+    expect(titleBar).toContain('command.type === "toggle-chat"');
+    expect(titleBar).toContain('command.type === "toggle-layout"');
+    expect(titleBar).toContain('setLayoutMode(focusModeRef.current ? "standard" : "focus")');
+    // Ref dipakai supaya listener tidak perlu dipasang ulang tiap render.
+    expect(titleBar).toContain("chatOpenRef.current = chatOpen");
+    expect(titleBar).toContain("toggleChatRef.current = onToggleChat");
+  });
+
+  it("judul = nama project, disinkronkan ke document.title + window native", () => {
+    expect(titleBar).toContain("titleText(projectName)");
+    expect(titleBar).toContain("documentTitle(projectName)");
+    expect(titleBar).toContain("document.title = fullTitle");
+    expect(titleBar).toContain("syncWindowTitle(fullTitle)");
+    expect(titleBar).toMatch(/\}, \[fullTitle\]\);/);
   });
 
   it("props kontrak shell tidak berubah", () => {
@@ -69,74 +72,76 @@ describe("TitleBar: struktur", () => {
   });
 });
 
-describe("TitleBar: judul = nama project", () => {
-  it("memakai helper window-title, bukan string literal", () => {
-    expect(titleBar).toContain("titleText(projectName)");
-    expect(titleBar).toContain("documentTitle(projectName)");
-    expect(titleBar).toContain("compactPath(workspace)");
+describe("TabBarChrome: tombol di ujung kanan tab bar", () => {
+  it("menempel di tab bar dan punya label aksesibel", () => {
+    expect(tabBarChrome).toContain("data-tabbar-chrome");
+    expect(tabBarChrome).toContain('aria-label={t("toolbar.titlebar.label")}');
+    expect(tabBarChrome).toContain("data-chrome-title");
+    expect(tabBarChrome).toContain("tabbar-chrome__title");
   });
 
-  it("menyinkronkan judul ke document.title + window native", () => {
-    expect(titleBar).toContain("document.title = fullTitle");
-    expect(titleBar).toContain("syncWindowTitle(fullTitle)");
-    // Efek bergantung pada nilai judul, bukan hanya mount pertama.
-    expect(titleBar).toMatch(/\}, \[fullTitle\]\);/);
+  it("menampilkan nama project dari bus chrome", () => {
+    expect(tabBarChrome).toContain("useChromeState()");
+    expect(tabBarChrome).toContain("{state.title}");
+    expect(tabBarChrome).toContain("compactPath(state.workspacePath)");
   });
 
-  it("judul dirender di bar dan punya tooltip lengkap", () => {
-    expect(titleBar).toContain('className="app-titlebar__title" title={fullTitle}');
-    expect(titleBar).toContain("{title}");
+  it("tombol Chat & Focus lebih kecil dari iterasi sebelumnya", () => {
+    expect(tabBarChrome).toContain("size-6");
+    expect(tabBarChrome).toContain("[&_svg]:size-3.5");
+    expect(tabBarChrome).not.toContain("size-7");
+    expect(tabBarChrome).not.toContain("size-9");
   });
 
-  it("path workspace diringkas, tidak mendorong tombol keluar layar", () => {
-    expect(titleBar).toContain('className="app-titlebar__path"');
-    expect(titleBar).toContain("pathLabel ?");
-  });
-});
-
-describe("TitleBar: tombol kecil Chat & Focus", () => {
-  it("label + state aksesibel", () => {
-    expect(titleBar).toContain(
-      'aria-label={focusMode ? t("toolbar.focus.off") : t("toolbar.focus.on")}',
-    );
-    expect(titleBar).toContain("aria-pressed={focusMode}");
-    expect(titleBar).toContain('aria-label={t("toolbar.chat")}');
-    expect(titleBar).toContain("aria-pressed={chatOpen}");
+  it("mengirim perintah ke host, bukan mengubah state sendiri", () => {
+    expect(tabBarChrome).toContain('requestChromeCommand({ type: "toggle-chat" })');
+    expect(tabBarChrome).toContain('requestChromeCommand({ type: "toggle-layout" })');
+    expect(tabBarChrome).toContain("aria-pressed={state.chatOpen}");
+    expect(tabBarChrome).toContain("aria-pressed={state.focusMode}");
+    expect(tabBarChrome).toContain("LAYOUT_SHORTCUT");
   });
 
-  it("ukuran ramping: 28 px dengan ikon 16 px", () => {
-    expect(titleBar).toContain("size-7");
-    expect(titleBar).toContain("[&_svg]:size-4");
-    // Bukan lagi tombol 36 px top bar lama.
-    expect(titleBar).not.toContain("size-9");
-  });
-
-  it("tombol chat menutup panel yang terbuka (ChatSidebar tanpa close internal)", () => {
-    expect(titleBar).toContain("onClick={onToggleChat}");
-    expect(titleBar).toContain('title={chatOpen ? t("toolbar.chat.close") : t("toolbar.chat")}');
-  });
-
-  it("tombol focus memakai LAYOUT_SHORTCUT di tooltip", () => {
-    expect(titleBar).toContain("LAYOUT_SHORTCUT");
-    expect(titleBar).toContain("setLayoutMode(focusMode ? \"standard\" : \"focus\")");
+  it("kontrol jendela hanya dirender bila runtime mendukung", () => {
+    expect(tabBarChrome).toContain("readWindowCapabilities()");
+    expect(tabBarChrome).toContain("caps.minimize ?");
+    expect(tabBarChrome).toContain("caps.close ?");
+    expect(tabBarChrome).toContain('data-window-control="minimize"');
+    expect(tabBarChrome).toContain('data-window-control="close"');
+    expect(tabBarChrome).toContain('runWindowAction("minimize")');
+    expect(tabBarChrome).toContain('runWindowAction("close")');
   });
 });
 
-describe("TitleBar: alias & shell", () => {
-  it("RightRail hanya alias, tidak menduplikasi implementasi", () => {
-    expect(rightRail).toContain('export { TitleBar as RightRail } from "@/components/TitleBar";');
-    expect(rightRail).not.toContain('role="toolbar"');
-    expect(rightRail).not.toContain("useLayoutMode");
+describe("chrome: ditempel di strip tab", () => {
+  it("TabStrip punya area drag window (tanpa -webkit-app-region)", () => {
+    expect(tabStrip).toContain("data-tabbar-drag");
+    expect(tabStrip).toContain("startWindowDrag(event.screenX, event.screenY)");
+    expect(tabStrip).toContain("moveWindowDrag(moveEvent.screenX, moveEvent.screenY)");
+    expect(tabStrip).toContain("endWindowDrag()");
+    expect(tabStrip).toContain("hasWindowDrag()");
+    expect(tabStrip).toContain('runWindowAction("maximize")');
   });
 
-  it("WindowToolbar tetap alias satu arah ke RightRail", () => {
-    expect(windowToolbar).toContain(
-      'export { RightRail as WindowToolbar } from "@/components/RightRail";',
-    );
-    expect(windowToolbar).not.toContain('role="toolbar"');
+  it("slot trailing berada di luar tablist (ARIA + area drag)", () => {
+    expect(tabStrip).toContain("data-tabbar-chrome-slot");
+    expect(tabStrip).toContain('role="tablist"');
+    const slot = tabStrip.indexOf("data-tabbar-chrome-slot");
+    const tablist = tabStrip.indexOf('role="tablist"');
+    expect(slot).toBeGreaterThan(tablist);
   });
 
-  it("App merender tepat satu chrome (RightRail atau WindowToolbar)", () => {
+  it("TabWorkspace menaruh chrome di strip paling kanan saja", () => {
+    expect(tabWorkspace).toContain("<TabBarChrome />");
+    expect(tabWorkspace).toContain("trailing={splitOpen ? undefined : chrome}");
+    expect(tabWorkspace).toContain("{chrome}");
+  });
+
+  it("TabsBar (shell lama) juga merender chrome, termasuk saat belum ada tab", () => {
+    expect(tabsBar).toContain("<TabBarChrome />");
+    expect(tabsBar).toContain("tabs.length === 0");
+  });
+
+  it("App tetap merender tepat satu host chrome", () => {
     const entries = appShell.match(/<(RightRail|WindowToolbar)\b/g) ?? [];
     expect(entries).toHaveLength(1);
     expect(appShell).toContain("chatOpen={chatOpen}");
@@ -145,41 +150,45 @@ describe("TitleBar: alias & shell", () => {
     expect(appShell).toContain("workspace={detail?.project.workspace_path}");
   });
 
-  it("titlebar.css diimpor setelah index.css + focus-layout.css", () => {
-    const index = mainTsx.indexOf('import "@/index.css";');
-    const focus = mainTsx.indexOf('import "@/focus-layout.css";');
-    const title = mainTsx.indexOf('import "@/titlebar.css";');
-    expect(index).toBeGreaterThan(-1);
-    expect(focus).toBeGreaterThan(index);
-    expect(title).toBeGreaterThan(focus);
+  it("alias tetap tipis dan berujung di TitleBar", () => {
+    expect(rightRail).toContain('export { TitleBar as RightRail } from "@/components/TitleBar";');
+    expect(windowToolbar).toContain(
+      'export { RightRail as WindowToolbar } from "@/components/RightRail";',
+    );
+    expect(rightRail).not.toContain("useLayoutMode");
   });
 });
 
-describe("title bar: CSS", () => {
-  it("bar fixed 36 px dengan drag region dan tombol no-drag", () => {
-    const base = cssBlock(".app-titlebar");
-    expect(base).toContain("position: fixed");
-    expect(base).toContain("inset: 0 0 auto 0");
-    expect(base).toContain("height: var(--titlebar-h, 36px)");
-    expect(base).toContain("-webkit-app-region: drag");
-    expect(titleCss).toContain("--titlebar-h: 36px");
-    expect(titleCss).toMatch(/\.app-titlebar button[\s\S]*?-webkit-app-region: no-drag;/);
+describe("chrome: CSS & impor", () => {
+  it("chrome.css menyediakan tinggi strip, style tombol, dan area drag", () => {
+    expect(chromeCss).toContain("--tabbar-h: 35px");
+    expect(chromeCss).toMatch(/\.tabbar-chrome \{/);
+    expect(chromeCss).toContain(".tabbar-chrome__title");
+    expect(chromeCss).toContain("[data-tabbar-drag]");
+    expect(chromeCss).toContain("[data-tabbar-chrome]");
   });
 
-  it("ruang 36 px dikompensasi pada shell kolom (berlaku untuk dua bentuk App.tsx)", () => {
-    expect(titleCss).toMatch(
-      /\.flex\.h-full\.flex-col:has\(\.app-titlebar\) \{\s*padding-top: var\(--titlebar-h, 36px\);/,
-    );
+  it("titlebar.css sudah pensiun (tanpa rule aktif)", () => {
+    expect(retiredCss).toContain("TIDAK DIPAKAI");
+    expect(retiredCss).not.toMatch(/position:\s*fixed/);
+    expect(retiredCss).not.toMatch(/\.app-titlebar\s*\{/);
+    expect(retiredCss).not.toContain("padding-top:");
   });
 
-  it("inset traffic light macOS pindah ke bar, inset lama di activity bar dinetralkan", () => {
-    expect(titleCss).toContain('html[data-platform="macos"] .app-titlebar');
-    expect(titleCss).toContain("padding-left: 78px");
-    expect(titleCss).toMatch(/html\[data-platform="macos"\] nav\[class\*="w-12"\] \{\s*padding-top: 0;/);
+  it("main.tsx mengimpor chrome.css, bukan titlebar.css", () => {
+    expect(mainTsx).not.toContain('import "@/titlebar.css";');
+    const index = mainTsx.indexOf('import "@/index.css";');
+    const focus = mainTsx.indexOf('import "@/focus-layout.css";');
+    const chrome = mainTsx.indexOf('import "@/chrome.css";');
+    const scroll = mainTsx.indexOf('import "@/scroll.css";');
+    expect(index).toBeGreaterThan(-1);
+    expect(focus).toBeGreaterThan(index);
+    expect(chrome).toBeGreaterThan(focus);
+    expect(scroll).toBeGreaterThan(chrome);
   });
 
-  it("bar tetap tampil di focus mode", () => {
-    expect(focusCss).toMatch(/html\[data-layout="focus"\] \.app-titlebar \{\s*display: flex;/);
-    expect(focusCss).toContain("TitleBar.tsx");
+  it("chrome tetap tampil di focus mode", () => {
+    expect(focusCss).toMatch(/html\[data-layout="focus"\] \.tabbar-chrome \{\s*display: flex;/);
+    expect(focusCss).not.toContain(".app-titlebar");
   });
 });

@@ -23,16 +23,80 @@ Lullaby. Tujuannya mencegah dua jenis kesalahan yang pernah terjadi:
 
 ## Opsi konstruktor
 
-| Opsi                  | Default | Catatan di Lullaby                                            |
-| --------------------- | ------- | ------------------------------------------------------------- |
-| `title`               | -       | `"Lullaby"` saat start; setelah project dipilih webview memanggil binding `setWindowTitle` |
-| `width` / `height`    | 800/600 | 1200x800 untuk window baru; sesudahnya dari `window.json`      |
-| `x` / `y`             | tengah  | dari `window.json` bila ada                                    |
-| `resizable`           | `true`  | tidak diubah                                                   |
-| `alwaysOnTop`         | `false` | tidak dipakai                                                  |
-| `frameless`           | `false` | **creation-only**; belum dipakai (lihat [Matriks platform](#matriks-platform)) |
-| `noActivate`          | `false` | **creation-only**; tidak dipakai                               |
-| `transparentTitlebar` | `false` | **creation-only**; `true` hanya di macOS                       |
+| Opsi | Default | Catatan di Lullaby |
+| ---- | ------- | ------------------ |
+| `title` | - | `"Lullaby"` saat start; setelah project dipilih webview memanggil binding `setWindowTitle` |
+| `width` / `height` | 800/600 | 1200x800 untuk window baru; sesudahnya dari `window.json` |
+| `x` / `y` | tengah | dari `window.json` bila ada |
+| `resizable` | `true` | tidak diubah |
+| `alwaysOnTop` | `false` | tidak dipakai |
+| `frameless` | `false` | **creation-only**; Lullaby memakai `true` (default) - lihat [Title bar kustom](#title-bar-kustom-frameless) |
+| `noActivate` | `false` | **creation-only**; tidak dipakai |
+| `transparentTitlebar` | `false` | **creation-only**; hanya dikirim pada mode ber-frame macOS |
+
+## Title bar kustom (`frameless`)
+
+Sejak LOCAL-C7E1A4 rev. 2, window dibuat **tanpa frame OS** dan chrome-nya
+dirender webview. Alasannya: title bar OS + bar HTML berarti dua baris judul di
+Windows/Linux, dan bar HTML terpisah 36 px memakan ruang di semua platform.
+
+```
+┌──────────────────────────────────────────────┬─────────────────────┐
+│ [tab] [tab] [tab] ....... area drag ......   │ Rindu - …/deno-app  │ [💬][⤢] │ [–][×] │
+└──────────────────────────────────────────────┴─────────────────────┘
+   strip tab (35 px) = title bar kustom
+```
+
+| Bagian | Berkas | Catatan |
+| ------ | ------ | ------- |
+| Layout chrome | `web/src/chrome.css` | Tinggi `--tabbar-h: 35px`, style tombol, area drag |
+| Tombol | `web/src/components/TabBarChrome.tsx` | Nama project, Chat, Focus, minimize, close |
+| Area drag | `web/src/components/TabStrip.tsx` (`[data-tabbar-drag]`) | `pointerdown` -> binding `windowDrag` |
+| Host state | `web/src/components/TitleBar.tsx` | Tanpa DOM; `useLayoutMode`, listener chat, judul, jembatan perintah |
+| Bus | `web/src/lib/chrome.ts` | State satu arah + perintah balik |
+
+Kembali ke frame OS bila perlu (mis. ingin tombol window bawaan OS):
+
+```bash
+LULLABY_FRAMED_WINDOW=1 deno task dev
+```
+
+`frameless` hanya bisa diset saat konstruksi, jadi env ini dibaca sebelum
+`new Deno.BrowserWindow(...)`. Pada mode ber-frame, `transparentTitlebar` tetap
+dikirim di macOS seperti sebelumnya.
+
+### Kontrol jendela (binding)
+
+| Binding | Isi | Perilaku |
+| ------- | --- | -------- |
+| `windowCapabilities()` | `{ frameless, minimize, maximize, close }` | Webview menyembunyikan tombol yang tidak didukung |
+| `windowControl(action)` | `close` / `minimize` / `maximize` | `false` bila tidak didukung atau gagal; tidak pernah melempar |
+| `windowDrag(payload)` | `{ phase: start\|move\|end, screenX?, screenY? }` | `setPosition()` selama drag |
+
+**Penting dan jujur**: dokumentasi hanya memuat `close()`. `minimize()` dan
+`maximize()` **tidak** terdaftar, jadi keduanya diprobe dengan `typeof` dan
+dilaporkan lewat `windowCapabilities()`; tombolnya hanya dirender bila runtime
+benar-benar punya API itu. Konsekuensi yang harus diketahui:
+
+- bila runtime tidak menyediakan `minimize()`, versi frameless **tidak punya
+  tombol minimize** (tidak ada cara aman: `hide()` tanpa tray = window tak bisa
+  dipanggil kembali),
+- `maximize()` (double-click area drag) bersifat best-effort.
+
+### Drag window frameless
+
+`-webkit-app-region: drag` **tidak** terdokumentasi untuk webview Deno
+(properti itu milik Electron/Chromium PWA), sehingga drag dikerjakan eksplisit:
+
+1. `pointerdown` di area kosong strip tab -> `windowDrag({ phase: "start", screenX, screenY })`,
+2. `pointermove` -> `windowDrag({ phase: "move", ... })`; Deno menghitung
+   `posisi_awal + (kursor - kursor_awal)` lalu `setPosition()`,
+3. `pointerup` -> `windowDrag({ phase: "end" })`.
+
+Delta per event dibatasi `MAX_DRAG_DELTA` (20.000) dan hanya angka finite yang
+diterima, supaya payload aneh dari webview tidak melempar window keluar layar.
+Di browser biasa (`deno run -A main.ts`) binding tidak ada, `hasWindowDrag()`
+`false`, dan handler tidak `preventDefault` - tidak ada efek samping.
 
 ## Lifecycle, ukuran, posisi
 
@@ -42,27 +106,29 @@ Diverifikasi ada: `show()`, `hide()`, `focus()`, `close()`, `reload()`,
 `isAlwaysOnTop()`, `setAlwaysOnTop()`, `navigate(url)`, `executeJs(code)`,
 `openDevtools(opts)`, `getNativeWindow()`.
 
-**Tidak** ada `minimize()` / `maximize()` di daftar terdokumentasi. Ini yang
-menahan kita dari memakai `frameless` di Windows/Linux: tanpa frame native,
-tombol window hilang dan belum ada API pengganti.
+**Tidak** ada `minimize()` / `maximize()` di daftar terdokumentasi - lihat
+[Kontrol jendela](#kontrol-jendela-binding) untuk konsekuensinya pada mode
+frameless.
 
 ## Judul window
 
-Dokumentasi memuat `win.setTitle("...")`. Sebelumnya
-`src/desktop/window.ts` berkomentar bahwa API ini "tidak ada di API publik" -
-itu **salah** dan sudah diperbaiki.
-
-Alur sekarang (satu sumber teks: `web/src/lib/window-title.ts`):
+Dokumentasi memuat `win.setTitle("...")`. Alur sekarang (satu sumber teks:
+`web/src/lib/window-title.ts`):
 
 1. `TitleBar` menghitung `documentTitle(projectName)` -> `"<project> - Lullaby"`.
 2. `document.title` di-set (dipakai webview + sebagian backend).
-3. Binding `setWindowTitle` dipanggil untuk memastikan judul window native ikut.
+3. Binding `setWindowTitle` dipanggil agar judul window native ikut berubah saat
+   project dipilih/diganti nama.
 
 Binding selalu `Promise<boolean>` dan tidak pernah melempar. `false` berarti
 runtime tidak punya `setTitle()` (atau panggilannya gagal) - **bukan** klaim
 palsu bahwa judul berubah. Fallback lama yang menulis properti `title` lalu
 membacanya kembali sudah dihapus karena selalu mengembalikan `true` tanpa
 mengubah apa pun di OS.
+
+Catatan mode frameless: judul OS tidak terlihat di window, tetapi tetap penting
+untuk window switcher, dock, dan taskbar. Judul yang dilihat user ada di
+`TabBarChrome` (teks nama project di ujung kanan strip tab).
 
 ## Geometri window (persistensi)
 
@@ -85,9 +151,9 @@ Perilaku:
 - Disimpan saat event `resize`, `move`, dan `close`, dengan debounce 400 ms.
   `resize`/`move` adalah `CustomEvent` ber-`detail`; kita membaca ulang lewat
   `getSize()`/`getPosition()` supaya tidak terikat bentuk payload.
-- Nilai dinormalisasi: lebar 640..20000, tinggi 480..20000, posisi
-  +-100000. Posisi tidak valid **dibuang** (bukan diganti 0) agar window kembali
-  ke tengah, bukan ke pojok kiri atas.
+- Nilai dinormalisasi: lebar 640..20000, tinggi 480..20000, posisi +-100000.
+  Posisi tidak valid **dibuang** (bukan diganti 0) agar window kembali ke tengah,
+  bukan ke pojok kiri atas.
 - Penulisan bersifat best-effort: gagal menulis tidak pernah menggagalkan start.
 - Batas monitor **tidak** diketahui (tidak ada API screen), jadi window yang
   tersimpan di monitor yang sudah dicabut bisa terbuka di luar layar. Mitigasi
@@ -115,11 +181,14 @@ Aturan yang relevan untuk `src/desktop/window.ts`:
 - Error handler sampai di webview sebagai `{ name, message, stack }`, bukan
   `Error`.
 - Binding bersifat **per-window**; kalau nanti ada window kedua (mis. Settings),
-  `appInfo`, `chooseDirectory`, `checkDirectory`, `setWindowTitle` harus
-  didaftarkan ulang di window itu.
+  `appInfo`, `chooseDirectory`, `checkDirectory`, `setWindowTitle`,
+  `windowCapabilities`, `windowControl`, `windowDrag` harus didaftarkan ulang di
+  window itu.
 - Handler berjalan dengan permission proses (`--allow-*` di-bake saat compile),
   jadi input webview wajib divalidasi di sisi Deno. Contoh: `setWindowTitle`
-  memotong judul ke 200 karakter dan menolak string kosong.
+  memotong judul ke 200 karakter dan menolak string kosong; `windowControl`
+  memakai daftar putih aksi (`isWindowAction`); `windowDrag` hanya menerima
+  `phase` yang dikenal + angka finite.
 - Handler **wajib** mengembalikan `Promise` (signature runtime:
   `(...args: any[]) => Promise<unknown>`). Lihat
   [Kendala type-check](#kendala-type-check-deno-check---desktop).
@@ -136,29 +205,33 @@ Dua kegagalan yang mudah terulang di berkas ini. Keduanya **tidak terlihat** ole
 
 Penjaganya `test/desktop-window.test.ts`: membaca sumber `window.ts` dan gagal
 bila pola lama kembali (handle timer `number`, handler `bind` mengembalikan
-boolean literal, atau `new Deno.BrowserWindow()` lebih dari satu kali).
+boolean literal, `new Deno.BrowserWindow()` lebih dari satu kali, atau guard
+`typeof` untuk API opsional hilang).
 
 ## Pemakaian di Lullaby
 
 `src/desktop/window.ts` mengekspor `isDesktopRuntime()` dan
 `createMainWindow({ title })` (mengembalikan `null` di `deno run` biasa, sehingga
 `deno task start` tetap jalan tanpa window). Binding yang terdaftar: `appInfo`,
-`chooseDirectory`, `checkDirectory`, `setWindowTitle`. Klien tipenya di
-`web/src/lib/bindings.ts`.
+`chooseDirectory`, `checkDirectory`, `setWindowTitle`, `windowCapabilities`,
+`windowControl`, `windowDrag`. Klien tipenya di `web/src/lib/bindings.ts`, dengan
+pembungkus `web/src/lib/window-controls.ts` dan `web/src/lib/window-drag.ts`.
 
 ## Matriks platform
 
-| Platform | Frame | Bar HTML 36 px (`web/src/titlebar.css`) |
-| -------- | ----- | --------------------------------------- |
-| macOS | `transparentTitlebar: true`, traffic light menimpa konten | Tampil, `padding-left: 78px` agar tidak tertimpa traffic light |
-| Windows | frame native (default) | Tampil **di bawah** title bar OS -> dua bar |
-| Linux | frame native (default) | Sama seperti Windows |
+| Platform | Frame | Chrome aplikasi |
+| -------- | ----- | --------------- |
+| macOS | `frameless: true` (default) | Strip tab = title bar kustom; tidak ada traffic light OS (minimize/close di kanan) |
+| Windows | `frameless: true` (default) | Strip tab = title bar kustom; tidak ada bar ganda |
+| Linux | `frameless: true` (default) | Sama seperti Windows |
+| Semua | `LULLABY_FRAMED_WINDOW=1` | Frame OS kembali; strip tab tetap ada (chrome aplikasi tidak dihapus, tombol window disembunyikan bila kapabilitas `frameless` false) |
 
-`frameless: true` + tombol window sendiri akan menghilangkan bar ganda, tapi
-belum bisa dipakai: tidak ada `minimize()`/`maximize()` yang terdokumentasi, jadi
-tombol minimize/maximize harus diakali lewat `setSize()`/`hide()` (rapuh dan
-tidak konsisten antar-WM). Keputusan saat ini: **biarkan frame native di
-Windows/Linux**, dan bar HTML hanya memuat judul + dua tombol kecil.
+Risiko yang diketahui pada mode frameless:
+
+- **Resize tepi jendela** bergantung pada backend webview; bila sudut resize
+  tidak muncul, gunakan `LULLABY_FRAMED_WINDOW=1` (dicatat sebagai isu terbuka).
+- Bila runtime tidak punya `minimize()`, tombol minimize tidak dirender
+  (lihat [Kontrol jendela](#kontrol-jendela-binding)).
 
 ## Verifikasi
 
@@ -166,9 +239,14 @@ Windows/Linux**, dan bar HTML hanya memuat judul + dua tombol kecil.
 deno task check          # deno check --desktop main.ts
 deno task test           # termasuk test/window-state.test.ts, test/desktop-window.test.ts
 deno fmt --check && deno lint
-deno task dev            # uji manual: judul ikut project, ukuran/posisi bertahan
+npm --prefix web run test   # termasuk title-bar.test.ts, chrome.test.ts, window-controls.test.ts
+deno task dev            # uji manual
 ```
 
-Uji manual yang menentukan: ubah ukuran + pindahkan window, tutup aplikasi,
-buka lagi -> ukuran/posisi harus sama; pilih project lain -> judul window native
-ikut berubah.
+Uji manual yang menentukan:
+
+1. drag area kosong strip tab -> window ikut bergerak (bukan teks yang ter-select),
+2. tombol minimize/close di ujung kanan strip tab berfungsi,
+3. ganti project -> judul window (dock/taskbar) dan teks di strip tab ikut berubah,
+4. resize + pindahkan window, tutup, buka lagi -> ukuran/posisi sama,
+5. masuk focus mode -> chrome tetap terlihat (satu-satunya jalan keluar).

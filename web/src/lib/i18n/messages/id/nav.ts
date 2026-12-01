@@ -38,7 +38,7 @@ export const nav: MessageDict = {
   "status.lsp.connecting": "LSP · Menghubungkan",
   "status.lsp.ready": "LSP · Siap",
   "status.lsp.error": "LSP · Error",
-  "toolbar.titlebar.label": "Bilah judul jendela",
+  "toolbar.titlebar.label": "Chrome jendela",
   "toolbar.noWorkspace": "Belum ada workspace",
   "toolbar.focus.activate": "Aktifkan deep work",
   "toolbar.focus.deactivate": "Keluar dari deep work",
@@ -46,4 +46,6 @@ export const nav: MessageDict = {
   "toolbar.focus.off": "Keluar dari deep work",
   "toolbar.chat": "Chat",
   "toolbar.chat.close": "Tutup chat",
+  "toolbar.window.minimize": "Perkecil jendela",
+  "toolbar.window.close": "Tutup jendela",
 };

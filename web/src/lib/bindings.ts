@@ -1,3 +1,10 @@
+/**
+ * Klien tipis untuk binding Deno (`win.bind(...)` di `src/desktop/window.ts`).
+ *
+ * Semua fungsi di sini **tidak pernah melempar** dan mengembalikan nilai netral
+ * bila binding tidak ada (browser biasa) atau gagal. Itu penting karena shell
+ * harus tetap bisa dirender tanpa desktop runtime (`deno task start`).
+ */
 interface AppBindings {
   appInfo?: () => Promise<{
     name: string;
@@ -9,6 +16,21 @@ interface AppBindings {
   checkDirectory?: (path: string) => Promise<boolean>;
   /** Mirror `document.title` ke judul window native (desktop saja). */
   setWindowTitle?: (title: string) => Promise<boolean>;
+  /** Kontrol jendela kustom untuk window `frameless` (close/minimize/maximize). */
+  windowControl?: (action: string) => Promise<boolean>;
+  /** Kemampuan window aktual; dipakai untuk menyembunyikan tombol yang tidak ada. */
+  windowCapabilities?: () => Promise<{
+    frameless?: boolean;
+    minimize?: boolean;
+    maximize?: boolean;
+    close?: boolean;
+  }>;
+  /** Pindahkan window frameless (pengganti title bar OS untuk drag). */
+  windowDrag?: (payload: {
+    phase: "start" | "move" | "end";
+    screenX?: number;
+    screenY?: number;
+  }) => Promise<boolean>;
 }
 
 export function getBindings(): AppBindings | undefined {
@@ -46,7 +68,7 @@ export async function chooseWorkspaceDirectory(): Promise<string | null> {
  *
  * `document.title` sudah dipakai sebagai sumber utama; binding ini menutup
  * kasus webview yang tidak meneruskan perubahan judul dokumen ke window
- * (`src/desktop/window.ts` → `win.bind("setWindowTitle", …)`).
+ * (`src/desktop/window.ts` -> `win.bind("setWindowTitle", ...)`).
  *
  * Selalu `Promise<boolean>` dan **tidak pernah melempar**: di browser biasa
  * binding tidak ada (return `false`), dan implementasi native boleh menolak

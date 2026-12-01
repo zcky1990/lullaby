@@ -1,3 +1,4 @@
+import { TabBarChrome } from "@/components/TabBarChrome";
 import { TabStrip } from "@/components/TabStrip";
 import { PRIMARY } from "@/lib/tab-groups";
 import { requestTabMenuAction } from "@/lib/tab-menu";
@@ -25,10 +26,20 @@ interface Props {
  *
  * Kontrak `EditorTab`/`TabKind` di-re-export dari sini supaya import lama
  * (`tab-shell.ts`, `useEditorTabs.ts`) tidak perlu diubah pemakainya.
+ *
+ * Chrome jendela (`TabBarChrome`) ditempel sebagai slot `trailing`, sama seperti
+ * di `TabWorkspace`. Saat belum ada tab sama sekali, bar tetap dirender supaya
+ * tombol chat/focus + kontrol jendela `frameless` tidak hilang dari layar.
  */
 export function TabsBar({ tabs, activeId, onSelect, onClose }: Props) {
   const { t } = useI18n();
-  if (tabs.length === 0) return null;
+  if (tabs.length === 0) {
+    return (
+      <div className="flex h-[35px] shrink-0 items-center justify-end border-b border-b-border/60 bg-[var(--tabbar)] pr-1">
+        <TabBarChrome />
+      </div>
+    );
+  }
   return (
     <TabStrip
       groupId={PRIMARY}
@@ -41,6 +52,7 @@ export function TabsBar({ tabs, activeId, onSelect, onClose }: Props) {
       onSelect={onSelect}
       onClose={onClose}
       onMoveToGroup={(id) => requestTabMenuAction("split", id)}
+      trailing={<TabBarChrome />}
     />
   );
 }

@@ -4,24 +4,24 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 /**
- * Guard sisa chrome lama (LOCAL-8A470B) setelah rail kanan diganti title bar
- * (LOCAL-C7E1A4).
+ * Guard sisa chrome lama (LOCAL-8A470B).
  *
- * Rail vertikal 36 px sudah tidak ada: tombol Chat/Focus sekarang di
- * `web/src/components/TitleBar.tsx` (kontrak lengkapnya dijaga
- * `web/src/lib/title-bar.test.ts`). Berkas ini menjaga agar sisa-sisanya tidak
+ * Rail vertikal 36 px sudah dihapus dua iterasi lalu; tombol Chat/Focus kini
+ * hidup di `TabBarChrome` di dalam strip tab (kontraknya dijaga
+ * `web/src/lib/title-bar.test.ts`). Berkas ini memastikan sisa-sisanya tidak
  * "hidup lagi" tanpa sadar:
  *
- * 1. tidak ada komponen yang masih memakai class `chrome-rail`;
+ * 1. tidak ada komponen yang memakai class `chrome-rail`,
  * 2. `RightRail.tsx` / `WindowToolbar.tsx` tetap alias tipis (bukan
- *    implementasi kedua);
- * 3. blok CSS lama di `index.css` memang tidak terpakai dan punya penanda;
- * 4. script patch `App.tsx` (`scripts/apply-right-rail.ts`) tetap tidak
- *    destruktif: dry-run default + wajib cocok 1x.
+ *    implementasi kedua),
+ * 3. blok CSS rail lama di `index.css` memang tidak terpakai (dan tidak
+ *    dihidupkan kembali oleh `chrome.css`),
+ * 4. script patch `App.tsx` tetap tidak destruktif: dry-run default + wajib
+ *    cocok 1x.
  */
 const COMPONENTS_DIR = fileURLToPath(new URL("../components/", import.meta.url));
 const indexCss = readFileSync(new URL("../index.css", import.meta.url), "utf8");
-const titleCss = readFileSync(new URL("../titlebar.css", import.meta.url), "utf8");
+const chromeCss = readFileSync(new URL("../chrome.css", import.meta.url), "utf8");
 const railScript = readFileSync(
   new URL("../../../scripts/apply-right-rail.ts", import.meta.url),
   "utf8",
@@ -82,13 +82,9 @@ describe("chrome lama: tidak ada sisa pemakaian", () => {
     expect(indexCss).toContain(".flex.h-full.flex-col > .chrome-rail {");
   });
 
-  it("titlebar.css menetralkan dua aturan lama yang masih bisa mengganggu", () => {
-    // 1) inset macOS yang dulu dipasang di activity bar,
-    expect(titleCss).toMatch(
-      /html\[data-platform="macos"\] nav\[class\*="w-12"\] \{\s*padding-top: 0;/,
-    );
-    // 2) padding kompensasi diganti selector title bar (bukan `.chrome-rail`).
-    expect(titleCss).toContain(".flex.h-full.flex-col:has(.app-titlebar)");
+  it("chrome.css tidak menghidupkan kembali class rail lama", () => {
+    expect(chromeCss).not.toContain("--chrome-rail-w");
+    expect(chromeCss).not.toMatch(/\.chrome-rail\s*\{/);
   });
 
   it("script patch App.tsx tetap aman (dry-run default, anchor unik)", () => {

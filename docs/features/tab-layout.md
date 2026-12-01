@@ -1,10 +1,12 @@
-# Tab: urutan (drag & drop) dan split view ala VS Code
+# Tab: urutan (drag & drop), split view ala VS Code, dan chrome jendela
 
-Dua kemampuan pada area utama:
+Tiga kemampuan pada area utama:
 
 1. **Ubah urutan tab** dengan drag & drop, `Alt+←/→`, atau context menu.
 2. **Split view dua editor group** — dua pane, **masing-masing dengan strip tab sendiri**
    (mis. dokumen PRD di kiri + kode di kanan).
+3. **Chrome jendela di ujung kanan strip tab** — nama project, Chat, Focus, minimize/close
+   (menggantikan title bar 36 px yang dulu terpisah).
 
 Melengkapi bagian **Area utama** di [../ui.md](../ui.md).
 
@@ -12,7 +14,7 @@ Melengkapi bagian **Area utama** di [../ui.md](../ui.md).
 
 ```
 ┌────────────────────────────────┬─┬────────────────────────────────┐
-│ strip grup 1                   │⫼│ strip grup 2                   │
+│ strip grup 1                   │⫼│ strip grup 2        [💬][⤢][–][×]│
 │ konten tab aktif grup 1        │ │ konten tab aktif grup 2        │
 └────────────────────────────────┴─┴────────────────────────────────┘
         grip drag: role="separator", double-click = reset lebar
@@ -72,6 +74,39 @@ lewat `ResizeObserver`, jadi pane kiri tidak pernah hilang.
   pane kanan.
 - `close-after`/`close-before` dihitung dari urutan **strip grup** tempat tab itu berada.
 
+## Chrome jendela di strip tab
+
+Window desktop dibuat dengan `frameless: true` (lihat
+[desktop-window.md](desktop-window.md)), sehingga **tidak ada title bar OS**. Strip tab mengambil
+alih perannya:
+
+```
+[ tab ] [ tab ] [ tab ] ..... area drag ..... │ Rindu - …/deno-app │ [💬] [⤢] │ [–] [×]
+```
+
+| Bagian | Sumber | Catatan |
+| ------ | ------ | ------- |
+| Judul (nama project) | `TabBarChrome` via bus `web/src/lib/chrome.ts` | Disembunyikan di bawah breakpoint `lg` |
+| Toggle Chat | idem | `aria-pressed` mengikuti state nyata shell |
+| Toggle Focus (deep work) | idem | Tooltip memuat `LAYOUT_SHORTCUT` |
+| Minimize / Close | `windowCapabilities` → `windowControl` | **Hanya dirender bila runtime mendukung** |
+| Area drag | `[data-tabbar-drag]` di `TabStrip` | `pointerdown` → binding `windowDrag` (`setPosition`) |
+| Double-click area drag | `windowControl("maximize")` | Best-effort; no-op bila `maximize()` tidak ada |
+
+- Chrome dirender **sekali**, di strip paling kanan: `trailing={splitOpen ? undefined : chrome}` untuk
+  pane kiri dan `{chrome}` untuk pane kanan pada `TabWorkspace`. Pada shell lama (`TabsBar`) chrome juga
+  dirender, termasuk saat belum ada tab sama sekali.
+- Slot `trailing` berada **di luar** `role="tablist"` supaya tombol non-tab tidak berada di dalam
+  tablist (ARIA) dan area drag tidak menutupi tombol.
+- State mengalir satu arah lewat bus: `TitleBar` (host tanpa DOM, selalu ter-mount dari shell)
+  mempublikasikan `chatOpen`/`focusMode`/`projectName`, tombol mengirim perintah balik
+  (`requestChromeCommand`). Komponen tombol tidak memegang state.
+- Chrome **tidak** tersapu `focus-layout.css` (ia bukan `nav`/`aside`/`footer`), jadi tetap terlihat di
+  focus mode — satu-satunya jalan keluar tanpa shortcut.
+- Kenapa drag tidak memakai `-webkit-app-region: drag`: properti itu milik Electron/Chromium PWA dan
+  tidak terdokumentasi untuk webview Deno. Karena itu drag dikerjakan lewat binding (lihat
+  [desktop-window.md](desktop-window.md#drag-window-frameless)).
+
 ## Peta modul
 
 | Berkas | Peran |
@@ -82,10 +117,16 @@ lewat `ResizeObserver`, jadi pane kiri tidak pernah hilang.
 | `web/src/lib/tab-menu.ts` | Bus `rnd:tab-menu` (`close-*`, `move-*`, `split`, `close-split`) |
 | `web/src/lib/tab-shell.ts` | Ikon tab + kelas konten (`tabContentClass`, guard focus layout) |
 | `web/src/lib/tab-split.ts` | Batas, reset, dan persistensi lebar pane kanan |
-| `web/src/components/TabStrip.tsx` | Strip **satu pane**: tab, DnD, keyboard, context menu |
+| `web/src/lib/chrome.ts` | Bus state + perintah chrome (`publishChromeState`, `requestChromeCommand`) |
+| `web/src/lib/window-controls.ts` | Kapabilitas + `close`/`minimize`/`maximize` lewat binding, dengan cache |
+| `web/src/lib/window-drag.ts` | Fase drag window `frameless` (`start`/`move`/`end`) |
+| `web/src/components/TabStrip.tsx` | Strip **satu pane**: tab, DnD, keyboard, context menu, area drag |
+| `web/src/components/TabBarChrome.tsx` | Tombol chrome: nama project, Chat, Focus, minimize/close |
+| `web/src/components/TitleBar.tsx` | **Host tanpa DOM**: `useLayoutMode`, listener chat, judul window, jembatan perintah |
 | `web/src/components/TabWorkspace.tsx` | Dua pane + grip resize + shortcut pane + empty state |
 | `web/src/components/TabsBar.tsx` | Adapter tipis untuk shell yang belum dipatch (memakai `TabStrip`) |
 | `web/src/hooks/useEditorTabs.ts` | Satu-satunya pemilik state: `tabs` + `groups`, aksi grup, `tabWorkspace` |
+| `web/src/chrome.css` | Tinggi strip, style tombol chrome, style area drag |
 
 ## Wiring ke shell (`App.tsx`)
 
@@ -101,10 +142,8 @@ deno task ui:tab-split --write  # terapkan (atomik, hanya bila semua anchor coco
 Tiga langkah: import `TabWorkspace`, destructure `tabWorkspace` dari `useEditorTabs`, lalu strip lama
 `<TabsBar … />` + blok area konten `cn(...)` diganti `<TabWorkspace workspace={tabWorkspace} … />`.
 
-- Sebelum patch dijalankan, urutan tab, keyboard, dan context menu (termasuk "pindah ke pane lain")
-  **sudah aktif**; hanya dua pane yang belum dirender, karena `App` masih memakai satu strip.
-- Alternatif manual: terapkan tiga perubahan yang sama, lalu verifikasi dengan
-  `cd web && npx tsc --noEmit`.
+Chrome jendela **tidak** memerlukan patch shell: shell sudah merender satu host
+(`<RightRail chatOpen … />`, alias tipis ke `TitleBar`), dan tombolnya menempel di strip tab.
 
 ## Catatan: scroll
 
@@ -124,3 +163,9 @@ penjelasan "kenapa dulu kadang tidak terapply" ada di [ui-scroll.md](ui-scroll.m
 - `web/src/lib/tab-ui.test.ts` — guard sumber: DnD native, dua bus, strip per pane, shortcut
   VS Code (`Cmd/Ctrl+\`, `1`, `2`), reset lebar, `TabWorkspace` tidak tersapu focus layout, script
   patch idempoten.
+- `web/src/lib/title-bar.test.ts` — guard chrome: `TitleBar` host tanpa DOM, `TabBarChrome` di slot
+  `trailing`, ukuran tombol, kapabilitas window, `chrome.css`/`titlebar.css` pensiun, chrome tetap
+  tampil di focus mode.
+- `web/src/lib/chrome.test.ts` — bus state/perintah (idempoten, unsubscribe, tanpa pelanggan).
+- `web/src/lib/window-controls.test.ts` — normalisasi + cache kapabilitas, `runWindowAction`, dan
+  fase drag (`start`/`move`/`end`).

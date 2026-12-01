@@ -8,9 +8,9 @@ import { applyLayoutMode, installLayoutShortcut, readLayoutMode } from "@/lib/la
 import { installZoomShortcuts } from "@/lib/zoom";
 import "@/index.css";
 import "@/focus-layout.css";
-// Title bar 36 px: setelah `index.css` karena menetralkan dua aturan lama
-// (inset macOS di activity bar + padding kompensasi rail). Lihat `titlebar.css`.
-import "@/titlebar.css";
+// Chrome jendela di tab bar (LOCAL-C7E1A4 rev. 2): menggantikan `titlebar.css`
+// yang sudah tidak dipakai (lihat komentar di berkas itu).
+import "@/chrome.css";
 // Terakhir: aturan scroll menimpa default sehingga gaya scrollbar konsisten di
 // semua panel (lihat `web/src/scroll.css`).
 import "@/scroll.css";

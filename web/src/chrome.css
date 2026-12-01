@@ -1,0 +1,85 @@
+/*
+ * Chrome jendela di tab bar (LOCAL-C7E1A4 rev. 2).
+ *
+ * Aplikasi desktop dibuat dengan `frameless: true` (`src/desktop/window.ts`),
+ * jadi title bar OS tidak ada. Konsekuensinya:
+ *
+ *   1. strip tab harus menyediakan **area drag** untuk memindahkan window,
+ *   2. tombol window (minimize/close) dirender webview (`TabBarChrome`),
+ *   3. tidak ada lagi bar 36 px terpisah - tombol menempel di ujung kanan strip
+ *      tab yang sudah ada (35 px).
+ *
+ * Kenapa drag tidak memakai app-region milik Electron/Chromium?
+ * Properti `-webkit-app-region` tidak terdokumentasi untuk webview Deno
+ * (<https://docs.deno.com/runtime/desktop/windows/> tidak menyebutnya). Supaya
+ * window frameless tetap bisa dipindahkan di semua backend (WKWebView/WebView2/
+ * WebKitGTK), drag dikerjakan lewat binding `windowDrag`
+ * (`web/src/lib/window-drag.ts`): `pointerdown` -> `setPosition()` di Deno.
+ *
+ * Berkas ini diimpor dari `web/src/main.tsx` **setelah** `index.css` dan
+ * `focus-layout.css`, tetapi **sebelum** `scroll.css`.
+ */
+
+:root {
+  /* Tinggi strip tab = tinggi tab item (`h-[35px]` di `TabStrip.tsx`). */
+  --tabbar-h: 35px;
+}
+
+/* Area kosong strip: pegangan window (pointerdown ditangani `TabStrip`). */
+[data-tabbar-drag] {
+  cursor: default;
+  touch-action: none;
+}
+
+/* Tombol chrome tidak boleh memulai drag window. */
+[data-tabbar-chrome-slot],
+[data-tabbar-chrome] {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.tabbar-chrome {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: var(--tabbar-h, 35px);
+  padding-inline: 2px;
+}
+
+/*
+ * Judul = nama project (LOCAL-C7E1A4). Dengan `frameless` ini satu-satunya teks
+ * judul di jendela; `document.title` tetap disinkronkan ke window native supaya
+ * window switcher/taskbar benar.
+ */
+.tabbar-chrome__title {
+  max-width: 200px;
+  overflow: hidden;
+  padding-inline: 6px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: color-mix(in oklab, var(--foreground) 82%, transparent);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.tabbar-chrome__sep {
+  width: 1px;
+  height: 14px;
+  margin-inline: 2px;
+  background: color-mix(in oklab, var(--border) 70%, transparent);
+}
+
+/*
+ * macOS: `index.css` menambah jarak atas pada activity bar supaya ikon tidak
+ * tertimpa traffic light window ber-frame. Pada window **frameless** traffic
+ * light tidak ada, jadi jarak itu justru menyisakan ruang kosong.
+ *
+ * Atribut `data-frameless` dipasang `TabBarChrome` dari `windowCapabilities()`
+ * (satu-satunya sumber kebenaran: apakah window ini benar-benar tanpa frame),
+ * bukan ditebak dari platform - sehingga mode `LULLABY_FRAMED_WINDOW=1` tetap
+ * mendapat jarak yang benar.
+ */
+html[data-platform="macos"][data-frameless="1"] nav[class*="w-12"] {
+  padding-top: 0;
+}
