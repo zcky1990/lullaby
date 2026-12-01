@@ -52,6 +52,14 @@ export const chat: MessageDict = {
   "chat.steps.deny": "Tidak",
   "chat.steps.working": "Bekerja…",
 
+  // Proses berpikir (blok collapsible di atas langkah tool)
+  "chat.thinking.title": "Proses berpikir",
+  "chat.thinking.running": "Sedang berpikir…",
+  "chat.thinking.error": "Proses berpikir gagal",
+  "chat.thinking.steps": "{count} langkah",
+  "chat.thinking.expand": "Tampilkan proses berpikir",
+  "chat.thinking.collapse": "Sembunyikan proses berpikir",
+
   // Review perubahan dari chat
   "chat.review.pendingTitle": "Perubahan menunggu review",
   "chat.review.pendingHint": "Diff dan tombol accept/reject tersedia di tab editor.",

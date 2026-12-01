@@ -21,7 +21,8 @@
     "fmt": "deno fmt",
     "i18n:codemod": "deno run --allow-read --allow-write scripts/i18n-apply.ts",
     "rel1:codemod": "deno run --allow-read --allow-write scripts/rel1-events-migration.ts",
-    "ui:right-rail": "deno run --allow-read --allow-write scripts/apply-right-rail.ts"
+    "ui:right-rail": "deno run --allow-read --allow-write scripts/apply-right-rail.ts",
+    "ui:tab-split": "deno run --allow-read --allow-write scripts/apply-tab-split.ts"
   },
   "imports": {
     "@std/yaml": "jsr:@std/yaml@^1.3.0",

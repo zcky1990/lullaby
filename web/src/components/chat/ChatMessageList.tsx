@@ -9,11 +9,14 @@ import {
 } from "react";
 import { Check, CircleAlert, FileCode2, FileText, Sparkles } from "lucide-react";
 import { ChatChangesList } from "@/components/ChatChangesList";
+import { ChatThinkingPanel } from "@/components/chat/ChatThinkingPanel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import type { ChatStep, FileChange } from "@/lib/api";
+import { splitSteps } from "@/lib/chat-thinking";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 /**
@@ -34,6 +37,9 @@ import { cn } from "@/lib/utils";
  * - `content-visibility: auto` + `contain-intrinsic-size` untuk pesan di luar
  *   viewport, plus windowing ringan (200 pesan terakhir, bisa ditambah) supaya
  *   sesi 300+ pesan tetap ringan tanpa dependensi baru.
+ *
+ * Langkah agent dipisah dua blok: **proses berpikir** (collapsible, lihat
+ * `ChatThinkingPanel`) dan **aksi tool/approval** yang selalu terlihat.
  */
 const MarkdownView = lazy(() => import("@/components/MarkdownView"));
 
@@ -171,81 +177,94 @@ interface ChatStepsPanelProps {
   onDecidePermission: (step: ChatStep, decision: "once" | "always" | "deny") => void;
 }
 
-/** Panel langkah/tool yang sedang berjalan. */
+/**
+ * Panel langkah: **proses berpikir** (collapsible, `ChatThinkingPanel`) di atas,
+ * **langkah aksi** (tool/approval/permission) selalu terlihat di bawahnya.
+ */
 export const ChatStepsPanel = memo(function ChatStepsPanel({
   steps,
   sending,
   permissionBusy,
   onDecidePermission,
 }: ChatStepsPanelProps) {
+  const { t } = useI18n();
+  const { thinking, actions } = splitSteps(steps);
+
   return (
-    <div className="flex flex-col gap-1.5 rounded-md border border-border/50 bg-muted/20 p-2">
-      {steps.map((step) => (
-        <div
-          key={step.id}
-          className={cn(
-            "flex items-start gap-2 text-xs",
-            step.toolName === "spawn_agent" && "ml-3 border-l border-border/60 pl-2",
-          )}
-        >
-          {step.status === "running"
-            ? <Spinner className="mt-0.5 size-3 shrink-0" />
-            : step.status === "error"
-            ? <CircleAlert className="mt-0.5 size-3 shrink-0 text-destructive" />
-            : <Check className="mt-0.5 size-3 shrink-0 text-emerald-500" />}
-          <div className="min-w-0">
-            <p
-              className={cn(
-                "font-medium",
-                step.status === "done" && "text-muted-foreground",
-                step.toolName === "spawn_agent" && "text-[11px]",
-              )}
-            >
-              {step.title}
-            </p>
-            {step.detail ? (
-              <p className="break-words text-muted-foreground/80">{step.detail}</p>
-            ) : null}
-            {step.kind === "permission" && step.status === "running"
-              ? (
-                <div className="mt-1.5 flex flex-wrap gap-1.5">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="h-6 px-2 text-[11px]"
-                    disabled={permissionBusy !== null || step.runId === undefined}
-                    onClick={() => onDecidePermission(step, "once")}
+    <div className="flex flex-col gap-1.5">
+      {thinking.length > 0 ? <ChatThinkingPanel steps={thinking} /> : null}
+      {actions.length > 0
+        ? (
+          <div className="flex flex-col gap-1.5 rounded-md border border-border/50 bg-muted/20 p-2">
+            {actions.map((step) => (
+              <div
+                key={step.id}
+                className={cn(
+                  "flex items-start gap-2 text-xs",
+                  step.toolName === "spawn_agent" && "ml-3 border-l border-border/60 pl-2",
+                )}
+              >
+                {step.status === "running"
+                  ? <Spinner className="mt-0.5 size-3 shrink-0" />
+                  : step.status === "error"
+                  ? <CircleAlert className="mt-0.5 size-3 shrink-0 text-destructive" />
+                  : <Check className="mt-0.5 size-3 shrink-0 text-emerald-500" />}
+                <div className="min-w-0">
+                  <p
+                    className={cn(
+                      "font-medium",
+                      step.status === "done" && "text-muted-foreground",
+                      step.toolName === "spawn_agent" && "text-[11px]",
+                    )}
                   >
-                    Allow once
-                  </Button>
-                  <Button
-                    size="sm"
-                    className="h-6 px-2 text-[11px]"
-                    disabled={permissionBusy !== null || step.runId === undefined}
-                    onClick={() => onDecidePermission(step, "always")}
-                  >
-                    Always allow
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="h-6 px-2 text-[11px] text-destructive"
-                    disabled={permissionBusy !== null || step.runId === undefined}
-                    onClick={() => onDecidePermission(step, "deny")}
-                  >
-                    No
-                  </Button>
+                    {step.title}
+                  </p>
+                  {step.detail ? (
+                    <p className="break-words text-muted-foreground/80">{step.detail}</p>
+                  ) : null}
+                  {step.kind === "permission" && step.status === "running"
+                    ? (
+                      <div className="mt-1.5 flex flex-wrap gap-1.5">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-6 px-2 text-[11px]"
+                          disabled={permissionBusy !== null || step.runId === undefined}
+                          onClick={() => onDecidePermission(step, "once")}
+                        >
+                          Allow once
+                        </Button>
+                        <Button
+                          size="sm"
+                          className="h-6 px-2 text-[11px]"
+                          disabled={permissionBusy !== null || step.runId === undefined}
+                          onClick={() => onDecidePermission(step, "always")}
+                        >
+                          Always allow
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-6 px-2 text-[11px] text-destructive"
+                          disabled={permissionBusy !== null || step.runId === undefined}
+                          onClick={() => onDecidePermission(step, "deny")}
+                        >
+                          No
+                        </Button>
+                      </div>
+                    )
+                    : null}
                 </div>
-              )
-              : null}
+              </div>
+            ))}
           </div>
-        </div>
-      ))}
+        )
+        : null}
       {sending && steps.length === 0
         ? (
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+          <div className="flex items-center gap-2 rounded-md border border-border/50 bg-muted/20 px-2 py-1.5 text-xs text-muted-foreground">
             <Spinner />
-            Bekerja…
+            {t("chat.steps.working")}
           </div>
         )
         : null}

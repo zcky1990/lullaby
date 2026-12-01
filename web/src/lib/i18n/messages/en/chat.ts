@@ -53,6 +53,14 @@ export const chat: MessageDict = {
   "chat.steps.deny": "No",
   "chat.steps.working": "Working…",
 
+  // Thinking process (collapsible block above the tool steps)
+  "chat.thinking.title": "Thinking process",
+  "chat.thinking.running": "Thinking…",
+  "chat.thinking.error": "Thinking failed",
+  "chat.thinking.steps": "{count} steps",
+  "chat.thinking.expand": "Show the thinking process",
+  "chat.thinking.collapse": "Hide the thinking process",
+
   // Chat change review
   "chat.review.pendingTitle": "Changes waiting for review",
   "chat.review.pendingHint": "The diff and accept/reject buttons are available in the editor tab.",

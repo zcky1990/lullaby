@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ExternalLink, GripVertical } from "lucide-react";
+import { ExternalLink, GripVertical, Inbox } from "lucide-react";
 import {
   Kanban,
   KanbanBoard,
@@ -13,6 +13,14 @@ import { Badge } from "@/components/ui/badge";
 import type { TicketSummary } from "@/lib/api";
 import { requestChatOpen, setChatDragData } from "@/lib/chat-drag";
 import { useI18n } from "@/lib/i18n";
+import {
+  assigneeInitials,
+  columnTone,
+  externalProviderLabel,
+  localBadge,
+  priorityStyle,
+  sortColumnTickets,
+} from "@/lib/ticket-board";
 import { CANONICAL_COLUMNS, canonicalTicketColumn } from "@/lib/ticket-columns";
 import { cn } from "@/lib/utils";
 
@@ -39,19 +47,149 @@ function buildBoard(tickets: TicketSummary[]): Board {
     if (!target[column.title]) target[column.title] = column.title;
   }
 
+  // Kartu mendesak selalu di atas supaya kolom bisa dibaca sekilas.
+  for (const [name, items] of Object.entries(columns)) {
+    columns[name] = sortColumnTickets(items);
+  }
+
   return { columns, target };
 }
 
-function priorityTone(priority?: string): string {
-  const value = priority?.toLowerCase() ?? "";
-  if (value.includes("urgent") || value.includes("highest") || value.includes("critical")) {
-    return "border-destructive/40 text-destructive";
-  }
-  if (value.includes("high")) return "border-orange-500/40 text-orange-600 dark:text-orange-400";
-  if (value.includes("low") || value.includes("lowest")) {
-    return "border-muted-foreground/30 text-muted-foreground";
-  }
-  return "";
+interface TicketCardProps {
+  ticket: TicketSummary;
+  onOpenDetail: (ticket: TicketSummary) => void;
+}
+
+/**
+ * Satu kartu tiket: aksen prioritas di kiri, key + prioritas di baris atas,
+ * judul 3 baris, badge status sync, lalu assignee + link remote di footer.
+ * Grip kecil di kanan-atas tetap drag HTML5 ke chat (dnd-kit di-stop).
+ */
+function TicketCard({ ticket, onOpenDetail }: TicketCardProps) {
+  const { t } = useI18n();
+  const priority = priorityStyle(ticket.priority);
+  const badge = localBadge(ticket);
+  const provider = externalProviderLabel(ticket);
+
+  const open = () => onOpenDetail(ticket);
+
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={open}
+      onKeyDown={(event) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        open();
+      }}
+      title={ticket.summary}
+      className={cn(
+        "group/card bg-card relative flex w-full cursor-grab flex-col gap-1.5 overflow-hidden rounded-md border p-2.5 pl-3 text-left shadow-xs transition-[box-shadow,border-color]",
+        "hover:border-primary/40 hover:shadow-sm active:cursor-grabbing",
+        "focus-visible:ring-ring outline-none focus-visible:ring-2",
+      )}
+    >
+      {priority.accent
+        ? <span aria-hidden className={cn("absolute inset-y-0 left-0 w-0.5", priority.accent)} />
+        : null}
+
+      <div className="flex items-start justify-between gap-2">
+        <span className="truncate font-mono text-[10px] font-medium tracking-wide text-muted-foreground">
+          {ticket.key}
+        </span>
+        <div className="flex shrink-0 items-start gap-1">
+          {/* Grip terpisah: pointerdown di-stop supaya dnd-kit kanban
+              tidak aktif, sehingga drag HTML5 ke chat berjalan. */}
+          <button
+            type="button"
+            draggable
+            onPointerDown={(event) => event.stopPropagation()}
+            onMouseDown={(event) => event.stopPropagation()}
+            onDragStart={(event) => {
+              event.stopPropagation();
+              setChatDragData(event.dataTransfer, {
+                kind: "ticket",
+                key: ticket.key,
+                title: ticket.summary,
+                localId: ticket.localId,
+                source: ticket.source,
+              });
+              requestChatOpen();
+            }}
+            onClick={(event) => event.stopPropagation()}
+            aria-label={t("tickets.kanban.dragAria", { key: ticket.key })}
+            title={t("tickets.kanban.dragTitle")}
+            className="text-muted-foreground/50 hover:text-foreground -mt-0.5 -mr-1 shrink-0 cursor-grab rounded p-0.5 opacity-0 transition-opacity group-hover/card:opacity-100 focus-visible:opacity-100 active:cursor-grabbing"
+          >
+            <GripVertical className="size-3.5" />
+          </button>
+          {ticket.priority
+            ? (
+              <Badge
+                variant="outline"
+                className={cn("h-4 max-w-24 px-1 text-[10px]", priority.badge)}
+              >
+                {ticket.priority}
+              </Badge>
+            )
+            : null}
+        </div>
+      </div>
+
+      <p className="line-clamp-3 text-xs leading-snug font-medium">{ticket.summary}</p>
+
+      {badge
+        ? (
+          <div className="flex flex-wrap gap-1">
+            {badge === "error"
+              ? (
+                <Badge variant="destructive" className="h-4 px-1 text-[10px]">
+                  {t("tickets.kanban.syncError")}
+                </Badge>
+              )
+              : (
+                <Badge variant="secondary" className="h-4 px-1 text-[10px]">
+                  {t("tickets.kanban.local")}
+                </Badge>
+              )}
+          </div>
+        )
+        : null}
+
+      <div className="flex items-center justify-between gap-2 text-[10px] text-muted-foreground">
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span
+            aria-hidden
+            className="bg-muted text-foreground/70 flex size-4 shrink-0 items-center justify-center rounded-full text-[8px] font-semibold"
+          >
+            {assigneeInitials(ticket.assignee)}
+          </span>
+          <span className="truncate">{ticket.assignee ?? t("tickets.kanban.unassigned")}</span>
+        </span>
+        {ticket.url
+          ? (
+            <a
+              href={ticket.url}
+              target="_blank"
+              rel="noreferrer"
+              onPointerDown={(e) => e.stopPropagation()}
+              onMouseDown={(e) => e.stopPropagation()}
+              onClick={(e) => e.stopPropagation()}
+              aria-label={t("tickets.kanban.openIn", { provider })}
+              title={t("tickets.kanban.openIn", { provider })}
+              className="hover:bg-accent hover:text-foreground inline-flex shrink-0 items-center gap-1 rounded px-1 py-0.5 transition-colors"
+            >
+              <ExternalLink className="size-3" />
+              {provider}
+            </a>
+          )
+          : ticket.source === "local"
+          ? <span className="shrink-0">{t("tickets.kanban.notSynced")}</span>
+          : null}
+      </div>
+    </div>
+  );
 }
 
 interface Props {
@@ -95,140 +233,64 @@ export function TicketKanbanBoard({ tickets, onMove, onOpenDetail, onError }: Pr
         }
       }}
     >
-      <KanbanBoard className="flex h-full min-h-0 items-stretch gap-3 overflow-x-auto pb-1">
-        {Object.entries(columns).map(([status, items]) => (
-          <KanbanColumn
-            key={status}
-            value={status}
-            className="bg-muted/25 flex h-full w-72 shrink-0 flex-col overflow-hidden rounded-lg border"
-          >
-            <div className="flex items-center justify-between gap-2 border-b px-3 py-2.5">
-              <span className="truncate text-xs font-semibold">{status}</span>
-              <Badge variant="secondary" className="tabular-nums">
-                {items.length}
-              </Badge>
-            </div>
-            <KanbanColumnContent
+      <KanbanBoard
+        aria-label={t("tickets.kanban.boardAria")}
+        className="flex h-full min-h-0 items-stretch gap-2.5 overflow-x-auto pb-1"
+      >
+        {Object.entries(columns).map(([status, items]) => {
+          const tone = columnTone(status);
+          return (
+            <KanbanColumn
+              key={status}
               value={status}
-              className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-2"
+              className={cn(
+                "bg-muted/20 flex h-full w-72 shrink-0 flex-col overflow-hidden rounded-lg border border-t-2 border-border/70 shadow-xs",
+                tone.bar,
+              )}
             >
-              {items.length === 0 ? (
-                <div className="text-muted-foreground/60 flex min-h-24 flex-1 items-center justify-center rounded-md border border-dashed text-xs">
-                  {t("tickets.kanban.empty")}
-                </div>
-              ) : null}
-              {items.map((ticket) => (
-                <KanbanItem key={ticket.key} value={ticket.key}>
-                  <KanbanItemHandle>
-                    <div
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => onOpenDetail(ticket)}
-                      onKeyDown={(event) => {
-                        if (event.key !== "Enter" && event.key !== " ") return;
-                        event.preventDefault();
-                        onOpenDetail(ticket);
-                      }}
-                      className={cn(
-                        "bg-card hover:bg-accent/40 flex w-full cursor-grab flex-col gap-2 rounded-md border p-3 text-left shadow-sm transition-colors active:cursor-grabbing",
-                        "focus-visible:ring-ring outline-none focus-visible:ring-2",
-                      )}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <span className="font-mono text-[11px] text-muted-foreground">
-                          {ticket.key}
-                        </span>
-                        <div className="flex items-start gap-1">
-                          {/* Grip terpisah: pointerdown di-stop supaya dnd-kit kanban
-                              tidak aktif, sehingga drag HTML5 ke chat berjalan. */}
-                          <button
-                            type="button"
-                            draggable
-                            onPointerDown={(event) => event.stopPropagation()}
-                            onMouseDown={(event) => event.stopPropagation()}
-                            onDragStart={(event) => {
-                              event.stopPropagation();
-                              setChatDragData(event.dataTransfer, {
-                                kind: "ticket",
-                                key: ticket.key,
-                                title: ticket.summary,
-                                localId: ticket.localId,
-                                source: ticket.source,
-                              });
-                              requestChatOpen();
-                            }}
-                            onClick={(event) => event.stopPropagation()}
-                            aria-label={t("tickets.kanban.dragAria", { key: ticket.key })}
-                            title={t("tickets.kanban.dragTitle")}
-                            className="text-muted-foreground/60 hover:text-foreground -mt-0.5 -mr-1 shrink-0 cursor-grab rounded p-0.5 active:cursor-grabbing"
-                          >
-                            <GripVertical className="size-3.5" />
-                          </button>
-                          <div className="flex max-w-[55%] flex-wrap justify-end gap-1">
-                            {ticket.source === "local" && ticket.syncStatus !== "synced" ? (
-                              <Badge
-                                variant={ticket.syncStatus === "error"
-                                  ? "destructive"
-                                  : "secondary"}
-                                className="h-5 px-1.5 text-[10px]"
-                              >
-                                {ticket.syncStatus === "error"
-                                  ? t("tickets.kanban.syncError")
-                                  : t("tickets.kanban.local")}
-                              </Badge>
-                            ) : null}
-                            {ticket.priority ? (
-                              <Badge
-                                variant="outline"
-                                className={cn(
-                                  "h-5 px-1.5 text-[10px]",
-                                  priorityTone(ticket.priority),
-                                )}
-                              >
-                                {ticket.priority}
-                              </Badge>
-                            ) : null}
-                          </div>
-                        </div>
-                      </div>
-                      <p className="line-clamp-3 text-xs leading-snug font-medium">
-                        {ticket.summary}
-                      </p>
-                      <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
-                        <span className="truncate">
-                          {ticket.assignee ?? t("tickets.kanban.unassigned")}
-                        </span>
-                        {ticket.url ? (
-                          <a
-                            href={ticket.url}
-                            target="_blank"
-                            rel="noreferrer"
-                            onPointerDown={(e) => e.stopPropagation()}
-                            onMouseDown={(e) => e.stopPropagation()}
-                            onClick={(e) => e.stopPropagation()}
-                            className="inline-flex shrink-0 items-center gap-1 hover:text-foreground"
-                          >
-                            <ExternalLink className="size-3" />
-                            {ticket.source === "clickup"
-                              ? "ClickUp"
-                              : ticket.source === "local" && ticket.syncProvider === "clickup"
-                              ? "ClickUp"
-                              : "Jira"}
-                          </a>
-                        ) : ticket.source === "local" ? (
-                          <span className="shrink-0">{t("tickets.kanban.notSynced")}</span>
-                        ) : null}
-                      </div>
+              <div
+                className={cn(
+                  "flex items-center gap-2 border-b border-border/60 px-2.5 py-2",
+                  tone.header,
+                )}
+              >
+                <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", tone.dot)} />
+                <span className="truncate text-[11px] font-semibold tracking-wide uppercase">
+                  {status}
+                </span>
+                <Badge
+                  variant="secondary"
+                  className="ml-auto h-4 min-w-4 shrink-0 justify-center rounded px-1 text-[10px] tabular-nums"
+                >
+                  {items.length}
+                </Badge>
+              </div>
+              <KanbanColumnContent
+                value={status}
+                className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto p-1.5 [scrollbar-width:thin]"
+              >
+                {items.length === 0
+                  ? (
+                    <div className="text-muted-foreground/50 flex min-h-20 flex-1 flex-col items-center justify-center gap-1 rounded-md border border-dashed border-border/60 px-2 py-4 text-center">
+                      <Inbox aria-hidden className="size-4" />
+                      <span className="text-[11px]">{t("tickets.kanban.empty")}</span>
                     </div>
-                  </KanbanItemHandle>
-                </KanbanItem>
-              ))}
-            </KanbanColumnContent>
-          </KanbanColumn>
-        ))}
+                  )
+                  : null}
+                {items.map((ticket) => (
+                  <KanbanItem key={ticket.key} value={ticket.key}>
+                    <KanbanItemHandle>
+                      <TicketCard ticket={ticket} onOpenDetail={onOpenDetail} />
+                    </KanbanItemHandle>
+                  </KanbanItem>
+                ))}
+              </KanbanColumnContent>
+            </KanbanColumn>
+          );
+        })}
       </KanbanBoard>
       <KanbanOverlay>
-        <div className="bg-muted/20 size-full rounded-md border-2 border-dashed border-primary/40" />
+        <div className="border-primary/40 bg-muted/20 size-full rounded-md border-2 border-dashed" />
       </KanbanOverlay>
     </Kanban>
   );

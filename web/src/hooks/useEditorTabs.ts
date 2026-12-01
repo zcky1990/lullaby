@@ -3,6 +3,7 @@ import type { Menu } from "@/components/ActivityBar";
 import type { EditorTab, TabKind } from "@/components/TabsBar";
 import { collectDirtyPaths, publishDirtyPaths, resolveDirtyFlag } from "@/lib/dirty-paths";
 import { subscribeTabMenuActions } from "@/lib/tab-menu";
+import { moveTabByOffset, moveTabItem, subscribeTabReorders } from "@/lib/tab-order";
 
 export const PANEL_FOR_KIND: Record<TabKind, Menu> = {
   workspace: "workspace",
@@ -22,10 +23,20 @@ export const PANEL_FOR_KIND: Record<TabKind, Menu> = {
 export function useEditorTabs(setMenu: (menu: Menu) => void, currentId: string | null) {
   const [tabs, setTabs] = useState<EditorTab[]>([]);
   const [activeTabId, setActiveTabId] = useState<string | null>(null);
+  /**
+   * Tab yang dipin di pane kanan (split view). Disimpan di sini — bukan di
+   * `App.tsx` — supaya seluruh aksi tab (context menu, drag, keyboard) tetap
+   * satu pintu. Bila tab itu ditutup, pin otomatis dilepas.
+   */
+  const [splitTabId, setSplitTabId] = useState<string | null>(null);
   const tabsRef = useRef(tabs);
   tabsRef.current = tabs;
   /** Isi terakhir yang diketahui berasal dari disk, per tab id. */
   const diskContentRef = useRef(new Map<string, string>());
+
+  const splitTab = splitTabId === null
+    ? null
+    : tabs.find((tab) => tab.id === splitTabId) ?? null;
 
   // Explorer menebalkan file yang belum disimpan; ringkasannya dipublikasikan ke store
   // supaya panel file tidak perlu menerima prop dari `App.tsx`.
@@ -62,6 +73,7 @@ export function useEditorTabs(setMenu: (menu: Menu) => void, currentId: string |
       diskContentRef.current.delete(id);
       const next = tabs.filter((tab) => tab.id !== id);
       setTabs(next);
+      setSplitTabId((current) => (current === id ? null : current));
       if (activeTabId === id) {
         setActiveTabId(next[Math.max(0, index - 1)]?.id ?? next[0]?.id ?? null);
       }
@@ -80,6 +92,7 @@ export function useEditorTabs(setMenu: (menu: Menu) => void, currentId: string |
       const next = current.filter((tab) => !removed.has(tab.id));
       for (const id of removed) diskContentRef.current.delete(id);
       setTabs(next);
+      setSplitTabId((split) => (split && removed.has(split) ? null : split));
       setActiveTabId((active) => {
         if (!active || !removed.has(active)) return active;
         const index = Math.max(0, current.findIndex((tab) => tab.id === active));
@@ -118,17 +131,51 @@ export function useEditorTabs(setMenu: (menu: Menu) => void, currentId: string |
     closeTabsWhere(() => true);
   }, [closeTabsWhere]);
 
-  // Klik kanan pada tab hanya mengirim permintaan; state tab tetap di sini.
+  /** Geser urutan tab satu langkah (`Alt+←/→` dan item context menu). */
+  const moveTab = useCallback((id: string, offset: number) => {
+    setTabs((current) => moveTabByOffset(current, id, offset));
+  }, []);
+
+  const openInSplit = useCallback((id: string) => {
+    setSplitTabId(id);
+  }, []);
+
+  const closeSplit = useCallback(() => {
+    setSplitTabId(null);
+  }, []);
+
+  // Klik kanan / `Alt+←→` pada tab hanya mengirim permintaan; state tab tetap di sini.
   useEffect(
     () =>
       subscribeTabMenuActions(({ action, id }) => {
         if (action === "close-all") closeAllTabs();
+        else if (action === "close-split") closeSplit();
         else if (!id) return;
         else if (action === "close-others") closeOtherTabs(id);
         else if (action === "close-after") closeTabsAfter(id);
         else if (action === "close-before") closeTabsBefore(id);
+        else if (action === "move-left") moveTab(id, -1);
+        else if (action === "move-right") moveTab(id, 1);
+        else if (action === "split") openInSplit(id);
       }),
-    [closeAllTabs, closeOtherTabs, closeTabsAfter, closeTabsBefore],
+    [
+      closeAllTabs,
+      closeOtherTabs,
+      closeTabsAfter,
+      closeTabsBefore,
+      closeSplit,
+      moveTab,
+      openInSplit,
+    ],
+  );
+
+  // Drag & drop tab: `TabsBar` mengirim `{ id, targetId, edge }` lewat `rnd:tab-order`.
+  useEffect(
+    () =>
+      subscribeTabReorders(({ id, targetId, edge }) => {
+        setTabs((current) => moveTabItem(current, id, targetId, edge));
+      }),
+    [],
   );
 
   const openSingleton = useCallback(
@@ -157,5 +204,11 @@ export function useEditorTabs(setMenu: (menu: Menu) => void, currentId: string |
     closeTabsBefore,
     closeAllTabs,
     openSingleton,
+    /** Split view (LOCAL split AB): pane kanan + aksi pin/lepas. */
+    splitTab,
+    splitTabId,
+    openInSplit,
+    closeSplit,
+    moveTab,
   };
 }

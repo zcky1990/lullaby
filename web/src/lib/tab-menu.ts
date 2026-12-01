@@ -1,4 +1,14 @@
-export type TabMenuAction = "close-others" | "close-after" | "close-before" | "close-all";
+export type TabMenuAction =
+  | "close-others"
+  | "close-after"
+  | "close-before"
+  | "close-all"
+  /** Pindah satu langkah (context menu & `Alt+←/→`). */
+  | "move-left"
+  | "move-right"
+  /** Split view: pin tab di pane kanan / lepas pin. */
+  | "split"
+  | "close-split";
 
 export interface TabMenuRequest {
   action: TabMenuAction;

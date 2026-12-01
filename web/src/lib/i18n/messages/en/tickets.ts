@@ -16,6 +16,7 @@ export const tickets: MessageDict = {
   "tickets.panel.hintSuffix": " button.",
 
   // TicketKanbanBoard
+  "tickets.kanban.boardAria": "Ticket board",
   "tickets.kanban.empty": "Empty",
   "tickets.kanban.dragAria": "Drag {key} to chat",
   "tickets.kanban.dragTitle": "Drag to chat",
@@ -23,6 +24,7 @@ export const tickets: MessageDict = {
   "tickets.kanban.local": "Local",
   "tickets.kanban.unassigned": "Unassigned",
   "tickets.kanban.notSynced": "Not synced",
+  "tickets.kanban.openIn": "Open in {provider}",
 
   // TicketCreateDialog
   "tickets.create.title": "New ticket",

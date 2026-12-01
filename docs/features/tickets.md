@@ -22,6 +22,36 @@ Drag card memanggil `moveTicket`:
 - Lokal → `PATCH /local-tickets/:id` `{ status }`
 - Jira / ClickUp → `POST .../tickets/:key/transition` `{ status, source? }`
 
+## Tampilan board
+
+Board dirender oleh `web/src/components/TicketKanbanBoard.tsx` (dimuat lazy dari
+`TicketKanban.tsx`, PERF-7). Keputusan presentasional dipisah ke
+`web/src/lib/ticket-board.ts` supaya bisa dites tanpa DOM
+(`web/src/lib/ticket-board.test.ts`, guard sumber di `ticket-board-ui.test.ts`):
+
+| Helper                     | Peran                                                                                      |
+| -------------------------- | ------------------------------------------------------------------------------------------ |
+| `columnTone(column)`       | Dot + border atas + latar header per status kanonik (Backlog abu, To Do biru, In Progress amber, Test violet, Done emerald); status custom memakai tone netral |
+| `priorityStyle(priority)`  | `rank` untuk urutan, `accent` (bar kiri kartu), `badge` (warna Badge). Urgent/Highest/Critical/Blocker → merah, High → oranye, Medium → biru, Low → muted |
+| `sortColumnTickets(items)` | Urut prioritas paling mendesak → key (`localeCompare`), menyalin array (tidak memutasi)     |
+| `localBadge(ticket)`       | `local` / `error` untuk tiket lokal yang belum `synced`                                     |
+| `externalProviderLabel`    | `Jira` atau `ClickUp` untuk label link                                                      |
+| `assigneeInitials(name)`   | Inisial avatar bulat (`Ada Lovelace` → `AL`, kosong → `?`)                                  |
+
+Detail visual:
+
+- **Kolom** — `w-72`, `border-t-2` beraksen status, header sticky di dalam kolom (`border-b`
+  + latar tipis), nama status uppercase, dan Badge jumlah kartu (`tabular-nums`).
+- **Kartu** — aksen prioritas 2 px di kiri, key mono + Badge prioritas di baris atas, judul
+  `line-clamp-3` (`title` = judul lengkap), Badge status sync, footer assignee (avatar +
+  nama) dan link provider. Hover: border primary + shadow; `focus-visible` ring 2 px.
+- **Kolom kosong** — placeholder dashed berisi ikon `Inbox` + label `tickets.kanban.empty`.
+- **Grip drag ke chat** tetap tombol terpisah di pojok kanan kartu (`pointerdown`
+  di-`stopPropagation` agar sensor dnd-kit tidak aktif), sekarang muncul saat hover/fokus
+  kartu.
+- Urutan kartu hanya presentasional: reorder di dalam kolom tidak dipersist (hanya
+  perpindahan kolom yang memanggil `onMove`), sehingga sorting prioritas aman.
+
 ## Tiket lokal
 
 - Dibuat dari UI (`TicketCreateDialog`) atau tool chat `create_ticket`
