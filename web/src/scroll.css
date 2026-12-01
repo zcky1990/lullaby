@@ -1,30 +1,44 @@
 /*
  * Scroll — satu sumber kebenaran untuk scrollbar, scroll chaining, dan gutter.
  *
- * Kenapa dulu gaya scroll "kadang-kadang tidak terapply":
+ * Kenapa gaya scroll "kadang-kadang tidak terapply" (LOCAL-B0F2C7):
  *
- * 1. **Dua mekanisme dicampur.** Di Chromium ≥ 121 dan Firefox, begitu
- *    `scrollbar-color`/`scrollbar-width` diset pada sebuah elemen, Chromium
- *    *mengabaikan* `::-webkit-scrollbar` untuk elemen itu. Gaya
- *    `::-webkit-scrollbar` yang ditulis selektif (per komponen) hanya menang
- *    pada elemen yang cocok selektornya, jadi sebagian panel tampil styled dan
- *    sebagian tampil native — tergantung versi mesin dan kelas yang dipakai.
- * 2. **Spesifisitas & cakupan.** Aturan scrollbar yang ditulis per komponen
- *    tidak otomatis berlaku untuk panel/pane baru (dokumen, split pane, dialog).
- * 3. **Scroll chaining & gutter.** Tanpa `overscroll-behavior: contain`, scroll
- *    "nyangkut" ke induk saat mentok; tanpa gutter, layout bergeser saat isi
- *    bertambah dan scrollbar muncul/hilang.
+ * 1. **Aturan global `:where(*)` mematikan kehendak komponen.** `scrollbar-width`
+ *    dan `scrollbar-color` adalah properti yang *diwariskan*, tetapi menulisnya
+ *    pada `*` membuatnya menjadi deklarasi langsung di setiap elemen. Deklarasi
+ *    langsung selalu menang atas warisan, jadi komponen yang sengaja menyembunyikan
+ *    scrollbar (mis. `[scrollbar-width:none]` di Tailwind) tetap tampil dengan
+ *    scrollbar tipis - dan sebaliknya, aturan yang ditulis setelahnya di file lain
+ *    tidak bisa menang tanpa `!important`.
+ *    **Perbaikan:** default cukup dipasang di `html`; karena properti ini
+ *    diwariskan, semua scroller tetap mendapat gayanya, tetapi deklarasi milik
+ *    komponen kini benar-benar berlaku.
+ * 2. **Dua sumbu sekaligus.** `overflow-x: auto` sendirian membuat `overflow-y`
+ *    terhitung `auto` juga (spesifikasi). Di tab bar 35 px, scrollbar horizontal
+ *    memakan +/-10 px tinggi konten -> tab terpotong dan muncul scrollbar vertikal
+ *    "hantu"; di board tiket, padding kontainer memunculkan scrollbar vertikal
+ *    4 px. Gejalanya hilang di macOS (scrollbar overlay) dan muncul di
+ *    Windows/Linux - persis "kadang terapply, kadang tidak".
+ *    **Perbaikan:** tiap scroller menyatakan **satu sumbu**: `.tabbar-scroll`
+ *    (`overflow-y: hidden`) dan `overflow-y-hidden` pada board tiket.
+ * 3. **Mesin webview berbeda.** macOS `WKWebView` memakai scrollbar overlay dan
+ *    baru mendukung `scrollbar-color` di WebKit terbaru; `::-webkit-scrollbar`
+ *    diabaikan saat overlay aktif. Karena itu tab bar **tidak** mengandalkan
+ *    scrollbar sama sekali (disembunyikan, ada fade tepi + wheel horizontal),
+ *    sedangkan panel daftar memakai scrollbar tipis standar yang diwariskan.
  *
  * Aturan di file ini:
- * - **satu mekanisme**: properti standar `scrollbar-width` + `scrollbar-color`;
+ * - **satu mekanisme**: properti standar `scrollbar-width` + `scrollbar-color`
+ *   pada `html`, diwariskan ke seluruh dokumen;
  * - fallback `::-webkit-scrollbar` hanya di dalam `@supports not (scrollbar-color: auto)`
- *   (Safari < 18.2 / WebKit lama), sehingga tidak bertabrakan di Chromium baru;
- * - selektor dasar memakai `:where()` → spesifisitas 0, komponen boleh menimpa
- *   tanpa `!important` dan tanpa bergantung urutan file;
- * - warna diturunkan dari variabel tema, jadi semua tema (light/dark/vscode/…)
+ *   (Safari < 18.2 / WebKit lama), sehingga tidak bertabrakan di mesin modern;
+ * - tidak ada `!important` dan tidak ada selektor berspesifisitas tinggi, jadi
+ *   komponen boleh menimpa tanpa bergantung urutan file;
+ * - warna diturunkan dari variabel tema, jadi semua tema (light/dark/vscode/...)
  *   otomatis ikut.
  *
- * Diimpor setelah `index.css` + `focus-layout.css` (lihat `web/src/main.tsx`).
+ * Diimpor setelah `index.css`, `focus-layout.css`, dan `chrome.css`
+ * (lihat `web/src/main.tsx`).
  */
 
 :root {
@@ -32,6 +46,21 @@
   --scrollbar-thumb: color-mix(in oklab, var(--foreground) 26%, transparent);
   --scrollbar-thumb-hover: color-mix(in oklab, var(--foreground) 44%, transparent);
   --scrollbar-track: color-mix(in oklab, var(--foreground) 6%, transparent);
+}
+
+/*
+ * Default dipasang di `html` **saja**.
+ *
+ * `scrollbar-width` dan `scrollbar-color` diwariskan, jadi setiap scroller
+ * (panel, dialog, kolom kanban, split pane) mendapat gaya yang sama tanpa aturan
+ * `*`. Efek samping yang penting: komponen tetap bisa menimpa - atau
+ * menyembunyikan - scrollbar miliknya sendiri, karena deklarasi pada elemen
+ * menang atas nilai warisan. Itu yang dulu tidak mungkin ketika aturannya
+ * ditulis pada `:where(*)`.
+ */
+html {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
 
 /*
@@ -43,21 +72,18 @@ body {
   overflow: hidden;
 }
 
-html {
-  scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
-}
-
-/* Semua elemen — spesifisitas 0 supaya mudah ditimpa komponen. */
-:where(*) {
-  scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+/* Bisa digulir, tetapi scrollbar-nya tidak digambar (dipakai strip tab). */
+.scrollbar-none {
+  scrollbar-width: none;
 }
 
 /*
  * Fallback WebKit lama. Sengaja di dalam `@supports not (...)` agar tidak
- * pernah aktif di mesin yang sudah mendukung `scrollbar-color` — inilah yang
+ * pernah aktif di mesin yang sudah mendukung `scrollbar-color` - inilah yang
  * dulu membuat hasilnya tidak konsisten antar mesin.
+ *
+ * **Semua** aturan `::-webkit-scrollbar` di berkas ini tinggal di blok ini
+ * (dijaga `scroll-css.test.ts`), supaya hanya ada satu mekanisme aktif per mesin.
  */
 @supports not (scrollbar-color: auto) {
   *::-webkit-scrollbar {
@@ -84,6 +110,19 @@ html {
   *::-webkit-scrollbar-corner {
     background: transparent;
   }
+
+  /* Padanan `scrollbar-width: none` untuk WebKit yang belum mendukungnya. */
+  .scrollbar-none::-webkit-scrollbar,
+  .tabbar-scroll::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+  }
+
+  /* xterm punya slider sendiri (lihat blok terakhir berkas ini). */
+  .terminal-host .xterm-viewport::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+  }
 }
 
 /*
@@ -96,7 +135,7 @@ html {
 
 /*
  * Utility untuk kode baru. `.scroll-y` sengaja memberi `scrollbar-gutter: stable`
- * supaya lebar konten tidak berubah saat scrollbar muncul — sumber layout shift
+ * supaya lebar konten tidak berubah saat scrollbar muncul - sumber layout shift
  * yang paling sering terlihat di panel daftar.
  */
 .scroll-y {
@@ -120,15 +159,70 @@ html {
 }
 
 /*
- * xterm menggambar slider sendiri (`web/src/index.css` →
- * `.xterm-scrollable-element > .scrollbar > .slider`), jadi scrollbar native di
- * viewport-nya disembunyikan agar tidak ada dua scrollbar berdampingan.
+ * Tab bar: **satu sumbu**, tanpa scrollbar.
+ *
+ * Kenapa `overflow-y: hidden` wajib: `overflow-x: auto` membuat `overflow-y`
+ * terhitung `auto`. Di strip setinggi 35 px, scrollbar horizontal (10 px)
+ * memakan tinggi konten sehingga tab terpotong dan muncul scrollbar vertikal
+ * tambahan. Dengan satu sumbu, tab tetap utuh di semua mesin.
+ *
+ * Kenapa scrollbar disembunyikan, bukan ditipiskan: di macOS `WKWebView`
+ * scrollbar bersifat overlay (hanya muncul saat menggulir) dan warna kustom
+ * diabaikan, di Windows/Linux scrollbar klasik memakan 10 px dari 35 px. Tidak
+ * ada nilai yang konsisten di ketiganya, jadi scrollbar tidak dipakai sebagai
+ * penanda; sebagai gantinya ada fade tepi (`data-scroll-fade`) dan roda mouse
+ * vertikal yang diterjemahkan ke scroll horizontal (`TabStrip`).
  */
-.terminal-host .xterm-viewport {
+.tabbar-scroll {
+  --scroll-fade-w: 16px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
   scrollbar-width: none;
 }
 
-.terminal-host .xterm-viewport::-webkit-scrollbar {
-  width: 0;
-  height: 0;
+/* Fade tepi hanya pada sisi yang memang menyembunyikan tab. */
+.tabbar-scroll[data-scroll-fade="start"] {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 var(--scroll-fade-w));
+  mask-image: linear-gradient(to right, transparent 0, #000 var(--scroll-fade-w));
+}
+
+.tabbar-scroll[data-scroll-fade="end"] {
+  -webkit-mask-image: linear-gradient(
+    to right,
+    #000 calc(100% - var(--scroll-fade-w)),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to right,
+    #000 calc(100% - var(--scroll-fade-w)),
+    transparent 100%
+  );
+}
+
+.tabbar-scroll[data-scroll-fade="both"] {
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    #000 var(--scroll-fade-w),
+    #000 calc(100% - var(--scroll-fade-w)),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    #000 var(--scroll-fade-w),
+    #000 calc(100% - var(--scroll-fade-w)),
+    transparent 100%
+  );
+}
+
+/*
+ * xterm menggambar slider sendiri (`web/src/index.css` ->
+ * `.xterm-scrollable-element > .scrollbar > .slider`), jadi scrollbar native di
+ * viewport-nya disembunyikan agar tidak ada dua scrollbar berdampingan.
+ * Pasangan `::-webkit-scrollbar`-nya ada di blok `@supports` di atas.
+ */
+.terminal-host .xterm-viewport {
+  scrollbar-width: none;
 }

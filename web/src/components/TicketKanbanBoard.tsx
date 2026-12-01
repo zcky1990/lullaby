@@ -199,6 +199,23 @@ interface Props {
   onError: (message: string) => void;
 }
 
+/**
+ * Board tiket (LOCAL-9FEA29 untuk tampilan, LOCAL-B0F2C7 untuk scroll).
+ *
+ * **Sumbu scroll dipisah tegas** - ini sumber bug "scroll CSS kadang tidak
+ * terapply":
+ *
+ * | Elemen | Sumbu | Kelas |
+ * | --- | --- | --- |
+ * | `KanbanBoard` (deret kolom) | horizontal saja | `scroll-x` + `overflow-y-hidden` |
+ * | `KanbanColumnContent` (isi kolom) | vertikal saja | `scroll-y` (gutter stabil) |
+ *
+ * `overflow-x-auto` sendirian membuat `overflow-y` terhitung `auto`, sehingga
+ * padding board memunculkan scrollbar vertikal 4 px - tak terlihat di macOS
+ * (scrollbar overlay) tetapi jelas di Windows/Linux. `overflow-y-hidden`
+ * mengunci sumbu kedua. `scroll-y` pada isi kolom memberi `scrollbar-gutter:
+ * stable` supaya lebar kartu tidak bergeser saat scrollbar muncul.
+ */
 export function TicketKanbanBoard({ tickets, onMove, onOpenDetail, onError }: Props) {
   const { t } = useI18n();
   const board = useMemo(() => buildBoard(tickets), [tickets]);
@@ -235,7 +252,7 @@ export function TicketKanbanBoard({ tickets, onMove, onOpenDetail, onError }: Pr
     >
       <KanbanBoard
         aria-label={t("tickets.kanban.boardAria")}
-        className="flex h-full min-h-0 items-stretch gap-2.5 overflow-x-auto pb-1"
+        className="scroll-x flex h-full min-h-0 items-stretch gap-2.5 overflow-y-hidden pb-1.5"
       >
         {Object.entries(columns).map(([status, items]) => {
           const tone = columnTone(status);
@@ -267,7 +284,7 @@ export function TicketKanbanBoard({ tickets, onMove, onOpenDetail, onError }: Pr
               </div>
               <KanbanColumnContent
                 value={status}
-                className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto p-1.5 [scrollbar-width:thin]"
+                className="scroll-y flex min-h-0 flex-1 flex-col gap-1.5 p-1.5"
               >
                 {items.length === 0
                   ? (

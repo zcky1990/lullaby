@@ -4,6 +4,7 @@ import type {
   KeyboardEvent as ReactKeyboardEvent,
   PointerEvent as ReactPointerEvent,
   ReactNode,
+  WheelEvent as ReactWheelEvent,
 } from "react";
 import {
   ArrowLeft,
@@ -22,7 +23,9 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
+import { useScrollFade } from "@/hooks/useScrollFade";
 import { useI18n } from "@/lib/i18n";
+import { horizontalWheelDelta } from "@/lib/scroll-fade";
 import {
   PRIMARY,
   requestTabGroupMove,
@@ -70,6 +73,14 @@ interface Props {
  * tablist supaya tombol non-tab tidak berada di dalam `tablist` (ARIA), dan
  * supaya area drag tidak menutupi tombol chrome.
  *
+ * **Scroll horizontal (LOCAL-B0F2C7).** Tab tidak pernah menyusut (`shrink-0`
+ * pada `TabItem`): ketika tidak muat, strip yang menggulir - bukan judul tab
+ * yang terpotong tanpa bisa dijangkau. Strip memakai kelas `.tabbar-scroll`
+ * (`web/src/scroll.css`) yang mengunci **satu sumbu** (`overflow-y: hidden`)
+ * dan menyembunyikan scrollbar; sebagai penanda ada fade tepi
+ * (`data-scroll-fade`, diukur `useScrollFade`) dan roda mouse vertikal
+ * diterjemahkan ke scroll horizontal (`horizontalWheelDelta`).
+ *
  * **Area drag** (`data-tabbar-drag`) adalah satu-satunya pegangan untuk
  * memindahkan window `frameless`: title bar OS tidak ada lagi, dan
  * `-webkit-app-region: drag` tidak terdokumentasi untuk webview Deno. Karena itu
@@ -92,6 +103,8 @@ export function TabStrip({
 }: Props) {
   const [dragId, setDragId] = useState<string | null>(null);
   const [drop, setDrop] = useState<{ id: string; edge: TabDropEdge } | null>(null);
+  /** Fade tepi: mengukur `scrollLeft`/`scrollWidth` tanpa memicu render ulang. */
+  const stripRef = useScrollFade<HTMLDivElement>(tabs.length);
 
   const resetDrag = () => {
     setDragId(null);
@@ -153,6 +166,20 @@ export function TabStrip({
   };
 
   /**
+   * Roda mouse vertikal di atas strip = scroll horizontal.
+   *
+   * Tidak memanggil `preventDefault()` (listener `wheel` React bersifat pasif dan
+   * strip tidak punya sumbu vertikal), jadi tidak ada warning "passive listener".
+   */
+  const handleWheel = (event: ReactWheelEvent<HTMLDivElement>) => {
+    const element = event.currentTarget;
+    if (element.scrollWidth <= element.clientWidth) return;
+    const delta = horizontalWheelDelta(event.deltaX, event.deltaY, event.shiftKey);
+    if (delta === 0) return;
+    element.scrollLeft += delta;
+  };
+
+  /**
    * Drag window dari area kosong strip.
    *
    * `screenX`/`screenY` (bukan `clientX`) yang dikirim: posisi window dihitung
@@ -183,6 +210,7 @@ export function TabStrip({
       )}
     >
       <div
+        ref={stripRef}
         role="tablist"
         aria-label={label}
         aria-orientation="horizontal"
@@ -190,7 +218,8 @@ export function TabStrip({
         data-focused={focused ? "true" : undefined}
         onDragOver={handleStripDragOver}
         onDrop={handleStripDrop}
-        className="flex min-w-0 flex-1 items-stretch overflow-x-auto"
+        onWheel={handleWheel}
+        className="tabbar-scroll flex min-w-0 flex-1 items-stretch"
       >
         {tabs.map((tab, index) => (
           <TabItem
@@ -298,7 +327,9 @@ function TabItem({
           onDrop={(event) => onDrop(event, tab.id)}
           onDragEnd={onDragEnd}
           className={cn(
-            "group relative flex h-[35px] cursor-grab items-center gap-2 border-t border-r",
+            // `shrink-0`: tab tidak boleh menyusut - kelebihan tab diselesaikan
+            // dengan scroll horizontal strip (LOCAL-B0F2C7).
+            "group relative flex h-[35px] shrink-0 cursor-grab items-center gap-2 border-t border-r",
             "border-t-transparent px-3 text-xs transition-colors",
             dragging && "opacity-40",
             active && focused && "border-t-primary bg-background text-foreground",

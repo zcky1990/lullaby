@@ -2,23 +2,24 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 /**
- * Guard CSS scroll (`web/src/scroll.css`).
+ * Guard CSS scroll (`web/src/scroll.css`) - revisi LOCAL-B0F2C7.
  *
- * Bug yang dijaga: gaya scrollbar "kadang-kadang tidak terapply".
+ * Riwayat bug: gaya scrollbar "kadang-kadang tidak terapply" di tab bar dan
+ * board tiket. Versi pertama berkas ini menulis default pada `:where(*)`.
+ * Karena `scrollbar-width`/`scrollbar-color` adalah properti **warisan**,
+ * menulisnya pada `*` menjadikannya deklarasi langsung di setiap elemen -
+ * deklarasi langsung selalu menang atas warisan, sehingga komponen tidak bisa
+ * lagi menyembunyikan/menyesuaikan scrollbar-nya sendiri.
  *
- * Penyebab utamanya mencampur dua mekanisme. Di Chromium ≥ 121 dan Firefox,
- * begitu `scrollbar-color`/`scrollbar-width` diset pada elemen, Chromium
- * mengabaikan prefiks WebKit untuk elemen itu. Aturan yang ditulis
- * per-komponen juga tidak menjangkau panel/pane baru (dokumen, split pane,
- * dialog), sehingga hasilnya tidak konsisten antar mesin dan antar panel.
- *
- * Kontrak:
- * 1. Satu mekanisme (`scrollbar-width` + `scrollbar-color`) dengan selektor
- *    `:where(*)` (spesifisitas 0, mudah ditimpa komponen).
- * 2. Aturan WebKit hanya sebagai fallback di dalam
+ * Kontrak sekarang:
+ * 1. Default dipasang di `html` saja (diwariskan, tetap bisa ditimpa komponen).
+ * 2. Semua aturan `::-webkit-scrollbar` hanya di dalam satu
  *    `@supports not (scrollbar-color: auto)`.
- * 3. `scroll.css` diimpor **terakhir** oleh `main.tsx`.
- * 4. Scroll chaining dicegah & gutter disediakan untuk panel baru.
+ * 3. Scroller satu sumbu: `.tabbar-scroll` (`overflow-y: hidden`, scrollbar
+ *    disembunyikan, fade tepi) - karena `overflow-x: auto` sendirian membuat
+ *    `overflow-y` terhitung `auto`.
+ * 4. Tidak ada `!important`, utilitas `.scroll-*` tersedia.
+ * 5. `scroll.css` diimpor terakhir oleh `main.tsx`.
  *
  * Komentar dibuang lebih dulu (`css`) supaya penjelasan di header tidak ikut
  * terhitung sebagai aturan.
@@ -27,22 +28,24 @@ const scrollCss = readFileSync(new URL("../scroll.css", import.meta.url), "utf8"
 const mainTsx = readFileSync(new URL("../main.tsx", import.meta.url), "utf8");
 const css = scrollCss.replace(/\/\*[\s\S]*?\*\//g, "");
 
-const webkitIndex = css.indexOf("::-webkit-scrollbar");
 const supportsIndex = css.indexOf("@supports not (scrollbar-color: auto)");
+const webkitIndexes = [...css.matchAll(/::-webkit-scrollbar/g)].map((match) => match.index ?? -1);
+const tabbarRule = /\.tabbar-scroll \{([^}]*)\}/.exec(css)?.[1] ?? "";
 
 describe("scroll.css: satu mekanisme", () => {
-  it("memakai properti standar pada selektor spesifisitas 0", () => {
-    expect(css).toContain("scrollbar-width: thin");
-    expect(css).toContain("scrollbar-color: var(--scrollbar-thumb)");
-    expect(css).toMatch(/:where\(\*\) \{\s*scrollbar-width: thin;/);
+  it("memasang default pada html, bukan pada setiap elemen", () => {
+    expect(css).toMatch(/html \{[^}]*scrollbar-width: thin;/s);
+    expect(css).toMatch(/html \{[^}]*scrollbar-color: var\(--scrollbar-thumb\)/s);
+    // Regresi utama: aturan `*` mematikan kehendak komponen.
+    expect(css).not.toContain(":where(*)");
+    expect(css).not.toMatch(/(^|\n)\s*\*\s*\{/);
   });
 
-  it("fallback WebKit hanya di dalam @supports", () => {
-    expect(webkitIndex).toBeGreaterThan(-1);
+  it("fallback WebKit hanya di dalam satu blok @supports", () => {
     expect(supportsIndex).toBeGreaterThan(-1);
-    // Blok WebKit harus muncul setelah guard @supports (berada di dalamnya).
-    expect(webkitIndex).toBeGreaterThan(supportsIndex);
-    // Hanya satu blok @supports: tidak boleh ada aturan WebKit di luar guard.
+    expect(webkitIndexes.length).toBeGreaterThan(0);
+    // Setiap aturan WebKit berada setelah guard (artinya di dalamnya).
+    for (const index of webkitIndexes) expect(index).toBeGreaterThan(supportsIndex);
     expect(css.split("@supports not (scrollbar-color: auto)").length - 1).toBe(1);
   });
 
@@ -55,6 +58,30 @@ describe("scroll.css: satu mekanisme", () => {
 
   it("tidak memakai !important (harus bisa ditimpa komponen)", () => {
     expect(css).not.toContain("!important");
+  });
+});
+
+describe("scroll.css: scroller satu sumbu", () => {
+  it("tab bar hanya menggulir horizontal dan menyembunyikan scrollbar", () => {
+    expect(tabbarRule).toContain("overflow-x: auto;");
+    expect(tabbarRule).toContain("overflow-y: hidden;");
+    expect(tabbarRule).toContain("scrollbar-width: none;");
+    expect(tabbarRule).toContain("overscroll-behavior-x: contain;");
+  });
+
+  it("menyediakan fade tepi sebagai penanda scroll (bukan scrollbar)", () => {
+    for (const side of ["start", "end", "both"]) {
+      expect(css).toContain(`.tabbar-scroll[data-scroll-fade="${side}"]`);
+    }
+    expect(css).toContain("mask-image:");
+    expect(css).toContain("-webkit-mask-image:");
+    expect(css).toContain("--scroll-fade-w:");
+  });
+
+  it("menyediakan kelas untuk menyembunyikan scrollbar tanpa mematikan scroll", () => {
+    expect(css).toMatch(/\.scrollbar-none \{[^}]*scrollbar-width: none;/s);
+    expect(css).toContain(".scrollbar-none::-webkit-scrollbar");
+    expect(css).toContain(".tabbar-scroll::-webkit-scrollbar");
   });
 });
 
