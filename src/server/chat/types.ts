@@ -2,6 +2,7 @@ import type { McpServerInput } from "../../config/schema.ts";
 import type { ChatChange, LlmProviderRow } from "../../db/db.ts";
 import type { DiffHunk } from "../diff.ts";
 import type { SkillInfo } from "../skills.ts";
+import type { RunStream } from "./run-stream.ts";
 
 export interface McpToolBinding {
   server: McpServerInput;
@@ -109,6 +110,8 @@ export interface ChatStep {
 }
 
 export interface ChatStepEvent extends ChatStep {
+  /** Nomor urut monoton per run (dasar reattach `fromSeq`). */
+  seq: number;
   runId: string;
   projectId: string;
   sessionId: string;
@@ -139,6 +142,12 @@ export interface Run {
   abort?: AbortController;
   cancelled?: boolean;
   allowedTools?: Set<string>;
+  /**
+   * Ring buffer langkah milik run (bukan milik koneksi). Dipakai
+   * `GET .../chat/runs/:runId/stream` supaya UI bisa menempel ulang setelah
+   * window ditutup atau webview direload.
+   */
+  stream?: RunStream;
   /** Present on ephemeral child runs created by spawn_agent. */
   parentRunId?: string;
   /** Child run ids spawned from this parent (in-flight + finished this turn). */

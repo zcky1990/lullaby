@@ -1,3 +1,4 @@
+import { archiveRunStream } from "./run-stream.ts";
 import type { Run } from "./types.ts";
 
 /** Idle active runs (no pending review) are dropped after this. */
@@ -28,8 +29,8 @@ export function runTtlMs(run: Run): number {
 }
 
 export function pruneRuns(now = Date.now()): void {
-  for (const [id, run] of runs) {
-    if (now - (run.finishedAt ?? run.createdAt) > runTtlMs(run)) runs.delete(id);
+  for (const [id, run] of [...runs]) {
+    if (now - (run.finishedAt ?? run.createdAt) > runTtlMs(run)) deleteRun(id);
   }
 }
 
@@ -55,10 +56,47 @@ export function findRunByProject(projectId: string): Run | undefined {
   return latest;
 }
 
+/**
+ * true = run masih benar-benar berjalan (memanggil model / mengeksekusi tool).
+ *
+ * Run yang berhenti menunggu persetujuan tulis (`pendingChanges != 0`) atau
+ * sudah selesai (`finishedAt`) tidak dihitung: menutup window tidak
+ * menghentikan pekerjaan apa pun di sana.
+ */
+export function isRunActive(run: Run): boolean {
+  if (run.cancelled === true) return false;
+  if (run.finishedAt !== undefined) return false;
+  if (run.pendingChanges.size > 0) return false;
+  return true;
+}
+
+/** Jumlah run yang masih berjalan (dipakai kebijakan tutup window). */
+export function activeRunCount(): number {
+  let count = 0;
+  for (const run of runs.values()) {
+    if (isRunActive(run)) count++;
+  }
+  return count;
+}
+
+/** Run aktif, terbaru lebih dulu (dipakai `GET /api/chat/runs/active`). */
+export function listActiveRuns(): Run[] {
+  return [...runs.values()]
+    .filter(isRunActive)
+    .sort((a, b) => b.createdAt - a.createdAt);
+}
+
 export function setRun(run: Run): void {
   runs.set(run.id, run);
 }
 
+/**
+ * Buang run dari memory. Stream-nya diarsipkan dulu supaya UI yang baru
+ * menempel (`/chat/runs/:id/stream`) masih bisa memutar langkah terakhir dan
+ * jawaban akhirnya.
+ */
 export function deleteRun(id: string): void {
+  const run = runs.get(id);
   runs.delete(id);
+  if (run?.stream) archiveRunStream(run.stream);
 }

@@ -36,6 +36,11 @@ import {
   normalizeWriteReviewMode,
   readChatToolsSettings,
 } from "../chat/settings.ts";
+import {
+  KEEP_RUNNING_ON_CLOSE_KEY,
+  parseKeepRunningOnClose,
+  setKeepRunningOnClose,
+} from "../chat/background.ts";
 import { normalizeMaxSteps } from "../chat/max-steps.ts";
 import { CHAT_TOOL_CATALOG } from "../chat/tools.ts";
 import { json, readJson, record } from "../http.ts";
@@ -190,6 +195,9 @@ export async function saveSkillsSettingsHandler(req: Request): Promise<Response>
 
 export async function getChatToolsSettingsHandler(): Promise<Response> {
   const settings = await readChatToolsSettings();
+  const keepRunningOnClose = parseKeepRunningOnClose(
+    await getAppSetting(KEEP_RUNNING_ON_CLOSE_KEY),
+  );
   return json({
     autoApproveWrites: settings.autoApproveWrites,
     disabledTools: settings.disabledTools,
@@ -197,6 +205,7 @@ export async function getChatToolsSettingsHandler(): Promise<Response> {
     maxSteps: settings.maxSteps,
     writeReviewMode: settings.writeReviewMode,
     reviewKeepHours: settings.reviewKeepHours,
+    keepRunningOnClose,
     tools: CHAT_TOOL_CATALOG,
   });
 }
@@ -232,6 +241,14 @@ export async function saveChatToolsSettingsHandler(req: Request): Promise<Respon
   await setAppSetting(CHAT_MAX_STEPS_KEY, maxSteps == null ? "" : String(maxSteps));
   await setAppSetting(CHAT_WRITE_REVIEW_MODE_KEY, writeReviewMode);
   await setAppSetting(CHAT_REVIEW_KEEP_HOURS_KEY, String(reviewKeepHours));
+  if (parsed.data.keepRunningOnClose !== undefined) {
+    // Berlaku langsung: window.ts membaca cache ini, tidak perlu restart.
+    setKeepRunningOnClose(parsed.data.keepRunningOnClose);
+    await setAppSetting(
+      KEEP_RUNNING_ON_CLOSE_KEY,
+      parsed.data.keepRunningOnClose ? "true" : "false",
+    );
+  }
   await record("settings.chat_tools_updated", {
     autoApproveWrites: parsed.data.autoApproveWrites,
     disabled: disabledTools.length,

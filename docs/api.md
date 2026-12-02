@@ -168,6 +168,11 @@ Prefix: `/api/projects/:id/git/`
 | `POST`         | `/api/chat/change-all`                 | Keep/revert semua                                      |
 | `GET`          | `/api/projects/:id/chat/sessions`      | List sesi                                              |
 | `GET`/`DELETE` | `/api/projects/:id/chat/sessions/:sid` | Detail / hapus                                         |
+| `GET` | `/api/chat/runs/active` | Semua run chat aktif (ringkasan) |
+| `GET` | `/api/projects/:id/chat/runs` | Run aktif milik project |
+| `GET` | `/api/projects/:id/chat/runs/:runId` | Snapshot run: status, `lastSeq`, langkah, `result` |
+| `GET` | `/api/projects/:id/chat/runs/:runId/stream?fromSeq=N` | Reattach: NDJSON `hello` → replay → live → `end` |
+| `POST` | `/api/projects/:id/chat/runs/:runId/cancel` | Hentikan run (sama seperti `/chat/cancel`) |
 
 Response chat: `done` | `approval_required` | `error` | `cancelled`.
 

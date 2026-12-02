@@ -1,4 +1,5 @@
 import { appDataDir, windowStatePath } from "../core/paths.ts";
+import { shouldKeepProcessAlive } from "../server/chat/background.ts";
 import { directoryExists, pickDirectory } from "./dialogs.ts";
 import { envFlagEnabled, resolveWindowChrome, type WindowChrome } from "./window-chrome.ts";
 import {
@@ -246,10 +247,17 @@ function scheduleAppNavigation(win: Deno.BrowserWindow): void {
   }, 100);
 }
 
-/** OS close on the real window → exit the process (bootstrap stays hidden). */
+/**
+ * Tutup window dari OS (traffic light macOS, Alt+F4, dsb).
+ *
+ * REL-3: kalau ada run chat yang masih berjalan, window **diparkir**
+ * (minimize/hide) dan proses tetap hidup supaya run selesai;
+ * `event.preventDefault()` didukung runtime desktop. Tanpa run aktif,
+ * perilakunya tetap seperti dulu: proses langsung keluar.
+ */
 function exitWhenWindowCloses(win: Deno.BrowserWindow): void {
-  win.addEventListener("close", () => {
-    forceProcessExit();
+  win.addEventListener("close", (event) => {
+    if (requestAppClose()) event.preventDefault();
   });
 }
 
@@ -407,8 +415,53 @@ export function forceProcessExit(delayMs = 20): void {
 }
 
 /** Title-bar / IPC close: same as `/quit` — exit the process, do not close the window. */
-function quitApplication(_win: Deno.BrowserWindow): boolean {
+/** Window utama proses ini (dipakai `/quit` dan event `close`). */
+let mainWindow: Deno.BrowserWindow | null = null;
+
+/**
+ * Parkir window: minimize lebih dulu (masih bisa dipulihkan dari taskbar/Dock),
+ * lalu `hide()` bila backend tidak punya `minimize()`.
+ * `false` = tidak ada cara memarkir, jadi pemanggil memilih keluar.
+ */
+function parkWindow(win: Deno.BrowserWindow): boolean {
+  const api = windowApi(win);
+  if (typeof api.minimize === "function") {
+    try {
+      api.minimize();
+      return true;
+    } catch {
+      // backend tanpa minimize; coba hide
+    }
+  }
+  if (typeof api.hide === "function") {
+    try {
+      api.hide();
+      return true;
+    } catch {
+      // menyerah: lebih baik keluar daripada meninggalkan proses tanpa window
+    }
+  }
+  return false;
+}
+
+/**
+ * Satu keputusan untuk semua jalan "tutup aplikasi": X title bar
+ * (`windowControl: close`), event `close` dari OS, dan `POST /quit`.
+ *
+ * Mengembalikan `true` bila proses **tetap hidup** (window diparkir karena ada
+ * run chat yang berjalan), `false` bila proses keluar.
+ */
+export function requestAppClose(options: { force?: boolean } = {}): boolean {
+  if (!options.force && mainWindow && shouldKeepProcessAlive()) {
+    if (parkWindow(mainWindow)) return true;
+  }
   forceProcessExit();
+  return false;
+}
+
+/** Title-bar / IPC close: parkir bila ada run berjalan, kalau tidak keluar. */
+function quitApplication(_win: Deno.BrowserWindow): boolean {
+  requestAppClose();
   return true;
 }
 
@@ -649,10 +702,13 @@ export function createMainWindow(options: { title: string }): Deno.BrowserWindow
   if (needsCreationOnlyChrome) {
     if (bootstrap) keepBootstrapHidden(bootstrap, win);
     scheduleAppNavigation(win);
-    exitWhenWindowCloses(win);
   }
 
+  mainWindow = win;
   trackGeometry(win, statePath, saved);
+  // REL-3: close dari OS juga harus menghormati run chat yang masih berjalan,
+  // bukan hanya chrome frameless.
+  exitWhenWindowCloses(win);
 
   const drag: DragState = { active: false, startX: 0, startY: 0, windowX: 0, windowY: 0 };
 

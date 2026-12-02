@@ -1,15 +1,18 @@
 import { publish } from "../bus.ts";
 import { safeParse } from "./llm.ts";
-import type { ChatStep, ChatStepEvent, Run, ToolCall } from "./types.ts";
+import { pushRunStep } from "./run-stream.ts";
+import type { ChatStep, Run, ToolCall } from "./types.ts";
 
+/**
+ * Pancarkan satu langkah agent.
+ *
+ * Urutannya penting: langkah **selalu** masuk ring buffer run dulu
+ * (`pushRunStep`), lalu dikirim ke klien yang sedang menempel. Kalau window
+ * ditutup / webview reload, `run.emit` tidak melakukan apa-apa lagi tetapi
+ * langkahnya tetap tersimpan sehingga UI bisa reattach dengan `fromSeq`.
+ */
 export function emitChatStep(run: Run, step: Omit<ChatStep, "ts"> & { ts?: number }): void {
-  const event: ChatStepEvent = {
-    ...step,
-    ts: step.ts ?? Date.now(),
-    runId: run.id,
-    projectId: run.projectId,
-    sessionId: run.sessionId,
-  };
+  const event = pushRunStep(run, step);
   if (run.emit) {
     try {
       run.emit(event);

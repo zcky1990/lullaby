@@ -28,6 +28,7 @@ import { addAutoApprovedTool, readChatToolsSettings } from "./settings.ts";
 import { scheduleSkillLearn } from "./skill-learn.ts";
 import { describeToolCall, emitChatStep, summarizeToolResult } from "./steps.ts";
 import { deleteRun, pruneRuns, setRun } from "./state.ts";
+import { finishRunStream } from "./run-stream.ts";
 import {
   loadMcpChatTools,
   type McpChatMode,
@@ -202,6 +203,11 @@ async function cancelledResponse(run: Run): Promise<ChatResponse> {
     status: "done",
     title: "Chat dihentikan",
   });
+  finishRunStream(run, {
+    status: "cancelled",
+    message: "Chat dihentikan.",
+    sessionId: run.sessionId,
+  });
   deleteRun(run.id);
   await persistChatRun(run, "interrupted");
   return { status: "cancelled", message: "Chat dihentikan.", sessionId: run.sessionId };
@@ -213,6 +219,7 @@ async function cancelledResponse(run: Run): Promise<ChatResponse> {
  * them after the answer is complete.
  */
 async function finishRun(run: Run, response: ChatResponse): Promise<ChatResponse> {
+  finishRunStream(run, response);
   if (response.status === "done" && run.pendingChanges.size > 0) {
     emitChatStep(run, {
       id: "review-deferred",
@@ -546,6 +553,11 @@ export async function advance(run: Run): Promise<ChatResponse> {
       status: "error",
       title: "Terjadi kesalahan",
       detail: (error as Error).message,
+    });
+    finishRunStream(run, {
+      status: "error",
+      error: (error as Error).message,
+      sessionId: run.sessionId,
     });
     await persistChatRun(run, "interrupted");
     deleteRun(run.id);

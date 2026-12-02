@@ -390,6 +390,11 @@ export const ChatToolsSettingsInput = z.object({
   writeReviewMode: z.enum(["end", "before"]).optional(),
   /** Hours to keep deferred-review runs in memory (1–168). Default 24. */
   reviewKeepHours: z.number().int().min(1).max(168).optional(),
+  /**
+   * REL-3: menutup window saat masih ada run chat berjalan hanya memarkir
+   * window (minimize), bukan mematikan proses. Default true.
+   */
+  keepRunningOnClose: z.boolean().optional(),
 });
 export type ChatToolsSettingsInput = z.infer<typeof ChatToolsSettingsInput>;
 

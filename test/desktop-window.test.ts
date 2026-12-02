@@ -208,3 +208,42 @@ Deno.test("window.ts: maximize memakai API native bila ada dan tidak mengecilkan
     "geometri sebelum maximize disimpan untuk restore klik ganda berikutnya",
   );
 });
+
+/**
+ * REL-3: menutup window saat masih ada run chat berjalan hanya **memarkir**
+ * window (minimize/hide) supaya run bisa selesai; proses hanya keluar kalau
+ * tidak ada run aktif atau pengguna memaksa (`/quit?force=1`).
+ */
+Deno.test("window.ts: close memarkir window saat masih ada run chat berjalan (REL-3)", () => {
+  const source = readWindowSource();
+  ok(source.includes("requestAppClose"), "satu titik keputusan untuk semua jalan quit");
+  ok(
+    source.includes("shouldKeepProcessAlive"),
+    "kebijakan keep-alive dibaca dari lapisan server (src/server/chat/background.ts)",
+  );
+  ok(
+    source.includes("event.preventDefault()"),
+    "event close harus dibatalkan supaya window tidak benar-benar ditutup",
+  );
+
+  const start = source.indexOf("function exitWhenWindowCloses");
+  ok(start > 0, "exitWhenWindowCloses harus ada");
+  const block = source.slice(start, start + 400);
+  ok(block.includes("requestAppClose"), "close OS lewat requestAppClose");
+  ok(
+    !block.includes("forceProcessExit"),
+    "close OS tidak boleh langsung forceProcessExit (run akan terbunuh)",
+  );
+  ok(
+    source.includes("mainWindow = win"),
+    "window utama harus didaftarkan agar /quit bisa memarkirnya",
+  );
+  ok(
+    source.includes("function parkWindow"),
+    "parkir window: minimize dulu, hide sebagai fallback",
+  );
+  ok(
+    source.includes("let force") || source.includes("options.force"),
+    "harus ada jalan keluar paksa (quit anyway)",
+  );
+});

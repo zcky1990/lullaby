@@ -1,7 +1,18 @@
-import { appendEvent, getDb, markInterruptedWorkflowRuns, pruneEvents } from "../db/db.ts";
+import {
+  appendEvent,
+  getAppSetting,
+  getDb,
+  markInterruptedWorkflowRuns,
+  pruneEvents,
+} from "../db/db.ts";
 import { ensureChatSessionTombstones } from "../db/chat-tombstones.ts";
 import { ensureApiClientTables } from "../db/api-client.ts";
 import { migratePlaintextSecrets } from "../secrets/migrate.ts";
+import {
+  KEEP_RUNNING_ON_CLOSE_KEY,
+  parseKeepRunningOnClose,
+  setKeepRunningOnClose,
+} from "../server/chat/background.ts";
 import { readChatToolsSettings } from "../server/chat/settings.ts";
 import { rehydrateChatRuns } from "../server/chat/persist.ts";
 import { installDefaultSkills } from "../server/skills.ts";
@@ -35,6 +46,15 @@ export async function bootstrap(): Promise<void> {
     await readChatToolsSettings();
   } catch (error) {
     log.warn("chat tools settings load skipped", { error: String(error) });
+  }
+  try {
+    // REL-3: kebijakan "tutup window tapi run tetap jalan". Dibaca di sini karena
+    // lapisan desktop (`src/desktop/window.ts`) tidak boleh menyentuh SQLite.
+    setKeepRunningOnClose(
+      parseKeepRunningOnClose(await getAppSetting(KEEP_RUNNING_ON_CLOSE_KEY)),
+    );
+  } catch (error) {
+    log.warn("keep-running-on-close setting skipped", { error: String(error) });
   }
   await pruneEvents(1000);
   await markInterruptedWorkflowRuns();

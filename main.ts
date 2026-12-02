@@ -1,8 +1,9 @@
 import { bootstrap, bootstrapBackground } from "./src/core/bootstrap.ts";
 import { setAppAddress } from "./src/server/api-client/send.ts";
-import { createMainWindow, forceProcessExit } from "./src/desktop/window.ts";
+import { createMainWindow, requestAppClose } from "./src/desktop/window.ts";
 import { handleBackupRequest } from "./src/server/routes/backup.ts";
 import { handleChatReviewRequest } from "./src/server/routes/chat-review.ts";
+import { handleChatRunRequest } from "./src/server/routes/chat-runs.ts";
 import { handleDocStudioRequest } from "./src/server/routes/doc-studio.ts";
 import { handleTerminalRequest } from "./src/server/routes/terminal.ts";
 import { handleRequest as handleCoreRequest } from "./src/server/router.ts";
@@ -28,13 +29,23 @@ const server = Deno.serve(
   opts,
   async (req) => {
     // Frameless close workaround: never win.close() — HTTP /quit → Deno.exit(0).
-    const { pathname } = new URL(req.url);
+    // REL-3: selama ada run chat yang berjalan, `/quit` memarkir window dulu
+    // (minimize/hide) supaya run bisa selesai. Pakai `?force=1` untuk keluar
+    // sekarang juga (dipakai tombol "Quit anyway").
+    const url = new URL(req.url);
+    const { pathname } = url;
     if (pathname === "/quit" && (req.method === "GET" || req.method === "POST")) {
-      forceProcessExit(20);
-      return new Response("Closing...", { headers: { "content-type": "text/plain" } });
+      const force = ["1", "true", "yes"].includes(
+        (url.searchParams.get("force") ?? "").toLowerCase(),
+      );
+      const parked = requestAppClose({ force });
+      return new Response(parked ? "Running in background..." : "Closing...", {
+        headers: { "content-type": "text/plain" },
+      });
     }
 
-    return (await handleChatReviewRequest(req)) ??
+    return (await handleChatRunRequest(req)) ??
+      (await handleChatReviewRequest(req)) ??
       (await handleDocStudioRequest(req)) ??
       (await handleTerminalRequest(req)) ??
       (await handleBackupRequest(req)) ??
