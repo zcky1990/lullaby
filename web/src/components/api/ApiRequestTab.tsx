@@ -9,10 +9,11 @@
  * - Response hanya di state tab (tidak dipersist).
  */
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { RotateCw, Send, Sparkles } from "lucide-react";
+import { Network, Plus, RotateCw, Send, Sparkles, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -36,7 +37,7 @@ import {
 import { formatJsonBody, methodTone } from "@/lib/api-tab";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-import { ApiResponseViewer } from "@/components/api/ApiResponseViewer";
+import { ApiResponseEmpty, ApiResponseViewer } from "@/components/api/ApiResponseViewer";
 
 const MonacoViewer = lazy(() => import("@/components/MonacoViewer"));
 
@@ -50,6 +51,13 @@ interface Props {
 
 const AUTH_TYPES: ApiAuthType[] = ["none", "bearer", "basic", "apiKey"];
 const BODY_MODES: ApiBodyMode[] = ["none", "json", "raw", "urlencoded"];
+
+const AUTH_TYPE_LABEL: Record<ApiAuthType, string> = {
+  none: "api.request.auth.none",
+  bearer: "api.request.auth.bearer",
+  basic: "api.request.auth.basic",
+  apiKey: "api.request.auth.apiKey",
+};
 
 function emptyKeyValue(): ApiKeyValue {
   return { key: "", value: "", enabled: true, secret: false };
@@ -99,14 +107,14 @@ export function ApiRequestTab({ projectId, collectionId, slug }: Props) {
     void load();
   }, [load]);
 
-  const patch = (next: Partial<ApiRequestRecord>) => {
+  const patch = useCallback((next: Partial<ApiRequestRecord>) => {
     setDraft((current) => {
       if (!current) return current;
       dirtyRef.current = true;
       setStatus("saving");
       return { ...current, ...next };
     });
-  };
+  }, []);
 
   // Auto-save debounce (600 ms) — mode git mengirim `rev` untuk deteksi konflik.
   useEffect(() => {
@@ -185,61 +193,75 @@ export function ApiRequestTab({ projectId, collectionId, slug }: Props) {
     items: ApiKeyValue[],
     onChange: (next: ApiKeyValue[]) => void,
   ) => (
-    <div className="flex flex-col gap-1 p-2 text-[11px]">
-      <div className="flex items-center gap-2 text-muted-foreground">
-        <span className="w-6" />
-        <span className="flex-1">{t("api.request.key")}</span>
-        <span className="flex-1">{t("api.request.value")}</span>
-        <span className="w-10 text-center">{t("api.request.enabled")}</span>
+    <div className="flex flex-col gap-0 p-3">
+      <div className="grid grid-cols-[auto_minmax(0,1fr)_minmax(0,1.2fr)_auto] items-center gap-2 border-b border-border/50 pb-2 text-[11px] font-medium text-muted-foreground">
+        <span className="w-8 text-center">{t("api.request.enabled")}</span>
+        <span>{t("api.request.key")}</span>
+        <span>{t("api.request.value")}</span>
+        <span className="w-8" />
       </div>
-      {items.map((item, index) => (
-        <div key={index} className="flex items-center gap-2">
-          <Switch
-            checked={item.enabled}
-            onCheckedChange={(checked) =>
-              onChange(
-                items.map((entry, position) =>
-                  position === index ? { ...entry, enabled: checked } : entry
-                ),
-              )}
-          />
-          <Input
-            value={item.key}
-            onChange={(event) =>
-              onChange(
-                items.map((entry, position) =>
-                  position === index ? { ...entry, key: event.target.value } : entry
-                ),
-              )}
-            className="h-7 flex-1 font-mono text-[11px]"
-          />
-          <Input
-            value={item.value}
-            onChange={(event) =>
-              onChange(
-                items.map((entry, position) =>
-                  position === index ? { ...entry, value: event.target.value } : entry
-                ),
-              )}
-            className="h-7 flex-1 font-mono text-[11px]"
-          />
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-6 text-destructive"
-            onClick={() => onChange(items.filter((_, position) => position !== index))}
+      <div className="divide-y divide-border/40">
+        {items.map((item, index) => (
+          <div
+            key={index}
+            className={cn(
+              "grid grid-cols-[auto_minmax(0,1fr)_minmax(0,1.2fr)_auto] items-center gap-2 py-1.5",
+              !item.enabled && "opacity-50",
+            )}
           >
-            ×
-          </Button>
-        </div>
-      ))}
+            <div className="flex w-8 justify-center">
+              <Switch
+                checked={item.enabled}
+                onCheckedChange={(checked) =>
+                  onChange(
+                    items.map((entry, position) =>
+                      position === index ? { ...entry, enabled: checked } : entry
+                    ),
+                  )}
+              />
+            </div>
+            <Input
+              value={item.key}
+              onChange={(event) =>
+                onChange(
+                  items.map((entry, position) =>
+                    position === index ? { ...entry, key: event.target.value } : entry
+                  ),
+                )}
+              placeholder={t("api.request.key")}
+              className="h-8 border-transparent bg-transparent font-mono text-xs shadow-none focus-visible:border-input focus-visible:bg-background"
+            />
+            <Input
+              value={item.value}
+              onChange={(event) =>
+                onChange(
+                  items.map((entry, position) =>
+                    position === index ? { ...entry, value: event.target.value } : entry
+                  ),
+                )}
+              placeholder={t("api.request.value")}
+              className="h-8 border-transparent bg-transparent font-mono text-xs shadow-none focus-visible:border-input focus-visible:bg-background"
+            />
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-8 text-muted-foreground hover:text-destructive"
+              aria-label={t("api.request.removeRow")}
+              onClick={() => onChange(items.filter((_, position) => position !== index))}
+            >
+              <Trash2 className="size-3.5" />
+            </Button>
+          </div>
+        ))}
+      </div>
       <Button
         variant="ghost"
         size="sm"
-        className="h-6 self-start text-[11px]"
+        className="mt-2 h-8 self-start gap-1.5 text-xs text-muted-foreground"
         onClick={() => onChange([...items, emptyKeyValue()])}
       >
-        + {t("api.request.key")}
+        <Plus className="size-3.5" />
+        {t("api.request.addRow")}
       </Button>
     </div>
   );
@@ -247,21 +269,25 @@ export function ApiRequestTab({ projectId, collectionId, slug }: Props) {
   const bodyEditor = useMemo(() => {
     if (!draft) return null;
     if (draft.body.mode === "none") {
-      return <p className="p-3 text-[11px] text-muted-foreground">{t("api.request.body.none")}</p>;
+      return (
+        <div className="flex flex-1 items-center justify-center p-6">
+          <p className="text-sm text-muted-foreground">{t("api.request.body.none")}</p>
+        </div>
+      );
     }
     return (
       <div className="flex min-h-0 flex-1 flex-col">
-        <div className="flex items-center gap-1 px-2 py-1">
+        <div className="flex items-center gap-1 border-b border-border/40 px-3 py-1.5">
           <Button
             variant="ghost"
             size="sm"
-            className="h-6 text-[11px]"
+            className="h-7 gap-1.5 text-xs"
             onClick={() => {
               const formatted = formatJsonBody(draft.body.raw);
               if (formatted.formatted) patch({ body: { ...draft.body, raw: formatted.text } });
             }}
           >
-            <Sparkles className="mr-1 size-3" />
+            <Sparkles className="size-3.5" />
             {t("api.request.body.format")}
           </Button>
         </div>
@@ -283,24 +309,36 @@ export function ApiRequestTab({ projectId, collectionId, slug }: Props) {
   }, [draft, patch, t, theme]);
 
   if (!projectId || !collectionId || !slug) {
-    return <p className="p-6 text-xs text-muted-foreground">{t("api.request.noSelection")}</p>;
+    return (
+      <div className="flex h-full min-h-[280px] flex-col items-center justify-center gap-3 px-8 text-center">
+        <div className="flex size-12 items-center justify-center rounded-full bg-muted/60 text-muted-foreground">
+          <Network className="size-5" strokeWidth={1.5} />
+        </div>
+        <div className="space-y-1">
+          <p className="text-sm font-medium text-foreground">{t("api.request.noSelection")}</p>
+          <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">
+            {t("api.request.noSelectionHint")}
+          </p>
+        </div>
+      </div>
+    );
   }
 
   if (loading && !draft) {
     return (
-      <div className="flex flex-col gap-2 p-4">
-        <Skeleton className="h-8 w-full" />
-        <Skeleton className="h-4 w-2/3" />
-        <Skeleton className="h-4 w-1/2" />
+      <div className="flex flex-col gap-3 p-4">
+        <Skeleton className="h-9 w-full rounded-md" />
+        <Skeleton className="h-8 w-2/3 rounded-md" />
+        <Skeleton className="h-40 w-full rounded-md" />
       </div>
     );
   }
 
   if (error && !draft) {
     return (
-      <div className="flex flex-col gap-2 p-4 text-xs">
-        <p className="text-destructive">{error}</p>
-        <Button size="sm" variant="outline" className="h-7 self-start" onClick={() => void load()}>
+      <div className="flex flex-col items-start gap-3 p-6">
+        <p className="text-sm text-destructive">{error}</p>
+        <Button size="sm" variant="outline" className="h-8" onClick={() => void load()}>
           {t("api.panel.retry")}
         </Button>
       </div>
@@ -312,90 +350,117 @@ export function ApiRequestTab({ projectId, collectionId, slug }: Props) {
   const subTabs: SubTab[] = ["params", "headers", "body", "auth", "docs"];
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="flex items-center gap-1 border-b border-border/50 p-2">
-        <Select
-          value={draft.method}
-          onValueChange={(value) => patch({ method: value })}
-        >
-          <SelectTrigger size="sm" className="h-8 w-28 font-mono text-xs">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {API_METHODS.map((method) => (
-              <SelectItem
-                key={method}
-                value={method}
-                className={cn("font-mono", methodTone(method))}
-              >
-                {method}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Input
-          value={draft.url}
-          onChange={(event) => patch({ url: event.target.value })}
-          placeholder="{{baseUrl}}/users/1"
-          className="h-8 flex-1 font-mono text-xs"
-        />
-        <Select
-          value={environment ?? "none"}
-          onValueChange={(value) => setEnvironment(value === "none" ? undefined : value)}
-        >
-          <SelectTrigger size="sm" className="h-8 w-32 text-xs">
-            <SelectValue placeholder={t("api.request.environment")} />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="none">—</SelectItem>
-            {environments.map((item) => (
-              <SelectItem key={item.name} value={item.name}>{item.name}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Button size="sm" className="h-8" disabled={sending} onClick={() => void send()}>
-          <Send className="mr-1 size-3.5" />
-          {sending ? t("api.request.sending") : t("api.request.send")}
-        </Button>
-      </div>
+    <div className="flex h-full min-h-0 flex-col bg-background">
+      <div className="flex flex-col gap-2 border-b border-border/60 px-3 py-2.5">
+        <div className="flex items-center gap-2">
+          <Input
+            value={draft.name}
+            onChange={(event) => patch({ name: event.target.value })}
+            placeholder={t("api.request.name")}
+            aria-label={t("api.request.name")}
+            className="h-8 flex-1 border-transparent bg-transparent px-1 text-sm font-medium shadow-none focus-visible:border-input focus-visible:bg-background"
+          />
+          <div className="flex shrink-0 items-center gap-2 text-[11px] text-muted-foreground">
+            <Badge variant="outline" className="max-w-[12rem] truncate px-1.5 py-0 font-mono text-[10px]">
+              {draft.slug}
+            </Badge>
+            {status === "saving" ? <span>{t("api.request.saving")}</span> : null}
+            {status === "saved" ? <span className="text-emerald-600 dark:text-emerald-400">{t("api.request.saved")}</span> : null}
+          </div>
+        </div>
 
-      <div className="flex items-center gap-2 px-3 py-1 text-[10px] text-muted-foreground">
-        <Badge variant="outline" className="px-1 py-0 text-[9px] font-mono">
-          {draft.slug}
-        </Badge>
-        {status === "saving" ? <span>{t("api.request.saving")}</span> : null}
-        {status === "saved" ? <span>{t("api.request.saved")}</span> : null}
         {status === "conflict"
           ? (
-            <span className="flex items-center gap-1 text-amber-600 dark:text-amber-400">
-              {t("api.request.conflict")}
+            <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-700 dark:text-amber-300">
+              <span className="flex-1">{t("api.request.conflict")}</span>
               <Button
                 variant="ghost"
                 size="sm"
-                className="h-5 px-1 text-[10px]"
+                className="h-7 gap-1.5 px-2 text-xs"
                 onClick={() => void load()}
               >
-                <RotateCw className="mr-1 size-3" />
+                <RotateCw className="size-3.5" />
                 {t("api.request.reload")}
               </Button>
-            </span>
+            </div>
           )
           : null}
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex min-w-0 flex-1 items-stretch overflow-hidden rounded-md border border-border/70 bg-muted/20 focus-within:ring-1 focus-within:ring-ring/40">
+            <Select
+              value={draft.method}
+              onValueChange={(value) => patch({ method: value })}
+            >
+              <SelectTrigger
+                size="sm"
+                className={cn(
+                  "h-9 w-[6.5rem] shrink-0 rounded-none border-0 border-r border-border/70 bg-transparent font-mono text-xs font-semibold shadow-none focus-visible:ring-0",
+                  methodTone(draft.method),
+                )}
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {API_METHODS.map((method) => (
+                  <SelectItem
+                    key={method}
+                    value={method}
+                    className={cn("font-mono font-semibold", methodTone(method))}
+                  >
+                    {method}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Input
+              value={draft.url}
+              onChange={(event) => patch({ url: event.target.value })}
+              placeholder="{{baseUrl}}/users/1"
+              className="h-9 min-w-0 flex-1 rounded-none border-0 bg-transparent font-mono text-xs shadow-none focus-visible:ring-0"
+            />
+          </div>
+          <Select
+            value={environment ?? "none"}
+            onValueChange={(value) => setEnvironment(value === "none" ? undefined : value)}
+          >
+            <SelectTrigger size="sm" className="h-9 w-[9.5rem] text-xs">
+              <SelectValue placeholder={t("api.request.environment")} />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none">{t("api.request.environmentNone")}</SelectItem>
+              {environments.map((item) => (
+                <SelectItem key={item.name} value={item.name}>{item.name}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Button size="sm" className="h-9 gap-1.5 px-3" disabled={sending} onClick={() => void send()}>
+            <Send className="size-3.5" />
+            {sending ? t("api.request.sending") : t("api.request.send")}
+          </Button>
+        </div>
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <div className="flex items-center gap-1 border-b border-border/40 px-2">
+        <div className="flex min-h-0 min-w-0 flex-[1.1] flex-col border-b border-border/50 lg:border-b-0 lg:border-r">
+          <div className="flex items-center gap-0 overflow-x-auto border-b border-border/50 px-2">
             {subTabs.map((item) => (
-              <Button
+              <button
                 key={item}
-                size="sm"
-                variant={subTab === item ? "secondary" : "ghost"}
-                className="h-7 rounded-none px-2 text-[11px]"
+                type="button"
                 onClick={() => setSubTab(item)}
+                className={cn(
+                  "relative h-9 shrink-0 px-3 text-xs transition-colors",
+                  subTab === item
+                    ? "font-medium text-foreground"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
               >
                 {t(`api.request.tab.${item}`)}
-              </Button>
+                {subTab === item
+                  ? <span className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-foreground" />
+                  : null}
+              </button>
             ))}
           </div>
 
@@ -407,13 +472,13 @@ export function ApiRequestTab({ projectId, collectionId, slug }: Props) {
               : subTab === "body"
               ? (
                 <div className="flex h-full min-h-0 flex-col">
-                  <div className="flex items-center gap-1 p-2">
+                  <div className="flex flex-wrap items-center gap-1 border-b border-border/40 px-3 py-2">
                     {BODY_MODES.map((mode) => (
                       <Button
                         key={mode}
                         size="sm"
                         variant={draft.body.mode === mode ? "secondary" : "ghost"}
-                        className="h-6 px-2 text-[10px]"
+                        className="h-7 px-2.5 text-xs"
                         onClick={() => patch({ body: { ...draft.body, mode } })}
                       >
                         {t(`api.request.body.${mode}`)}
@@ -425,86 +490,102 @@ export function ApiRequestTab({ projectId, collectionId, slug }: Props) {
               )
               : subTab === "auth"
               ? (
-                <div className="grid max-w-md gap-2 p-3 text-[11px]">
-                  <div className="grid gap-1">
-                    <span className="text-muted-foreground">{t("api.request.auth.type")}</span>
+                <div className="mx-auto grid w-full max-w-lg gap-4 p-4">
+                  <div className="grid gap-1.5">
+                    <Label className="text-xs text-muted-foreground">{t("api.request.auth.type")}</Label>
                     <Select
                       value={draft.auth.type}
                       onValueChange={(value) =>
                         patch({ auth: { ...draft.auth, type: value as ApiAuthType } })}
                     >
-                      <SelectTrigger size="sm" className="h-8 text-xs">
+                      <SelectTrigger size="sm" className="h-9 text-xs">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
                         {AUTH_TYPES.map((type) => (
-                          <SelectItem key={type} value={type}>{type}</SelectItem>
+                          <SelectItem key={type} value={type}>
+                            {t(AUTH_TYPE_LABEL[type])}
+                          </SelectItem>
                         ))}
                       </SelectContent>
                     </Select>
                   </div>
                   {draft.auth.type === "bearer"
                     ? (
-                      <Input
-                        value={draft.auth.token ?? ""}
-                        onChange={(event) =>
-                          patch({ auth: { ...draft.auth, token: event.target.value } })}
-                        placeholder={t("api.request.auth.token")}
-                        className="h-8 font-mono text-xs"
-                      />
+                      <div className="grid gap-1.5">
+                        <Label className="text-xs text-muted-foreground">{t("api.request.auth.token")}</Label>
+                        <Input
+                          value={draft.auth.token ?? ""}
+                          onChange={(event) =>
+                            patch({ auth: { ...draft.auth, token: event.target.value } })}
+                          placeholder="eyJhbGciOi…"
+                          className="h-9 font-mono text-xs"
+                        />
+                      </div>
                     )
                     : null}
                   {draft.auth.type === "basic"
                     ? (
                       <>
-                        <Input
-                          value={draft.auth.username ?? ""}
-                          onChange={(event) =>
-                            patch({ auth: { ...draft.auth, username: event.target.value } })}
-                          placeholder={t("api.request.auth.username")}
-                          className="h-8 text-xs"
-                        />
-                        <Input
-                          type="password"
-                          value={draft.auth.password ?? ""}
-                          onChange={(event) =>
-                            patch({ auth: { ...draft.auth, password: event.target.value } })}
-                          placeholder={t("api.request.auth.password")}
-                          className="h-8 text-xs"
-                        />
+                        <div className="grid gap-1.5">
+                          <Label className="text-xs text-muted-foreground">{t("api.request.auth.username")}</Label>
+                          <Input
+                            value={draft.auth.username ?? ""}
+                            onChange={(event) =>
+                              patch({ auth: { ...draft.auth, username: event.target.value } })}
+                            className="h-9 text-xs"
+                          />
+                        </div>
+                        <div className="grid gap-1.5">
+                          <Label className="text-xs text-muted-foreground">{t("api.request.auth.password")}</Label>
+                          <Input
+                            type="password"
+                            value={draft.auth.password ?? ""}
+                            onChange={(event) =>
+                              patch({ auth: { ...draft.auth, password: event.target.value } })}
+                            className="h-9 text-xs"
+                          />
+                        </div>
                       </>
                     )
                     : null}
                   {draft.auth.type === "apiKey"
                     ? (
                       <>
-                        <Input
-                          value={draft.auth.key ?? ""}
-                          onChange={(event) =>
-                            patch({ auth: { ...draft.auth, key: event.target.value } })}
-                          placeholder={t("api.request.auth.key")}
-                          className="h-8 font-mono text-xs"
-                        />
-                        <Input
-                          value={draft.auth.value ?? ""}
-                          onChange={(event) =>
-                            patch({ auth: { ...draft.auth, value: event.target.value } })}
-                          placeholder={t("api.request.auth.value")}
-                          className="h-8 font-mono text-xs"
-                        />
-                        <Select
-                          value={draft.auth.in}
-                          onValueChange={(value) =>
-                            patch({ auth: { ...draft.auth, in: value as "header" | "query" } })}
-                        >
-                          <SelectTrigger size="sm" className="h-8 text-xs">
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="header">header</SelectItem>
-                            <SelectItem value="query">query</SelectItem>
-                          </SelectContent>
-                        </Select>
+                        <div className="grid gap-1.5">
+                          <Label className="text-xs text-muted-foreground">{t("api.request.auth.key")}</Label>
+                          <Input
+                            value={draft.auth.key ?? ""}
+                            onChange={(event) =>
+                              patch({ auth: { ...draft.auth, key: event.target.value } })}
+                            className="h-9 font-mono text-xs"
+                          />
+                        </div>
+                        <div className="grid gap-1.5">
+                          <Label className="text-xs text-muted-foreground">{t("api.request.auth.value")}</Label>
+                          <Input
+                            value={draft.auth.value ?? ""}
+                            onChange={(event) =>
+                              patch({ auth: { ...draft.auth, value: event.target.value } })}
+                            className="h-9 font-mono text-xs"
+                          />
+                        </div>
+                        <div className="grid gap-1.5">
+                          <Label className="text-xs text-muted-foreground">{t("api.request.auth.in")}</Label>
+                          <Select
+                            value={draft.auth.in}
+                            onValueChange={(value) =>
+                              patch({ auth: { ...draft.auth, in: value as "header" | "query" } })}
+                          >
+                            <SelectTrigger size="sm" className="h-9 text-xs">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="header">{t("api.request.auth.header")}</SelectItem>
+                              <SelectItem value="query">{t("api.request.auth.query")}</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
                       </>
                     )
                     : null}
@@ -515,13 +596,13 @@ export function ApiRequestTab({ projectId, collectionId, slug }: Props) {
                   value={draft.docs}
                   onChange={(event) => patch({ docs: event.target.value })}
                   placeholder={t("api.request.docsPlaceholder")}
-                  className="h-full min-h-40 w-full resize-none bg-transparent p-3 font-mono text-[11px] outline-none"
+                  className="h-full min-h-48 w-full resize-none bg-transparent p-4 font-mono text-xs leading-relaxed outline-none"
                 />
               )}
           </div>
         </div>
 
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col border-t border-border/40 lg:border-t-0 lg:border-l">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-muted/10">
           {result || sendError
             ? (
               <ApiResponseViewer
@@ -540,7 +621,7 @@ export function ApiRequestTab({ projectId, collectionId, slug }: Props) {
                 error={sendError}
               />
             )
-            : <p className="p-3 text-[11px] text-muted-foreground">{t("api.response.empty")}</p>}
+            : <ApiResponseEmpty />}
         </div>
       </div>
     </div>

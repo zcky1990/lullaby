@@ -91,7 +91,7 @@ async function discardWorktree(collection: ApiCollection): Promise<void> {
 
   if (normalizeGitSource(collection.gitSource) === "clone") {
     const isRepo = await Deno.stat(join(worktreePath, ".git"))
-      .then((stat) => stat.isDirectory() || stat.isFile)
+      .then((stat) => stat.isDirectory || stat.isFile)
       .catch(() => false);
     if (isRepo) await Deno.remove(worktreePath, { recursive: true }).catch(() => {});
     return;

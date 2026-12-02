@@ -1,19 +1,19 @@
+import type { ComponentType } from "react";
 import {
   Clock,
   FileText,
   FolderTree,
   GitBranch,
   LayoutGrid,
-  type LucideIcon,
   ScrollText,
   Search,
-  Server,
   Settings,
   SlidersHorizontal,
   SquareTerminal,
   Ticket,
   Workflow,
 } from "lucide-react";
+import { CurlIcon } from "@/components/CurlIcon";
 import { DocStudioPanel } from "@/components/DocStudioPanel";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n";
@@ -37,10 +37,12 @@ export type Menu =
 /** Lebar panel Doc Studio (dirender dari sini, bukan dari `App.tsx`). */
 const DOC_STUDIO_WIDTH = 288;
 
+type MenuIcon = ComponentType<{ className?: string }>;
+
 const ITEMS: {
   id: Menu;
   labelKey: string;
-  icon: LucideIcon;
+  icon: MenuIcon;
   requiresProject?: boolean;
   requiresWorkspace?: boolean;
   group: "main" | "tools";
@@ -81,10 +83,11 @@ const ITEMS: {
   },
   {
     // Menu API: HTTP client ala Bruno/Postman. Butuh project + workspace karena
-    // collection mode git memakai worktree dari repo project.
+    // collection mode git memakai worktree dari repo project. Ikon sama dengan
+    // tab (`CurlIcon`), bukan Server.
     id: "api",
     labelKey: "nav.api",
-    icon: Server,
+    icon: CurlIcon,
     requiresProject: true,
     requiresWorkspace: true,
     group: "main",
