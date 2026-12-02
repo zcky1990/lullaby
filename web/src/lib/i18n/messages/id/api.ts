@@ -20,6 +20,8 @@ export const api: MessageDict = {
   "api.panel.environment": "Environment",
   "api.panel.settings": "Pengaturan collection",
   "api.panel.retry": "Coba lagi",
+  "api.panel.setupGit": "Setup Git",
+  "api.panel.setupFirst": "Jalankan Setup Git dulu untuk collection ini.",
   "api.storage.local": "lokal",
   "api.storage.git": "git",
   "api.health.missing": "worktree hilang",
@@ -116,6 +118,9 @@ export const api: MessageDict = {
   "api.env.secretNote": "Nilai secret hanya disimpan terenkripsi di SQLite dan tidak ikut ke git.",
   "api.env.secretWarning":
     "Nilai ini terlihat seperti token. Tandai sebagai secret supaya tidak ikut ke git.",
+  "api.env.remove": "Hapus environment",
+  "api.env.invalidName":
+    "Nama environment hanya boleh huruf, angka, titik, underscore, minus (tanpa spasi).",
   "api.env.save": "Simpan",
   "api.env.cancel": "Batal",
   "api.import.title": "Import Postman v2.1",
@@ -128,6 +133,9 @@ export const api: MessageDict = {
   "api.import.summary": "{requests} request · {folders} folder · {environments} environment",
   "api.import.unsupported": "Item tidak didukung",
   "api.import.nothing": "Belum ada pratinjau.",
+  "api.import.result": "{requests} request · {environments} environment",
+  "api.import.localHint":
+    "Import membuat collection lokal (SQLite). Jalankan Setup Git di panel API untuk memindahkannya ke git.",
   "api.common.save": "Simpan",
   "api.common.cancel": "Batal",
   "api.common.delete": "Hapus",

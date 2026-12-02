@@ -20,6 +20,8 @@ export const api: MessageDict = {
   "api.panel.environment": "Environments",
   "api.panel.settings": "Collection settings",
   "api.panel.retry": "Retry",
+  "api.panel.setupGit": "Set up Git",
+  "api.panel.setupFirst": "Run Git setup for this collection first.",
   "api.storage.local": "local",
   "api.storage.git": "git",
   "api.health.missing": "worktree missing",
@@ -115,6 +117,9 @@ export const api: MessageDict = {
   "api.env.addVariable": "Add variable",
   "api.env.secretNote": "Secret values are only stored encrypted in SQLite and never reach git.",
   "api.env.secretWarning": "This value looks like a token. Mark it secret so it never reaches git.",
+  "api.env.remove": "Remove environment",
+  "api.env.invalidName":
+    "Environment names may only contain letters, digits, dot, underscore and dash (no spaces).",
   "api.env.save": "Save",
   "api.env.cancel": "Cancel",
   "api.import.title": "Import Postman v2.1",
@@ -127,6 +132,9 @@ export const api: MessageDict = {
   "api.import.summary": "{requests} requests · {folders} folders · {environments} environments",
   "api.import.unsupported": "Unsupported items",
   "api.import.nothing": "Nothing previewed yet.",
+  "api.import.result": "{requests} requests · {environments} environments",
+  "api.import.localHint":
+    "Import creates a local (SQLite) collection. Run Git setup in the API panel to move it to git.",
   "api.common.save": "Save",
   "api.common.cancel": "Cancel",
   "api.common.delete": "Delete",

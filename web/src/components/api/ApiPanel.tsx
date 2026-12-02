@@ -3,10 +3,14 @@
  *
  * Tree: collection (banyak per project) → folder → request. Badge storage
  * (`lokal`/`git`), branch + jumlah file belum di-commit, dan status
- * `missing`/`detached` dari `git-status`.
+ * `not_setup`/`missing`/`detached` dari `git-status`.
  *
  * Panel **tidak menyentuh router**: klik request memanggil
  * `onOpenRequest(collectionId, slug)` yang disediakan shell.
+ *
+ * Alur: satu sumber keputusan `collectionHealth()` (`lib/api-collection-flow`)
+ * — collection git tanpa worktree hanya menawarkan Setup wizard, dan aksi
+ * request/import/env dinonaktifkan supaya tidak berakhir error 400 di server.
  *
  * Semua dialog di-`lazy()` supaya tidak masuk chunk utama.
  */
@@ -39,6 +43,16 @@ import {
   type ApiRequestRecord,
   type ApiStorage,
 } from "@/lib/api-collections";
+import {
+  type ApiCollectionHealth,
+  canCommit,
+  canEditRequests,
+  canPush,
+  canRepairWorktree,
+  collectionHealth,
+  needsGitSetup,
+  requiresSetupAfterCreate,
+} from "@/lib/api-collection-flow";
 import { methodTone, slugify } from "@/lib/api-tab";
 import { CHAT_OPEN_REQUEST_EVENT, requestChatOpen } from "@/lib/chat-drag";
 import { useI18n } from "@/lib/i18n";
@@ -67,6 +81,7 @@ interface CollectionState {
   collection: ApiCollection;
   requests: ApiRequestRecord[];
   git?: ApiGitStatus;
+  health: ApiCollectionHealth;
 }
 
 interface FolderNode {
@@ -126,21 +141,27 @@ export function ApiPanel({ projectId, onOpenRequest }: ApiPanelProps) {
     setError(null);
     try {
       const list = await apiClientApi.listCollections(projectId);
-      const next: CollectionState[] = [];
-      for (const collection of list) {
-        const requests = await apiClientApi.listRequests(projectId, collection.id)
-          .catch(() => []);
-        const git = collection.storage === "git"
-          ? await apiClientApi.gitStatus(projectId, collection.id).catch(() => undefined)
-          : undefined;
-        next.push({
-          collection: git
-            ? { ...collection, gitHealth: git.health, branch: git.branch || collection.branch }
-            : collection,
+      // Paralel: dulu satu-per-satu (N+1) sehingga panel terasa lambat.
+      // `git-status` dilewati untuk collection git yang belum punya worktree.
+      const next = await Promise.all(list.map(async (collection) => {
+        const [requests, git] = await Promise.all([
+          apiClientApi.listRequests(projectId, collection.id).catch(() => []),
+          collection.storage === "git" && collection.worktreePath
+            ? apiClientApi.gitStatus(projectId, collection.id).catch(() => undefined)
+            : Promise.resolve(undefined),
+        ]);
+        const health = collectionHealth(collection, git);
+        return {
+          collection: {
+            ...collection,
+            branch: git?.branch || collection.branch,
+            gitHealth: health === "local" ? undefined : health,
+          },
           requests,
           git,
-        });
-      }
+          health,
+        } satisfies CollectionState;
+      }));
       setCollections(next);
     } catch (error) {
       setError((error as Error).message);
@@ -191,13 +212,25 @@ export function ApiPanel({ projectId, onOpenRequest }: ApiPanelProps) {
 
   const createCollection = async () => {
     if (!projectId || !newName.trim()) return;
-    await call("create", () =>
-      apiClientApi.createCollection(projectId, {
+    setBusy("create");
+    setError(null);
+    try {
+      const created = await apiClientApi.createCollection(projectId, {
         name: newName.trim(),
         storage: newStorage,
-      }));
-    setCreating(false);
-    setNewName("");
+      });
+      setCreating(false);
+      setNewName("");
+      setNewStorage("local");
+      await load();
+      // Mode git wajib lewat Setup wizard (keputusan #4): jangan tinggalkan
+      // collection "git" tanpa worktree yang membingungkan.
+      if (requiresSetupAfterCreate(created.storage)) setSetupFor(created.id);
+    } catch (error) {
+      setError((error as Error).message);
+    } finally {
+      setBusy(null);
+    }
   };
 
   const createRequest = async () => {
@@ -364,6 +397,10 @@ export function ApiPanel({ projectId, onOpenRequest }: ApiPanelProps) {
               onChange={(event) => setNewName(event.target.value)}
               placeholder={t("api.panel.newCollection")}
               className="h-7 text-xs"
+              onKeyDown={(event) => {
+                if (event.key === "Enter") void createCollection();
+                if (event.key === "Escape") setCreating(false);
+              }}
             />
             <div className="flex items-center gap-1">
               {(["local", "git"] as ApiStorage[]).map((storage) => (
@@ -380,19 +417,26 @@ export function ApiPanel({ projectId, onOpenRequest }: ApiPanelProps) {
               <Button
                 size="sm"
                 className="ml-auto h-6 px-2 text-[10px]"
-                disabled={!newName.trim()}
+                disabled={!newName.trim() || busy === "create"}
                 onClick={() => void createCollection()}
               >
                 {t("api.common.save")}
               </Button>
             </div>
+            {newStorage === "git"
+              ? (
+                <p className="text-[10px] break-words text-muted-foreground">
+                  {t("api.panel.setupFirst")}
+                </p>
+              )
+              : null}
           </div>
         )
         : null}
 
       {error
         ? (
-          <p className="mx-3 mb-2 rounded bg-destructive/10 px-2 py-1 text-[11px] text-destructive">
+          <p className="mx-3 mb-2 rounded bg-destructive/10 px-2 py-1 text-[11px] break-words text-destructive">
             {error}
           </p>
         )
@@ -414,10 +458,12 @@ export function ApiPanel({ projectId, onOpenRequest }: ApiPanelProps) {
               <p>{t("api.panel.emptyHint")}</p>
             </div>
           )
-          : filtered.map(({ collection, requests, git }) => {
+          : filtered.map(({ collection, requests, git, health }) => {
             const key = `collection:${collection.id}`;
             const open = expanded[key] ?? true;
             const tree = buildTree(requests);
+            const editable = canEditRequests(health);
+            const canEditHint = editable ? undefined : t("api.panel.setupFirst");
             return (
               <div key={collection.id} className="mb-1">
                 <div className="group flex items-center gap-1 px-1 py-1">
@@ -432,7 +478,7 @@ export function ApiPanel({ projectId, onOpenRequest }: ApiPanelProps) {
                     <Server className="size-3.5 shrink-0 text-muted-foreground" />
                     <span className="truncate text-xs font-medium">{collection.name}</span>
                   </button>
-                  <Badge variant="secondary" className="px-1 py-0 text-[9px]">
+                  <Badge variant="secondary" className="shrink-0 px-1 py-0 text-[9px]">
                     {t(`api.storage.${collection.storage}`)}
                   </Badge>
                 </div>
@@ -441,61 +487,83 @@ export function ApiPanel({ projectId, onOpenRequest }: ApiPanelProps) {
                   {collection.storage === "git"
                     ? (
                       <>
-                        <span className="flex items-center gap-1 text-[10px] text-muted-foreground">
-                          <GitBranch className="size-3" />
-                          {collection.branch ?? "—"}
+                        <span className="flex min-w-0 items-center gap-1 text-[10px] text-muted-foreground">
+                          <GitBranch className="size-3 shrink-0" />
+                          <span className="truncate">{collection.branch ?? "—"}</span>
                           {git && git.dirtyCount > 0
                             ? ` · ${t("api.dirty", { count: String(git.dirtyCount) })}`
                             : ""}
                         </span>
-                        {collection.gitHealth === "missing"
+                        {needsGitSetup(health)
+                          ? (
+                            <Badge variant="outline" className="px-1 py-0 text-[9px]">
+                              {t("api.health.not_setup")}
+                            </Badge>
+                          )
+                          : null}
+                        {health === "missing"
                           ? (
                             <Badge variant="destructive" className="px-1 py-0 text-[9px]">
                               {t("api.health.missing")}
                             </Badge>
                           )
                           : null}
-                        {collection.gitHealth === "detached"
+                        {health === "detached"
                           ? (
                             <Badge variant="outline" className="px-1 py-0 text-[9px]">
                               {t("api.health.detached")}
                             </Badge>
                           )
                           : null}
-                      </>
-                    )
-                    : null}
-                  {collection.storage === "git"
-                    ? (
-                      <>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="size-5"
-                          title={t("api.panel.commit")}
-                          onClick={() => {
-                            setCommitFor(collection.id);
-                            setCommitMessage(`chore(api): update ${collection.name}`);
-                          }}
-                        >
-                          <GitCommitHorizontal className="size-3" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="size-5"
-                          title={t("api.panel.push")}
-                          disabled={busy === `push:${collection.id}`}
-                          onClick={() => {
-                            if (!projectId) return;
-                            void call(`push:${collection.id}`, () =>
-                              apiClientApi.gitPush(projectId, collection.id));
-                          }}
-                        >
-                          <CloudUpload className="size-3" />
-                        </Button>
-                        {collection.gitHealth === "missing" ||
-                            collection.gitHealth === "detached"
+                        {needsGitSetup(health)
+                          ? (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-5 px-2 text-[10px]"
+                              title={t("api.panel.setupGit")}
+                              onClick={() => setSetupFor(collection.id)}
+                            >
+                              <Wrench className="mr-1 size-3" />
+                              {t("api.panel.setupGit")}
+                            </Button>
+                          )
+                          : null}
+                        {canCommit(health)
+                          ? (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="size-5"
+                              title={t("api.panel.commit")}
+                              onClick={() => {
+                                setCommitFor(collection.id);
+                                setCommitMessage(`chore(api): update ${collection.name}`);
+                              }}
+                            >
+                              <GitCommitHorizontal className="size-3" />
+                            </Button>
+                          )
+                          : null}
+                        {canPush(health)
+                          ? (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="size-5"
+                              title={t("api.panel.push")}
+                              disabled={busy === `push:${collection.id}`}
+                              onClick={() => {
+                                if (!projectId) return;
+                                void call(`push:${collection.id}`, () =>
+                                  apiClientApi.gitPush(projectId, collection.id));
+                              }}
+                            >
+                              <CloudUpload className="size-3" />
+                            </Button>
+                          )
+                          : null}
+                        {canRepairWorktree(health)
                           ? (
                             <Button
                               variant="ghost"
@@ -529,7 +597,8 @@ export function ApiPanel({ projectId, onOpenRequest }: ApiPanelProps) {
                     variant="ghost"
                     size="icon"
                     className="size-5"
-                    title={t("api.panel.environment")}
+                    title={editable ? t("api.panel.environment") : canEditHint}
+                    disabled={!editable}
                     onClick={() => setEnvFor(collection.id)}
                   >
                     <SlidersHorizontal className="size-3" />
@@ -538,7 +607,8 @@ export function ApiPanel({ projectId, onOpenRequest }: ApiPanelProps) {
                     variant="ghost"
                     size="icon"
                     className="size-5"
-                    title={t("api.panel.import")}
+                    title={editable ? t("api.panel.import") : canEditHint}
+                    disabled={!editable}
                     onClick={() => setImportFor(collection.id)}
                   >
                     <Upload className="size-3" />
@@ -547,7 +617,8 @@ export function ApiPanel({ projectId, onOpenRequest }: ApiPanelProps) {
                     variant="ghost"
                     size="icon"
                     className="size-5"
-                    title={t("api.panel.newRequest")}
+                    title={editable ? t("api.panel.newRequest") : canEditHint}
+                    disabled={!editable}
                     onClick={() => {
                       setRequestDraft({ collectionId: collection.id, folder: "" });
                       setRequestName("");
@@ -600,7 +671,7 @@ export function ApiPanel({ projectId, onOpenRequest }: ApiPanelProps) {
                           if (event.key === "Escape") setRequestDraft(null);
                         }}
                       />
-                      <span className="text-[10px] text-muted-foreground">
+                      <span className="max-w-24 truncate text-[10px] text-muted-foreground">
                         {slugify(requestName || "request")}
                       </span>
                     </div>
@@ -672,8 +743,8 @@ export function ApiPanel({ projectId, onOpenRequest }: ApiPanelProps) {
       {commitFor
         ? (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-            <div className="w-full max-w-sm rounded-lg border border-border bg-background p-4">
-              <p className="mb-2 text-sm font-semibold">{t("api.commit.title")}</p>
+            <div className="max-h-[calc(100dvh-2rem)] w-full max-w-sm overflow-y-auto rounded-lg border border-border bg-background p-4">
+              <p className="mb-2 text-sm font-semibold break-words">{t("api.commit.title")}</p>
               <Input
                 autoFocus
                 value={commitMessage}

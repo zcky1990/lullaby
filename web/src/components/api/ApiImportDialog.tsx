@@ -4,9 +4,15 @@
  * - Tempel JSON atau pilih file (`accept=".json"`, bisa lebih dari satu:
  *   collection + environment).
  * - **Pratinjau** menghitung folder/request/env + daftar item unsupported,
- *   tanpa menulis apa pun ke storage.
+ *   tanpa menulis apa pun ke storage. Untuk target "collection baru" pratinjau
+ *   memakai endpoint `/api-collections/import` (mode preview) sehingga tidak
+ *   lagi membuat collection sementara lalu menghapusnya.
  * - Import ke collection yang sudah ada (`collectionId`) atau collection baru
- *   (dibuat saat Import diklik).
+ *   (dibuat saat Import diklik, **selalu storage lokal** — mode git wajib lewat
+ *   Setup wizard).
+ *
+ * Layout: isi dialog dibatasi `max-h` + scroll; path/error panjang `break-all`
+ * supaya tidak menembus tepi dialog.
  */
 import { useRef, useState } from "react";
 import { AlertTriangle, FileJson, Upload } from "lucide-react";
@@ -21,7 +27,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { apiClientApi, type ApiImportPreviewReport, type ApiStorage } from "@/lib/api-collections";
+import { apiClientApi, type ApiImportPreviewReport } from "@/lib/api-collections";
 import { useI18n } from "@/lib/i18n";
 
 interface Props {
@@ -36,38 +42,25 @@ export function ApiImportDialog({ projectId, collectionId, onClose, onImported }
   const fileRef = useRef<HTMLInputElement>(null);
   const [payloads, setPayloads] = useState<string[]>([]);
   const [preview, setPreview] = useState<ApiImportPreviewReport | null>(null);
-  const [newName, setNewName] = useState("Imported API");
-  const [storage] = useState<ApiStorage>("local");
+  const [newName, setNewName] = useState("");
+  const [nameTouched, setNameTouched] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<string | null>(null);
 
   const previewImport = async () => {
-    if (!collectionId) {
-      // Collection baru: pratinjau murni di klien tidak menulis storage.
-      if (payloads.length === 0) return;
-      setBusy(true);
-      setError(null);
-      try {
-        const temporary = await apiClientApi.createCollection(projectId, {
-          name: `${newName.trim() || "Imported API"} (preview)`,
-          storage,
-        });
-        const report = await apiClientApi.previewImport(projectId, temporary.id, payloads);
-        setPreview(report);
-        // Pratinjau tidak boleh meninggalkan collection kosong.
-        await apiClientApi.deleteCollection(projectId, temporary.id).catch(() => {});
-      } catch (error) {
-        setError((error as Error).message);
-      } finally {
-        setBusy(false);
-      }
-      return;
-    }
+    if (payloads.length === 0) return;
     setBusy(true);
     setError(null);
     try {
-      setPreview(await apiClientApi.previewImport(projectId, collectionId, payloads));
+      if (collectionId) {
+        setPreview(await apiClientApi.previewImport(projectId, collectionId, payloads));
+      } else {
+        const report = await apiClientApi.previewImportNew(projectId, payloads);
+        setPreview(report.preview);
+        // Isi nama collection dari Postman selama user belum mengetik sendiri.
+        if (!nameTouched && report.suggestedName) setNewName(report.suggestedName);
+      }
     } catch (error) {
       setError((error as Error).message);
     } finally {
@@ -76,27 +69,27 @@ export function ApiImportDialog({ projectId, collectionId, onClose, onImported }
   };
 
   const apply = async () => {
+    if (payloads.length === 0) return;
     setBusy(true);
     setError(null);
     try {
-      let target = collectionId;
-      if (!target) {
-        const created = await apiClientApi.createCollection(projectId, {
-          name: newName.trim() || "Imported API",
-          storage,
+      if (collectionId) {
+        const imported = await apiClientApi.applyImport(projectId, collectionId, payloads);
+        setResult(t("api.import.result", {
+          requests: String(imported.requests),
+          environments: String(imported.environments),
+        }));
+      } else {
+        const imported = await apiClientApi.applyImportNew(projectId, {
+          payloads,
+          name: newName.trim() || undefined,
+          storage: "local",
         });
-        target = created.id;
+        setResult(t("api.import.result", {
+          requests: String(imported.requests),
+          environments: String(imported.environments),
+        }));
       }
-      const imported = await apiClientApi.applyImport(projectId, target, payloads);
-      setResult(
-        `${
-          t("api.import.summary", {
-            requests: String(imported.requests),
-            folders: "",
-            environments: String(imported.environments),
-          })
-        }`,
-      );
       onImported();
     } catch (error) {
       setError((error as Error).message);
@@ -116,18 +109,18 @@ export function ApiImportDialog({ projectId, collectionId, onClose, onImported }
 
   return (
     <Dialog open onOpenChange={(open) => (!open ? onClose() : undefined)}>
-      <DialogContent className="sm:max-w-2xl">
+      <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{t("api.import.title")}</DialogTitle>
-          <DialogDescription>
+          <DialogDescription className="break-words">
             {collectionId ? t("api.import.target") : t("api.import.newCollection")}
           </DialogDescription>
         </DialogHeader>
 
-        <div className="flex flex-col gap-2">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-y-auto pr-1">
           {error
             ? (
-              <p className="rounded bg-destructive/10 px-2 py-1 text-xs text-destructive">
+              <p className="rounded bg-destructive/10 px-2 py-1 text-xs break-words text-destructive">
                 {error}
               </p>
             )
@@ -135,12 +128,20 @@ export function ApiImportDialog({ projectId, collectionId, onClose, onImported }
 
           {!collectionId
             ? (
-              <Input
-                value={newName}
-                onChange={(event) => setNewName(event.target.value)}
-                placeholder={t("api.import.newCollection")}
-                className="h-8 text-xs"
-              />
+              <div className="grid gap-1">
+                <Input
+                  value={newName}
+                  onChange={(event) => {
+                    setNameTouched(true);
+                    setNewName(event.target.value);
+                  }}
+                  placeholder={t("api.import.newCollection")}
+                  className="h-8 text-xs"
+                />
+                <p className="text-[10px] break-words text-muted-foreground">
+                  {t("api.import.localHint")}
+                </p>
+              </div>
             )
             : null}
 
@@ -148,10 +149,10 @@ export function ApiImportDialog({ projectId, collectionId, onClose, onImported }
             value={payloads.join("\n")}
             onChange={(event) => setPayloads(event.target.value ? [event.target.value] : [])}
             placeholder={t("api.import.paste")}
-            className="h-32 w-full resize-y rounded border border-border/60 bg-transparent p-2 font-mono text-[11px] outline-none focus:ring-1 focus:ring-ring"
+            className="h-32 max-h-64 w-full resize-y rounded border border-border/60 bg-transparent p-2 font-mono text-[11px] outline-none focus:ring-1 focus:ring-ring"
           />
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <input
               ref={fileRef}
               type="file"
@@ -184,8 +185,8 @@ export function ApiImportDialog({ projectId, collectionId, onClose, onImported }
 
           {preview
             ? (
-              <div className="flex flex-col gap-1 rounded border border-border/60 p-2 text-xs">
-                <p className="font-medium">
+              <div className="flex min-w-0 flex-col gap-1 rounded border border-border/60 p-2 text-xs">
+                <p className="font-medium break-words">
                   {t("api.import.summary", {
                     requests: String(preview.requestCount),
                     folders: String(preview.folderCount),
@@ -193,16 +194,18 @@ export function ApiImportDialog({ projectId, collectionId, onClose, onImported }
                   })}
                 </p>
                 {preview.errors.map((message) => (
-                  <p key={message} className="text-[11px] text-destructive">{message}</p>
+                  <p key={message} className="text-[11px] break-words text-destructive">
+                    {message}
+                  </p>
                 ))}
                 {preview.unsupported.length > 0
                   ? (
-                    <div className="mt-1">
+                    <div className="mt-1 min-w-0">
                       <p className="flex items-center gap-1 text-[11px] text-amber-600 dark:text-amber-400">
-                        <AlertTriangle className="size-3" />
+                        <AlertTriangle className="size-3 shrink-0" />
                         {t("api.import.unsupported")}
                       </p>
-                      <ul className="max-h-24 overflow-y-auto pl-4 text-[11px] text-muted-foreground">
+                      <ul className="max-h-24 overflow-y-auto pl-4 text-[11px] break-all text-muted-foreground">
                         {preview.unsupported.map((item, index) => (
                           <li key={`${item.path}:${index}`}>{item.path}: {item.reason}</li>
                         ))}
@@ -216,7 +219,7 @@ export function ApiImportDialog({ projectId, collectionId, onClose, onImported }
 
           {result
             ? (
-              <p className="rounded bg-emerald-500/10 px-2 py-1 text-xs text-emerald-600 dark:text-emerald-400">
+              <p className="rounded bg-emerald-500/10 px-2 py-1 text-xs break-words text-emerald-600 dark:text-emerald-400">
                 {result}
               </p>
             )
@@ -229,7 +232,7 @@ export function ApiImportDialog({ projectId, collectionId, onClose, onImported }
           </Button>
           <Button
             size="sm"
-            disabled={busy || payloads.length === 0}
+            disabled={busy || payloads.length === 0 || (!collectionId && !newName.trim())}
             onClick={() => void apply()}
           >
             <Upload className="mr-1 size-3" />

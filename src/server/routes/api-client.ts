@@ -23,6 +23,7 @@ import {
   ApiSendInput,
 } from "../../config/schema-api.ts";
 import { checkGitRepository } from "../../integrations/git.ts";
+import { worktreePrune, worktreeRemove } from "../../integrations/git-worktree.ts";
 import { json, readJson } from "../http.ts";
 import { applyPostman, previewPostman } from "../api-client/import-postman.ts";
 import { sendApiRequest } from "../api-client/send.ts";
@@ -65,6 +66,22 @@ function decodeSegment(value: string): string {
 /** Ambil collection milik project; 404 bila tidak ada (lihat `ApiClientError`). */
 async function collectionFor(projectId: string, collectionId: string): Promise<ApiCollection> {
   return await local.requireCollection(projectId, collectionId);
+}
+
+/**
+ * Buang worktree collection dari disk (keputusan #8). Dipakai saat collection
+ * dihapus: dulu worktree bisa tertinggal bila migrasi ke lokal gagal di tengah.
+ */
+async function discardWorktree(collection: ApiCollection): Promise<void> {
+  const worktreePath = collection.worktreePath;
+  if (!worktreePath) return;
+  if (collection.repoRoot) {
+    await worktreeRemove(collection.repoRoot, worktreePath).catch(() => {});
+    await worktreePrune(collection.repoRoot).catch(() => {});
+  }
+  // `worktree remove` gagal bila folder sudah dihapus manual → bersihkan sisa.
+  const exists = await Deno.stat(worktreePath).then((stat) => stat.isDirectory).catch(() => false);
+  if (exists) await Deno.remove(worktreePath, { recursive: true }).catch(() => {});
 }
 
 // ---------------------------------------------------------------------------
@@ -118,8 +135,11 @@ export async function deleteCollectionHandler(
   collectionId: string,
 ): Promise<Response> {
   const collection = await collectionFor(projectId, collectionId);
-  if (collection.storage === "git" && collection.worktreePath && collection.repoRoot) {
+  if (collection.storage === "git") {
+    // Simpan isi worktree ke SQLite bila masih bisa dibaca, lalu **pastikan**
+    // worktree tidak tertinggal di disk walau impor tadi gagal.
     await migrate(projectId, collectionId, "local").catch(() => null);
+    await discardWorktree(collection);
   }
   await local.deleteCollection(projectId, collectionId);
   return json({ ok: true });
@@ -342,6 +362,27 @@ export async function sendHandler(
 // Import Postman
 // ---------------------------------------------------------------------------
 
+/** Bentuk pratinjau yang aman dikirim ke klien (tanpa isi file). */
+function importPreviewPayload(preview: ReturnType<typeof previewPostman>) {
+  return {
+    collections: preview.collections.map((item) => ({
+      name: item.name,
+      requests: item.requests.length,
+      folders: item.folders,
+      unsupported: item.unsupported,
+    })),
+    environments: preview.environments.map((item) => ({
+      name: item.name,
+      variables: item.variables.length,
+    })),
+    requestCount: preview.requestCount,
+    folderCount: preview.folderCount,
+    environmentCount: preview.environmentCount,
+    unsupported: preview.unsupported,
+    errors: preview.errors,
+  };
+}
+
 export async function importPostmanHandler(
   projectId: string,
   collectionId: string,
@@ -358,31 +399,18 @@ export async function importPostmanHandler(
   }
   const preview = previewPostman(payloads);
   if (parsed.data.mode === "preview") {
-    return json({
-      preview: {
-        collections: preview.collections.map((item) => ({
-          name: item.name,
-          requests: item.requests.length,
-          folders: item.folders,
-          unsupported: item.unsupported,
-        })),
-        environments: preview.environments.map((item) => ({
-          name: item.name,
-          variables: item.variables.length,
-        })),
-        requestCount: preview.requestCount,
-        folderCount: preview.folderCount,
-        environmentCount: preview.environmentCount,
-        unsupported: preview.unsupported,
-        errors: preview.errors,
-      },
-    });
+    return json({ preview: importPreviewPayload(preview) });
   }
   const result = await applyPostman(projectId, collectionId, preview);
   return json(result);
 }
 
-/** Import ke collection **baru** (dipakai dialog: target "collection baru"). */
+/**
+ * Import ke collection **baru** (dipakai dialog: target "collection baru").
+ *
+ * Penting: mode `preview` **tidak menulis apa pun** (dulu membuat collection
+ * sementara lalu menghapusnya — bisa meninggalkan collection kosong).
+ */
 export async function importPostmanNewCollectionHandler(
   projectId: string,
   req: Request,
@@ -401,23 +429,22 @@ export async function importPostmanNewCollectionHandler(
     preview.collections[0]?.name ||
     preview.environments[0]?.name ||
     "Imported API";
+  if (parsed.data.mode === "preview") {
+    return json({ suggestedName: name, preview: importPreviewPayload(preview) });
+  }
+  if (parsed.data.storage !== "local") {
+    throw new ApiClientError(
+      400,
+      "git_error",
+      "Import hanya bisa ke collection lokal. Import dulu, lalu jalankan Setup Git " +
+        "untuk memindahkannya ke worktree git.",
+    );
+  }
   const collection = await local.createCollection(projectId, {
     name,
-    storage: parsed.data.storage,
+    storage: "local",
     allowLocalhost: false,
   });
-  if (parsed.data.mode === "preview") {
-    return json({
-      collection,
-      preview: {
-        requestCount: preview.requestCount,
-        folderCount: preview.folderCount,
-        environmentCount: preview.environmentCount,
-        unsupported: preview.unsupported,
-        errors: preview.errors,
-      },
-    });
-  }
   const result = await applyPostman(projectId, collection.id, preview);
   return json({ ...result, collection: result.collection });
 }

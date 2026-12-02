@@ -149,6 +149,19 @@ export interface ApiImportPreviewReport {
   errors: string[];
 }
 
+/** Pratinjau untuk target "collection baru": tidak membuat collection apa pun. */
+export interface ApiImportNewPreview {
+  preview: ApiImportPreviewReport;
+  suggestedName: string;
+}
+
+export interface ApiImportApplyResult {
+  requests: number;
+  environments: number;
+  unsupported?: Array<{ path: string; reason: string }>;
+  collection?: ApiCollection;
+}
+
 export interface ApiRequestInput {
   name: string;
   slug?: string;
@@ -428,10 +441,41 @@ export const apiClientApi = {
     projectId: string,
     collectionId: string,
     payloads: string[],
-  ): Promise<{ requests: number; environments: number }> {
+  ): Promise<ApiImportApplyResult> {
     return await call(`${BASE(projectId)}/${collectionId}/import/postman`, {
       method: "POST",
       body: JSON.stringify({ payloads, mode: "apply" }),
     });
+  },
+
+  /**
+   * Pratinjau import ke collection **baru** — tanpa membuat collection apa pun
+   * (dulu klien membuat collection sementara lalu menghapusnya).
+   */
+  async previewImportNew(
+    projectId: string,
+    payloads: string[],
+  ): Promise<ApiImportNewPreview> {
+    const data = await call<{ preview: ApiImportPreviewReport; suggestedName?: string }>(
+      `${BASE(projectId)}/import`,
+      { method: "POST", body: JSON.stringify({ payloads, mode: "preview" }) },
+    );
+    return { preview: data.preview, suggestedName: data.suggestedName ?? "" };
+  },
+
+  /** Import ke collection baru (storage lokal; mode git lewat Setup Git). */
+  async applyImportNew(
+    projectId: string,
+    input: { payloads: string[]; name?: string; storage?: ApiStorage },
+  ): Promise<ApiImportApplyResult> {
+    return await call(`${BASE(projectId)}/import`, {
+      method: "POST",
+      body: JSON.stringify({
+        payloads: input.payloads,
+        mode: "apply",
+        name: input.name,
+        storage: input.storage ?? "local",
+      }),
+    }, 60_000);
   },
 };
