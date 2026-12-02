@@ -5,8 +5,14 @@ import {
   canPush,
   canRepairWorktree,
   canSaveEnvironments,
+  canSwitchBranch,
+  cloneUrlError,
+  cloneUrlPlaceholder,
   collectionHealth,
+  initialCloneProtocol,
   initialGitScope,
+  initialGitSource,
+  isCloneCollection,
   isInsideWorkspacePath,
   needsGitSetup,
   needsSetupWizard,
@@ -20,16 +26,26 @@ import {
 
 /**
  * Guard alur Menu API: keputusan "boleh edit/commit/repair" berbasis satu
- * sumber (`collectionHealth`) + scope git (`gitScope`), supaya collection git
- * tanpa worktree tidak menawarkan aksi yang pasti gagal di server, dan
- * collection yang memakai git project tidak menampilkan tombol Commit/Push.
+ * sumber (`collectionHealth`) + scope git (`gitScope`) + sumber git
+ * (`gitSource`), supaya collection git tanpa worktree tidak menawarkan aksi
+ * yang pasti gagal di server, collection yang memakai git project tidak
+ * menampilkan tombol Commit/Push, dan collection hasil `clone` tetap bisa
+ * commit/push/ganti branch.
  *
  * Bagian kedua menguji helper **pemilih folder** (dialog Setup Git): path dari
  * dialog native dinormalisasi, folder dipetakan ke path relatif workspace, dan
  * folder induk yang tidak kosong diubah jadi `<folder>/<slug>`.
+ *
+ * Bagian ketiga menguji helper **input clone**: protokol SSH/HTTPS, validasi URL
+ * ringan (token di URL ditolak) dan placeholder per protokol.
  */
 const worktreeCollection = { storage: "git" as const, gitScope: "worktree" as const };
 const sharedCollection = { storage: "git" as const, gitScope: "workspace" as const };
+const cloneCollection = {
+  storage: "git" as const,
+  gitScope: "worktree" as const,
+  gitSource: "clone" as const,
+};
 const localCollection = { storage: "local" as const };
 
 describe("alur collection Menu API", () => {
@@ -81,6 +97,8 @@ describe("alur collection Menu API", () => {
     expect(canPush(sharedCollection, health)).toBe(false);
     expect(canRepairWorktree(sharedCollection, health)).toBe(false);
     expect(needsSetupWizard(sharedCollection, health)).toBe(false);
+    // Ganti branch juga lewat panel Git project.
+    expect(canSwitchBranch(sharedCollection, health)).toBe(false);
   });
 
   it("git project yang foldernya hilang → Setup ulang, bukan Repair", () => {
@@ -132,6 +150,53 @@ describe("alur collection Menu API", () => {
     expect(canSaveEnvironments([{ name: "dev" }])).toBe(true);
     expect(canSaveEnvironments([{ name: "dev" }, { name: "bad name" }])).toBe(false);
     expect(canSaveEnvironments([])).toBe(false);
+  });
+});
+
+describe("sumber git clone", () => {
+  it("mengenali collection hasil clone", () => {
+    expect(isCloneCollection(cloneCollection)).toBe(true);
+    expect(isCloneCollection(worktreeCollection)).toBe(false);
+    expect(isCloneCollection(localCollection)).toBe(false);
+    expect(initialGitSource("clone")).toBe("clone");
+    expect(initialGitSource(undefined)).toBe("existing");
+  });
+
+  it("clone tetap punya commit/push/ganti branch", () => {
+    const health = collectionHealth({ storage: "git", worktreePath: "/tmp/clone" }, {
+      health: "ok",
+    });
+    expect(usesProjectGit(cloneCollection)).toBe(false);
+    expect(canCommit(cloneCollection, health)).toBe(true);
+    expect(canPush(cloneCollection, health)).toBe(true);
+    expect(canSwitchBranch(cloneCollection, health)).toBe(true);
+    // Worktree yang rusak tidak boleh ganti branch.
+    expect(canSwitchBranch(cloneCollection, "missing")).toBe(false);
+    expect(canSwitchBranch(worktreeCollection, "ok")).toBe(true);
+  });
+
+  it("protokol clone terdeteksi dari URL tersimpan", () => {
+    expect(initialCloneProtocol("git@github.com:org/repo.git")).toBe("ssh");
+    expect(initialCloneProtocol("ssh://git@github.com/org/repo.git")).toBe("ssh");
+    expect(initialCloneProtocol("https://github.com/org/repo.git")).toBe("https");
+    expect(initialCloneProtocol(null)).toBe("https");
+    expect(cloneUrlPlaceholder("ssh")).toBe("git@github.com:org/repo.git");
+    expect(cloneUrlPlaceholder("https")).toBe("https://github.com/org/repo.git");
+  });
+
+  it("validasi URL clone ringan di klien", () => {
+    expect(cloneUrlError("https", "https://github.com/org/repo.git")).toBeNull();
+    expect(cloneUrlError("https", "org/repo")).toBeNull();
+    expect(cloneUrlError("ssh", "git@github.com:org/repo.git")).toBeNull();
+    expect(cloneUrlError("https", "")).toBe("empty");
+    expect(cloneUrlError("https", "   ")).toBe("empty");
+    // Protokol tidak cocok → user diberi tahu sebelum round-trip.
+    expect(cloneUrlError("https", "git@github.com:org/repo.git")).toBe("protocol");
+    expect(cloneUrlError("ssh", "https://github.com/org/repo.git")).toBe("protocol");
+    // Token di URL ditolak (kredensial tidak disimpan).
+    expect(cloneUrlError("https", "https://user:token@github.com/org/repo")).toBe("credentials");
+    expect(cloneUrlError("ssh", "bukan url")).toBe("invalid");
+    expect(cloneUrlError("https", "https://github.com/a b")).toBe("invalid");
   });
 });
 

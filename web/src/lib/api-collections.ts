@@ -18,6 +18,13 @@ export type ApiStorage = "local" | "git";
  * - `workspace` → git sama dengan project (folder di dalam repo project).
  */
 export type ApiGitScope = "worktree" | "workspace";
+/**
+ * Bagaimana lokasi git diisi di wizard Setup Git:
+ * - `existing` → folder/worktree yang sudah ada (atau dibuat baru),
+ * - `clone`    → `git clone` remote (SSH/HTTPS); branch mengikuti clone.
+ */
+export type ApiGitSource = "existing" | "clone";
+export type ApiCloneProtocol = "ssh" | "https";
 export type ApiAuthType = "none" | "bearer" | "basic" | "apiKey";
 export type ApiBodyMode = "none" | "json" | "raw" | "urlencoded";
 
@@ -51,6 +58,8 @@ export interface ApiCollection {
   storage: ApiStorage;
   /** Hanya berarti untuk `storage: "git"`; default `worktree`. */
   gitScope: ApiGitScope;
+  /** `existing` (default) atau `clone` (hasil `git clone`). */
+  gitSource?: ApiGitSource;
   repoRoot: string | null;
   worktreePath: string | null;
   branch: string | null;
@@ -119,21 +128,30 @@ export interface ApiGitStatus {
   health: "ok" | "missing" | "detached";
   /** `workspace` → status repo project (file difilter ke folder collection). */
   gitScope?: ApiGitScope;
+  /** `clone` → repo sendiri hasil clone. */
+  gitSource?: ApiGitSource;
 }
 
 export interface ApiPreflight {
   ok: boolean;
   /** Scope yang divalidasi server. */
   gitScope: ApiGitScope;
+  /** Sumber lokasi git (`existing` | `clone`). */
+  gitSource: ApiGitSource;
   workspace: string | null;
   isRepo: boolean;
+  /** `false` untuk `clone`: repo project tidak dipakai. */
+  repoRequired: boolean;
   worktreeExists: boolean;
   adoptable: boolean;
-  /** Scope `worktree`: path worktree. Scope `workspace`: folder collection. */
+  /** Scope `worktree`/`clone`: path worktree/clone. Scope `workspace`: folder collection. */
   worktreePath: string;
   /** Folder relatif di dalam workspace (scope `workspace`). */
   folder: string;
   branch: string;
+  /** `clone`: URL yang sudah dinormalisasi (kosong bila belum valid). */
+  cloneUrl: string;
+  cloneProtocol: ApiCloneProtocol;
   branchTakenBy: string | null;
   suggestedBranch: string | null;
   errors: string[];
@@ -149,6 +167,8 @@ export interface ApiSetupResult {
   adopted: boolean;
   files: string[];
   gitScope?: ApiGitScope;
+  /** `existing` atau `clone`. */
+  gitSource?: ApiGitSource;
   folder?: string | null;
 }
 
@@ -160,6 +180,25 @@ export interface ApiMigrateResult {
   /** Scope `workspace`: folder repo project tidak dihapus. */
   preservedPath?: string | null;
   commit: string | null;
+}
+
+export interface ApiBranchList {
+  current: string;
+  detached: boolean;
+  dirtyCount: number;
+  /** `false` bila branch tidak boleh diganti dari panel API (git project / dirty). */
+  canSwitch: boolean;
+  reason: string | null;
+  local: Array<{ name: string; current: boolean }>;
+  remote: Array<{ name: string; shortName: string; remote: string }>;
+  gitScope?: ApiGitScope;
+  gitSource?: ApiGitSource;
+}
+
+export interface ApiCheckoutResult {
+  branch: string;
+  commit: string | null;
+  created: boolean;
 }
 
 export interface ApiImportPreviewReport {
@@ -209,10 +248,19 @@ export interface ApiPreflightOptions {
   gitScope?: ApiGitScope;
   /** Folder relatif di dalam repo project (scope `workspace`). */
   folder?: string;
+  /** Sumber lokasi git (`existing` | `clone`). */
+  gitSource?: ApiGitSource;
+  /** `clone`: URL remote yang diketik user. */
+  cloneUrl?: string;
+  /** `clone`: protokol pilihan user. */
+  cloneProtocol?: ApiCloneProtocol;
 }
 
 export interface ApiSetupGitInput {
   gitScope?: ApiGitScope;
+  gitSource?: ApiGitSource;
+  cloneUrl?: string;
+  cloneProtocol?: ApiCloneProtocol;
   branch?: string;
   baseRef?: string;
   worktreePath?: string;
@@ -312,6 +360,9 @@ export const apiClientApi = {
     if (options.worktreePath) params.set("worktreePath", options.worktreePath);
     if (options.gitScope) params.set("gitScope", options.gitScope);
     if (options.folder) params.set("folder", options.folder);
+    if (options.gitSource) params.set("gitSource", options.gitSource);
+    if (options.cloneUrl) params.set("cloneUrl", options.cloneUrl);
+    if (options.cloneProtocol) params.set("cloneProtocol", options.cloneProtocol);
     const query = params.toString();
     return await call(
       `${BASE(projectId)}/${collectionId}/preflight${query ? `?${query}` : ""}`,
@@ -326,7 +377,7 @@ export const apiClientApi = {
     return await call(`${BASE(projectId)}/${collectionId}/setup-git`, {
       method: "POST",
       body: JSON.stringify(input),
-    }, 120_000);
+    }, 300_000);
   },
 
   async migrate(
@@ -338,7 +389,7 @@ export const apiClientApi = {
     return await call(`${BASE(projectId)}/${collectionId}/migrate`, {
       method: "POST",
       body: JSON.stringify({ to, setup }),
-    }, 120_000);
+    }, 300_000);
   },
 
   async gitStatus(projectId: string, collectionId: string): Promise<ApiGitStatus> {
@@ -367,8 +418,34 @@ export const apiClientApi = {
     return await call<{ result: { repaired: boolean; worktreePath: string | null } }>(
       `${BASE(projectId)}/${collectionId}/git-repair`,
       { method: "POST", body: JSON.stringify({}) },
+      300_000,
+    );
+  },
+
+  /** Daftar branch (lokal + remote) worktree/clone collection. */
+  async listGitBranches(
+    projectId: string,
+    collectionId: string,
+  ): Promise<ApiBranchList> {
+    const data = await call<{ branches: ApiBranchList }>(
+      `${BASE(projectId)}/${collectionId}/git-branches`,
+    );
+    return data.branches;
+  },
+
+  /** Pindah branch (atau buat branch baru) pada worktree/clone collection. */
+  async checkoutGitBranch(
+    projectId: string,
+    collectionId: string,
+    name: string,
+    create = false,
+  ): Promise<ApiCheckoutResult> {
+    const data = await call<{ result: ApiCheckoutResult }>(
+      `${BASE(projectId)}/${collectionId}/git-branch`,
+      { method: "POST", body: JSON.stringify({ name, create }) },
       120_000,
     );
+    return data.result;
   },
 
   async listRequests(projectId: string, collectionId: string): Promise<ApiRequestRecord[]> {

@@ -12,7 +12,9 @@
  * - `api_requests.rev` menyimpan hash isi terakhir untuk deteksi konflik ringan
  *   (mode git memakai rev file di worktree),
  * - `api_collections.git_scope` (`worktree` | `workspace`) menentukan apakah
- *   collection memakai worktree terpisah atau repo git project itu sendiri.
+ *   collection memakai worktree terpisah atau repo git project itu sendiri,
+ * - `api_collections.git_source` (`existing` | `clone`) menentukan apakah lokasi
+ *   git dibuat dari folder yang ada atau hasil `git clone` remote.
  */
 import { getDb } from "./db.ts";
 
@@ -24,6 +26,7 @@ CREATE TABLE IF NOT EXISTS api_collections (
   slug            TEXT NOT NULL,
   storage         TEXT NOT NULL DEFAULT 'local' CHECK (storage IN ('local','git')),
   git_scope       TEXT NOT NULL DEFAULT 'worktree',
+  git_source      TEXT NOT NULL DEFAULT 'existing',
   repo_root       TEXT,
   worktree_path   TEXT,
   branch          TEXT,
@@ -78,6 +81,7 @@ const PRUNE_ENVIRONMENTS =
   "DELETE FROM api_environments WHERE collection_id NOT IN (SELECT id FROM api_collections)";
 
 export type ApiGitScope = "worktree" | "workspace";
+export type ApiGitSource = "existing" | "clone";
 
 function columnNames(db: Awaited<ReturnType<typeof getDb>>, table: string): string[] {
   const info = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name?: string }>;
@@ -88,15 +92,19 @@ function columnNames(db: Awaited<ReturnType<typeof getDb>>, table: string): stri
  * Pasang tabel Menu API (idempotent). Dipanggil sekali saat bootstrap.
  *
  * `CREATE TABLE IF NOT EXISTS` tidak menambah kolom pada database lama, jadi
- * kolom baru (`git_scope`) di-`ALTER` di sini — install yang sudah punya tabel
- * Menu API tetap jalan tanpa reset data.
+ * kolom baru (`git_scope`, `git_source`) di-`ALTER` di sini — install yang sudah
+ * punya tabel Menu API tetap jalan tanpa reset data.
  */
 export async function ensureApiClientTables(): Promise<void> {
   const db = await getDb();
   db.exec(SCHEMA);
-  if (!columnNames(db, "api_collections").includes("git_scope")) {
+  const columns = columnNames(db, "api_collections");
+  if (!columns.includes("git_scope")) {
     // `ALTER TABLE` tidak bisa memasang CHECK; nilai default menjaga data lama.
     db.exec("ALTER TABLE api_collections ADD COLUMN git_scope TEXT NOT NULL DEFAULT 'worktree'");
+  }
+  if (!columns.includes("git_source")) {
+    db.exec("ALTER TABLE api_collections ADD COLUMN git_source TEXT NOT NULL DEFAULT 'existing'");
   }
   db.prepare(PRUNE_REQUESTS).run();
   db.prepare(PRUNE_ENVIRONMENTS).run();
@@ -110,6 +118,8 @@ export interface ApiCollectionRow {
   storage: "local" | "git";
   /** `worktree` (git terpisah) atau `workspace` (pakai repo project). */
   git_scope?: ApiGitScope;
+  /** `existing` (folder/worktree yang ada) atau `clone` (hasil git clone). */
+  git_source?: ApiGitSource;
   repo_root: string | null;
   worktree_path: string | null;
   branch: string | null;
@@ -184,9 +194,9 @@ export async function insertCollectionRow(row: ApiCollectionRow): Promise<void> 
   const db = await getDb();
   db.prepare(
     `INSERT INTO api_collections
-      (id, project_id, name, slug, storage, git_scope, repo_root, worktree_path, branch, base_ref,
-       last_commit, remote_url, allow_localhost, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      (id, project_id, name, slug, storage, git_scope, git_source, repo_root, worktree_path, branch,
+       base_ref, last_commit, remote_url, allow_localhost, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     row.id,
     row.project_id,
@@ -194,6 +204,7 @@ export async function insertCollectionRow(row: ApiCollectionRow): Promise<void> 
     row.slug,
     row.storage,
     row.git_scope ?? "worktree",
+    row.git_source ?? "existing",
     row.repo_root,
     row.worktree_path,
     row.branch,
@@ -216,14 +227,16 @@ export async function updateCollectionRow(
   const db = await getDb();
   db.prepare(
     `UPDATE api_collections SET
-       name = ?, slug = ?, storage = ?, git_scope = ?, repo_root = ?, worktree_path = ?, branch = ?,
-       base_ref = ?, last_commit = ?, remote_url = ?, allow_localhost = ?, updated_at = ?
+       name = ?, slug = ?, storage = ?, git_scope = ?, git_source = ?, repo_root = ?,
+       worktree_path = ?, branch = ?, base_ref = ?, last_commit = ?, remote_url = ?,
+       allow_localhost = ?, updated_at = ?
      WHERE id = ?`,
   ).run(
     next.name,
     next.slug,
     next.storage,
     next.git_scope ?? "worktree",
+    next.git_source ?? "existing",
     next.repo_root,
     next.worktree_path,
     next.branch,

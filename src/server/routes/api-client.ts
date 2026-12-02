@@ -14,6 +14,7 @@ import {
   ApiCollectionSetupInput,
   ApiCollectionUpdateInput,
   ApiEnvironmentsInput,
+  ApiGitBranchInput,
   ApiGitCommitInput,
   ApiImportPostmanInput,
   ApiMigrateInput,
@@ -29,11 +30,13 @@ import { isPathInside } from "../../fs/paths-root.ts";
 import { json, readJson } from "../http.ts";
 import { applyPostman, previewPostman } from "../api-client/import-postman.ts";
 import { sendApiRequest } from "../api-client/send.ts";
-import { isDiscardableSharedFolder } from "../api-client/git-scope.ts";
+import { isDiscardableSharedFolder, normalizeGitSource } from "../api-client/git-scope.ts";
 import { copyGitCollection } from "../api-client/transfer.ts";
 import {
+  checkoutCollectionBranch,
   collectionGitStatus,
   commitCollection,
+  listCollectionBranches,
   migrate,
   preflight,
   pushCollection,
@@ -76,13 +79,23 @@ async function collectionFor(projectId: string, collectionId: string): Promise<A
  * Buang file collection dari disk (keputusan #8). Dipakai saat collection
  * dihapus: dulu worktree bisa tertinggal bila migrasi ke lokal gagal di tengah.
  *
- * Scope `workspace` (git project): **hanya** folder collection di dalam workspace
- * yang dihapus — workspace project sendiri tidak pernah disentuh, dan folder
- * wajib berisi `api-collection.json` (bukti folder itu milik aplikasi).
+ * Tiga bentuk lokasi:
+ * - `clone` → repo sendiri di luar project: hapus foldernya (bukan worktree),
+ * - `workspace` → **hanya** folder collection di dalam workspace yang dihapus
+ *   (wajib berisi `api-collection.json` sebagai bukti milik aplikasi),
+ * - `worktree` → `worktree remove` + `prune` di repo project.
  */
 async function discardWorktree(collection: ApiCollection): Promise<void> {
   const worktreePath = collection.worktreePath;
   if (!worktreePath) return;
+
+  if (normalizeGitSource(collection.gitSource) === "clone") {
+    const isRepo = await Deno.stat(join(worktreePath, ".git"))
+      .then((stat) => stat.isDirectory() || stat.isFile)
+      .catch(() => false);
+    if (isRepo) await Deno.remove(worktreePath, { recursive: true }).catch(() => {});
+    return;
+  }
 
   if (collection.gitScope === "workspace") {
     const repoRoot = collection.repoRoot;
@@ -180,6 +193,9 @@ export async function setupGitPreflightHandler(
     worktreePath: url.searchParams.get("worktreePath") ?? undefined,
     gitScope: url.searchParams.get("gitScope") ?? undefined,
     folder: url.searchParams.get("folder") ?? undefined,
+    gitSource: url.searchParams.get("gitSource") ?? undefined,
+    cloneUrl: url.searchParams.get("cloneUrl") ?? undefined,
+    cloneProtocol: url.searchParams.get("cloneProtocol") ?? undefined,
   });
   const workspace = report.workspace
     ? await checkGitRepository(report.workspace).catch(() => null)
@@ -192,7 +208,8 @@ export async function setupGitPreflightHandler(
  *
  * Bila collection **sudah mode git** dan lokasinya berpindah (mis. ganti scope
  * `worktree` ↔ `workspace`), isi collection lama disalin ke lokasi baru supaya
- * request tidak "hilang" dari panel.
+ * request tidak "hilang" dari panel. Pindah ke sumber `clone` tidak menyalin:
+ * isi repo hasil clone milik remote, bukan milik lokasi lama.
  */
 export async function setupGitHandler(
   projectId: string,
@@ -205,7 +222,9 @@ export async function setupGitHandler(
   const result = await setupGit(projectId, collectionId, parsed.data);
   let copied: { requests: number; environments: number } | null = null;
   const moved = !!before.worktreePath && before.worktreePath !== result.worktreePath;
-  if (before.storage === "git" && moved && !result.adopted) {
+  if (
+    before.storage === "git" && moved && !result.adopted && result.gitSource !== "clone"
+  ) {
     copied = await copyGitCollection(before, result.collection).catch(() => null);
   }
   return json({ ...result, copied });
@@ -256,6 +275,31 @@ export async function gitRepairHandler(
   collectionId: string,
 ): Promise<Response> {
   return json({ result: await repairCollection(projectId, collectionId) });
+}
+
+/** Daftar branch collection (untuk tombol ganti branch di panel API). */
+export async function gitBranchesHandler(
+  projectId: string,
+  collectionId: string,
+): Promise<Response> {
+  return json({ branches: await listCollectionBranches(projectId, collectionId) });
+}
+
+/** Pindah / buat branch baru pada worktree/clone collection. */
+export async function gitBranchHandler(
+  projectId: string,
+  collectionId: string,
+  req: Request,
+): Promise<Response> {
+  const parsed = ApiGitBranchInput.safeParse(await readJson(req));
+  if (!parsed.success) return invalid(parsed.error.issues);
+  const result = await checkoutCollectionBranch(
+    projectId,
+    collectionId,
+    parsed.data.name,
+    parsed.data.create,
+  );
+  return json({ result });
 }
 
 // ---------------------------------------------------------------------------
@@ -558,6 +602,16 @@ const ROUTES: Match[] = [
   {
     regex: new RegExp(`^${BASE}/([^/]+)/git-repair$`),
     handler: (params, req) => req.method === "POST" ? gitRepairHandler(params[0], params[1]) : null,
+  },
+  {
+    regex: new RegExp(`^${BASE}/([^/]+)/git-branches$`),
+    handler: (params, req) =>
+      req.method === "GET" ? gitBranchesHandler(params[0], params[1]) : null,
+  },
+  {
+    regex: new RegExp(`^${BASE}/([^/]+)/git-branch$`),
+    handler: (params, req) =>
+      req.method === "POST" ? gitBranchHandler(params[0], params[1], req) : null,
   },
   {
     regex: new RegExp(`^${BASE}/([^/]+)/requests$`),

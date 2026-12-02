@@ -11,17 +11,21 @@
  *   - `worktree`  → git berbeda dengan project: Commit/Push/Repair tersedia,
  *   - `workspace` → git sama dengan project: Commit/Push/Repair **tidak
  *     ditampilkan** (commit & push lewat panel Git project),
+ * - **sumber git** `clone` → repo sendiri hasil `git clone`; Commit/Push/Repair
+ *   tetap tersedia dan branch boleh diganti dari panel API,
  * - `missing` / `detached` → hanya Repair worktree yang masuk akal (scope
  *   `worktree`); scope `workspace` cukup Setup ulang.
  *
- * Bagian bawah berkas ini berisi helper **pemilih folder** (dialog Setup Git):
- * path dari dialog native dinormalisasi, dibandingkan dengan workspace, dan
- * diubah menjadi folder relatif / usulan path worktree — semuanya tanpa React
- * supaya bisa diuji langsung.
+ * Bagian bawah berkas ini berisi helper **pemilih folder** dan **input clone**
+ * (dialog Setup Git): path dari dialog native dinormalisasi, dibandingkan dengan
+ * workspace, diubah menjadi folder relatif / usulan path worktree, dan URL clone
+ * divalidasi ringan di klien (server tetap sumber kebenaran).
  */
 
 export type ApiCollectionHealth = "local" | "not_setup" | "ok" | "missing" | "detached";
 export type ApiGitScope = "worktree" | "workspace";
+export type ApiGitSource = "existing" | "clone";
+export type ApiCloneProtocol = "ssh" | "https";
 
 export interface HealthInput {
   storage: "local" | "git";
@@ -34,6 +38,7 @@ export interface HealthInput {
 export interface GitScopeInput {
   storage: "local" | "git";
   gitScope?: ApiGitScope;
+  gitSource?: ApiGitSource;
 }
 
 /**
@@ -42,6 +47,11 @@ export interface GitScopeInput {
  */
 export function usesProjectGit(collection: GitScopeInput): boolean {
   return collection.storage === "git" && collection.gitScope === "workspace";
+}
+
+/** `true` bila lokasi git collection adalah hasil `git clone` (repo sendiri). */
+export function isCloneCollection(collection: GitScopeInput): boolean {
+  return collection.storage === "git" && collection.gitSource === "clone";
 }
 
 /**
@@ -64,7 +74,7 @@ export function canEditRequests(health: ApiCollectionHealth): boolean {
   return health === "local" || health === "ok";
 }
 
-/** Commit & push terpisah, hanya scope `worktree` yang sehat. */
+/** Commit & push terpisah, hanya scope `worktree`/`clone` yang sehat. */
 export function canCommit(
   collection: GitScopeInput,
   health: ApiCollectionHealth,
@@ -76,13 +86,24 @@ export function canPush(collection: GitScopeInput, health: ApiCollectionHealth):
   return health === "ok" && !usesProjectGit(collection);
 }
 
-/** Repair worktree hanya relevan untuk scope `worktree`. */
+/** Repair worktree hanya relevan untuk scope `worktree` (termasuk `clone`). */
 export function canRepairWorktree(
   collection: GitScopeInput,
   health: ApiCollectionHealth,
 ): boolean {
   if (usesProjectGit(collection)) return false;
   return health === "missing" || health === "detached";
+}
+
+/**
+ * Ganti branch hanya untuk repo milik collection (worktree/clone) yang sehat.
+ * Scope `workspace` = repo project → ganti branch lewat panel Git project.
+ */
+export function canSwitchBranch(
+  collection: GitScopeInput,
+  health: ApiCollectionHealth,
+): boolean {
+  return health === "ok" && !usesProjectGit(collection);
 }
 
 /** Mode git tanpa worktree → jalankan Setup wizard dulu. */
@@ -122,6 +143,55 @@ export function canSaveEnvironments(environments: Array<{ name: string }>): bool
 /** Scope git default saat wizard dibuka (collection lama = `worktree`). */
 export function initialGitScope(gitScope?: ApiGitScope): ApiGitScope {
   return gitScope === "workspace" ? "workspace" : "worktree";
+}
+
+/** Sumber git default saat wizard dibuka (collection lama = `existing`). */
+export function initialGitSource(gitSource?: ApiGitSource): ApiGitSource {
+  return gitSource === "clone" ? "clone" : "existing";
+}
+
+/** Protokol clone default: `ssh` bila URL tersimpan berbentuk scp-like. */
+export function initialCloneProtocol(remoteUrl?: string | null): ApiCloneProtocol {
+  return /^(git@|ssh:\/\/)/i.test((remoteUrl ?? "").trim()) ? "ssh" : "https";
+}
+
+// ---------------------------------------------------------------------------
+// Input clone (dialog Setup Git)
+// ---------------------------------------------------------------------------
+
+export type CloneUrlError = "empty" | "credentials" | "protocol" | "invalid";
+
+/**
+ * Validasi ringan URL clone di klien (server tetap memvalidasi ulang lewat
+ * preflight/setup). Tujuannya: pesan langsung di dialog tanpa round-trip.
+ */
+export function cloneUrlError(
+  protocol: ApiCloneProtocol,
+  value: string,
+): CloneUrlError | null {
+  const raw = value.trim();
+  if (!raw) return "empty";
+  if (/[\s]/.test(raw)) return "invalid";
+  if (/^(https?|git|ssh):\/\//i.test(raw)) {
+    const authority = raw.slice(raw.indexOf("//") + 2).split("/")[0] ?? "";
+    const at = authority.lastIndexOf("@");
+    if (at >= 0 && authority.slice(0, at).includes(":")) return "credentials";
+  }
+  const https = /^https?:\/\//i.test(raw);
+  const ssh = /^(git@|ssh:\/\/)/i.test(raw);
+  if (protocol === "ssh" && https) return "protocol";
+  if (protocol === "https" && ssh) return "protocol";
+  if (!https && !ssh && !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(\.git)?$/.test(raw)) {
+    return "invalid";
+  }
+  return null;
+}
+
+/** Placeholder URL sesuai protokol (biar user tahu bentuk yang diterima). */
+export function cloneUrlPlaceholder(protocol: ApiCloneProtocol): string {
+  return protocol === "ssh"
+    ? "git@github.com:org/repo.git"
+    : "https://github.com/org/repo.git";
 }
 
 // ---------------------------------------------------------------------------

@@ -2,35 +2,41 @@
  * Wizard Setup Git (LOCAL-B8800A, langkah 1–4).
  *
  * Alur:
- * 1. **Scope git + prasyarat** — pilih "pakai git project ini" (sama) atau
- *    "worktree terpisah" (beda); checklist hijau/merah menyesuaikan scope, dan
- *    tombol Lanjut disabled sampai hijau. Kotak "Migrasi ke lokal" hanya muncul
- *    bila folder/worktree collection memang sudah ada.
+ * 1. **Sumber + prasyarat** — dropdown "buka dari folder lokal/worktree yang
+ *    ada" vs "clone dari git remote". Sumber `existing` lanjut ke pilihan scope
+ *    (`pakai git project` / `worktree terpisah`); sumber `clone` menampilkan
+ *    pilihan protokol **SSH/HTTPS** + URL (branch **mengikuti hasil clone**,
+ *    bisa diganti setelah setup lewat tombol branch di panel API). Checklist
+ *    hijau/merah menyesuaikan sumber, dan tombol Lanjut disabled sampai hijau.
+ *    Kotak "Migrasi ke lokal" hanya muncul bila folder/worktree memang ada.
  * 2. **Lokasi** — scope `worktree`: branch `api/<slug>`, base ref, path worktree;
- *    scope `workspace`: folder di dalam repo project (`api-collections/<slug>`).
- *    Path/folder bisa diketik **atau** dipilih lewat dialog folder native
- *    (binding `chooseDirectory`; di browser biasa tombolnya disabled dan path
- *    tetap bisa ditempel manual). Setiap pemilihan langsung me-refresh preflight
- *    (silent, tanpa skeleton) supaya error "di dalam workspace" / "folder tidak
- *    kosong" muncul saat itu juga, plus tawaran `<folder>/<slug>` sebagai
- *    alternatif satu klik. "Lanjut" me-refresh preflight dengan nilai yang diketik.
- * 3. **Pratinjau** — daftar file + opsi commit awal (**hanya** scope `worktree`;
- *    scope `workspace` commit-nya milik panel Git project).
- * 4. **Terapkan** — hasil (scope, branch/folder, path, commit); dialog **tidak**
- *    menutup sendiri supaya hasil setup terbaca, ditutup lewat tombol Tutup.
+ *    scope `workspace`: folder di dalam repo project (`api-collections/<slug>`);
+ *    sumber `clone`: folder tujuan clone (harus kosong). Path/folder bisa diketik
+ *    **atau** dipilih lewat dialog folder native (binding `chooseDirectory`; di
+ *    browser biasa tombolnya disabled dan path tetap bisa ditempel manual).
+ *    Setiap pemilihan langsung me-refresh preflight (silent, tanpa skeleton)
+ *    supaya error "di dalam workspace" / "folder tidak kosong" muncul saat itu
+ *    juga, plus tawaran `<folder>/<slug>` sebagai alternatif satu klik.
+ * 3. **Pratinjau** — daftar file + opsi commit awal (**hanya** scope `worktree`
+ *    sumber `existing`; scope `workspace` commit-nya milik panel Git project,
+ *    clone mengikuti isi repo remote).
+ * 4. **Terapkan** — hasil (sumber, scope, branch/folder, path, commit); dialog
+ *    **tidak** menutup sendiri supaya hasil setup terbaca, ditutup lewat tombol
+ *    Tutup.
  *
  * Collection `local` dikonversi lewat endpoint **migrate** (setup + salin semua
  * request/environment), bukan `setup-git` saja — kalau tidak, request lama
  * tertinggal di SQLite saat storage berubah jadi `git`.
  *
  * Catatan layout: isi dialog dibatasi `max-h` + `overflow-y-auto`, dan semua
- * teks panjang (path worktree, error git, branch) memakai `break-words` /
- * `break-all` supaya tidak menembus tepi dialog.
+ * teks panjang (path worktree, error git, branch, URL clone) memakai
+ * `break-words` / `break-all` supaya tidak menembus tepi dialog.
  */
 import { useCallback, useEffect, useState } from "react";
 import {
   CheckCircle2,
   CircleAlert,
+  CloudDownload,
   FolderGit2,
   FolderOpen,
   GitBranch,
@@ -48,18 +54,32 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   apiClientApi,
+  type ApiCloneProtocol,
   type ApiGitScope,
+  type ApiGitSource,
   type ApiPreflight,
   type ApiSetupGitInput,
   type ApiSetupResult,
   type ApiStorage,
 } from "@/lib/api-collections";
 import {
+  cloneUrlError,
+  cloneUrlPlaceholder,
+  type CloneUrlError,
+  initialCloneProtocol,
   initialGitScope,
+  initialGitSource,
   normalizePickedPath,
   toWorkspaceRelativePath,
   worktreePathFromPick,
@@ -83,6 +103,13 @@ const SCAFFOLD_FILES = [
   ".gitignore",
 ];
 
+const CLONE_ERROR_KEY: Record<CloneUrlError, string> = {
+  empty: "api.setup.cloneUrlRequired",
+  credentials: "api.setup.cloneUrlCredentials",
+  protocol: "api.setup.cloneUrlProtocol",
+  invalid: "api.setup.cloneUrlInvalid",
+};
+
 function Check({ ok, label }: { ok: boolean; label: string }) {
   return (
     <div className="flex min-w-0 items-center gap-2 text-xs">
@@ -103,6 +130,9 @@ export function ApiGitSetupDialog({ projectId, collectionId, onClose, onDone }: 
   const [hasWorktree, setHasWorktree] = useState(true);
   const [slug, setSlug] = useState("");
   const [gitScope, setGitScope] = useState<ApiGitScope>("worktree");
+  const [gitSource, setGitSource] = useState<ApiGitSource>("existing");
+  const [cloneProtocol, setCloneProtocol] = useState<ApiCloneProtocol>("https");
+  const [cloneUrl, setCloneUrl] = useState("");
   const [preflight, setPreflight] = useState<ApiPreflight | null>(null);
   const [loading, setLoading] = useState(true);
   const [picking, setPicking] = useState(false);
@@ -118,16 +148,21 @@ export function ApiGitSetupDialog({ projectId, collectionId, onClose, onDone }: 
   const [applying, setApplying] = useState(false);
   const [result, setResult] = useState<ApiSetupResult | null>(null);
 
-  const shared = gitScope === "workspace";
+  const shared = gitScope === "workspace" && gitSource === "existing";
+  const clone = gitSource === "clone";
   const pickable = canPickDirectory();
+  const cloneInputError = clone ? cloneUrlError(cloneProtocol, cloneUrl) : null;
 
   /**
-   * Preflight untuk scope/lokasi tertentu. `scope` diteruskan eksplisit supaya
-   * mengganti scope langsung memvalidasi prasyarat scope itu (bukan menampilkan
-   * hasil lama).
+   * Preflight untuk sumber/scope/lokasi tertentu. Nilai diteruskan eksplisit
+   * supaya mengganti sumber/scope langsung memvalidasi prasyarat yang baru
+   * (bukan menampilkan hasil lama).
    */
   const runPreflight = useCallback(async (options: {
     gitScope?: ApiGitScope;
+    gitSource?: ApiGitSource;
+    cloneProtocol?: ApiCloneProtocol;
+    cloneUrl?: string;
     branch?: string;
     worktreePath?: string;
     folder?: string;
@@ -137,20 +172,29 @@ export function ApiGitSetupDialog({ projectId, collectionId, onClose, onDone }: 
     setError(null);
     try {
       const scope = options.gitScope ?? gitScope;
+      const source = options.gitSource ?? gitSource;
+      const protocol = options.cloneProtocol ?? cloneProtocol;
       const report = await apiClientApi.preflight(projectId, collectionId, {
+        gitSource: source,
         gitScope: scope,
-        branch: scope === "worktree" ? (options.branch ?? branch) || undefined : undefined,
-        worktreePath: scope === "worktree"
-          ? (options.worktreePath ?? worktreePath) || undefined
+        cloneProtocol: protocol,
+        cloneUrl: source === "clone" ? (options.cloneUrl ?? cloneUrl) || undefined : undefined,
+        branch: source === "existing" && scope === "worktree"
+          ? (options.branch ?? branch) || undefined
           : undefined,
-        folder: scope === "workspace" ? (options.folder ?? folder) || undefined : undefined,
+        worktreePath: source === "existing" && scope === "workspace"
+          ? undefined
+          : (options.worktreePath ?? worktreePath) || undefined,
+        folder: source === "existing" && scope === "workspace"
+          ? (options.folder ?? folder) || undefined
+          : undefined,
       });
       const next = report.preflight;
       setPreflight(next);
-      if (next.gitScope === "workspace") {
+      if (next.gitScope === "workspace" && next.gitSource === "existing") {
         setFolder(next.folder);
       } else {
-        setBranch((current) => current || next.branch);
+        if (next.gitSource === "existing") setBranch((current) => current || next.branch);
         setWorktreePath((current) => current || next.worktreePath);
       }
       return next;
@@ -160,7 +204,17 @@ export function ApiGitSetupDialog({ projectId, collectionId, onClose, onDone }: 
     } finally {
       if (!options.silent) setLoading(false);
     }
-  }, [projectId, collectionId, gitScope, branch, worktreePath, folder]);
+  }, [
+    projectId,
+    collectionId,
+    gitScope,
+    gitSource,
+    cloneProtocol,
+    cloneUrl,
+    branch,
+    worktreePath,
+    folder,
+  ]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -172,8 +226,13 @@ export function ApiGitSetupDialog({ projectId, collectionId, onClose, onDone }: 
       setAllowLocalhost(data.collection.allowLocalhost);
       setSlug(data.collection.slug);
       const scope = initialGitScope(data.collection.gitScope);
+      const source = initialGitSource(data.collection.gitSource);
       setGitScope(scope);
-      await runPreflight({ gitScope: scope, silent: true });
+      setGitSource(source);
+      setCloneProtocol(initialCloneProtocol(data.collection.remoteUrl));
+      if (source === "clone") setCloneUrl(data.collection.remoteUrl ?? "");
+      if (data.collection.branch) setBranch(data.collection.branch);
+      await runPreflight({ gitScope: scope, gitSource: source, silent: true });
     } catch (error) {
       setError((error as Error).message);
     } finally {
@@ -183,7 +242,7 @@ export function ApiGitSetupDialog({ projectId, collectionId, onClose, onDone }: 
 
   useEffect(() => {
     void load();
-    // Sengaja hanya saat dialog dibuka; perubahan scope/branch memakai tombol/handler.
+    // Sengaja hanya saat dialog dibuka; perubahan sumber/scope memakai handler.
     // deno-lint-ignore-next-line
   }, [collectionId]);
 
@@ -195,22 +254,53 @@ export function ApiGitSetupDialog({ projectId, collectionId, onClose, onDone }: 
     void runPreflight({ gitScope: next });
   };
 
-  /** Langkah 2 → 3: validasi ulang dengan branch/worktree/folder yang diketik. */
+  /** Ganti sumber (existing/clone) → reset hasil + validasi ulang. */
+  const changeSource = (next: ApiGitSource) => {
+    if (next === gitSource) return;
+    setGitSource(next);
+    setResult(null);
+    // Clone selalu repo terpisah: scope project tidak relevan.
+    const scope = next === "clone" ? "worktree" : gitScope;
+    if (next === "clone") setGitScope("worktree");
+    void runPreflight({
+      gitSource: next,
+      gitScope: scope,
+      cloneUrl: next === "clone" ? cloneUrl : undefined,
+    });
+  };
+
+  /** Ganti protokol clone → URL dinormalisasi ulang oleh server. */
+  const changeCloneProtocol = (next: ApiCloneProtocol) => {
+    if (next === cloneProtocol) return;
+    setCloneProtocol(next);
+    setResult(null);
+    void runPreflight({ cloneProtocol: next, silent: true });
+  };
+
+  /** URL clone berubah → validasi ringan di klien + preflight silent. */
+  const changeCloneUrl = (value: string) => {
+    setCloneUrl(value);
+    setResult(null);
+    void runPreflight({ cloneUrl: value, silent: true });
+  };
+
+  /** Langkah 2 → 3: validasi ulang dengan nilai yang diketik. */
   const goPreview = async () => {
     const next = await runPreflight();
     if (next) setStep(3);
   };
 
   /**
-   * Pilih folder worktree lewat dialog native. Nilai yang dipilih dipakai apa
-   * adanya (path itu = lokasi worktree) lalu langsung divalidasi preflight.
+   * Pilih folder kerja (worktree / folder repo project / tujuan clone) lewat
+   * dialog native. Nilai yang dipilih dipakai apa adanya lalu langsung
+   * divalidasi preflight.
    */
   const pickWorktreePath = async () => {
     if (picking || !pickable) return;
     setPicking(true);
     try {
       const chosen = await chooseDirectory(
-        t("api.setup.pickWorktreeTitle"),
+        t(clone ? "api.setup.pickCloneTitle" : "api.setup.pickWorktreeTitle"),
         worktreePath || preflight?.worktreePath,
       );
       if (!chosen) return;
@@ -260,15 +350,23 @@ export function ApiGitSetupDialog({ projectId, collectionId, onClose, onDone }: 
   };
 
   const setupInput = (): ApiSetupGitInput => ({
-    gitScope,
-    branch: shared ? undefined : branch || undefined,
-    baseRef: shared ? "HEAD" : baseRef,
-    worktreePath: shared ? undefined : worktreePath || undefined,
+    gitSource,
+    gitScope: clone ? "worktree" : gitScope,
+    cloneProtocol: clone ? cloneProtocol : undefined,
+    cloneUrl: clone ? cloneUrl.trim() || undefined : undefined,
+    branch: shared || clone ? undefined : branch || undefined,
+    baseRef: shared || clone ? "HEAD" : baseRef,
+    worktreePath: clone
+      ? worktreePath || undefined
+      : shared
+      ? undefined
+      : worktreePath || undefined,
     folder: shared ? folder || undefined : undefined,
-    adoptExisting,
-    initRepo,
-    // Scope `workspace`: commit milik project, jangan minta commit otomatis.
-    initialCommit: shared ? false : initialCommit,
+    adoptExisting: clone ? false : adoptExisting,
+    initRepo: clone ? false : initRepo,
+    // Scope `workspace`: commit milik project. Sumber `clone`: commit milik repo
+    // remote, jadi jangan commit otomatis saat migrasi.
+    initialCommit: shared || clone ? false : initialCommit,
     allowLocalhost,
   });
 
@@ -289,6 +387,7 @@ export function ApiGitSetupDialog({ projectId, collectionId, onClose, onDone }: 
           adopted: false,
           files: [],
           gitScope: info.collection.gitScope,
+          gitSource: info.collection.gitSource,
           folder: info.collection.gitScope === "workspace" ? info.collection.worktreePath : null,
         });
       } else {
@@ -317,25 +416,108 @@ export function ApiGitSetupDialog({ projectId, collectionId, onClose, onDone }: 
     }
   };
 
-  const prerequisitesOk = !!preflight && preflight.workspace !== null &&
-    (preflight.isRepo || initRepo) &&
-    (preflight.worktreeExists === false || preflight.adoptable) &&
-    (shared || !preflight.branchTakenBy);
-
-  const blockedByBranch = !shared && !!preflight?.branchTakenBy && !adoptExisting;
-
   /** Preflight yang benar-benar menggambarkan nilai input saat ini (bukan hasil lama). */
-  const preflightFresh = !!preflight && (shared
-    ? normalizePickedPath(preflight.folder) === normalizePickedPath(folder)
-    : normalizePickedPath(preflight.worktreePath) === normalizePickedPath(worktreePath));
+  const preflightFresh = !!preflight &&
+    (preflight.gitSource ?? "existing") === gitSource &&
+    (shared
+      ? normalizePickedPath(preflight.folder) === normalizePickedPath(folder)
+      : normalizePickedPath(preflight.worktreePath) === normalizePickedPath(worktreePath));
 
-  /** Folder sudah ada tapi bukan collection → `git worktree add` akan menolak. */
-  const worktreeTargetBlocked = !shared && preflightFresh && !!preflight?.worktreeExists &&
-    !preflight.adoptable;
+  /**
+   * Prasyarat umum. Sumber `clone` tidak membutuhkan repo project — cukup URL
+   * valid + folder tujuan kosong (server sudah merangkumnya di `preflight.ok`).
+   */
+  const prerequisitesOk = !!preflight && (clone
+    ? preflightFresh && preflight.ok && !cloneInputError
+    : preflight.workspace !== null &&
+      (preflight.isRepo || initRepo) &&
+      (preflight.worktreeExists === false || preflight.adoptable) &&
+      (shared || !preflight.branchTakenBy));
+
+  const blockedByBranch = !shared && !clone && !!preflight?.branchTakenBy && !adoptExisting;
+
+  /** Folder sudah ada tapi bukan collection → `git worktree add`/clone menolak. */
+  const worktreeTargetBlocked = preflightFresh && !!preflight?.worktreeExists &&
+    !preflight?.adoptable;
 
   const suggestedWorktreePath = worktreePath ? worktreePathFromPick(worktreePath, slug) : "";
-
   const browseTitle = pickable ? t("api.setup.browse") : t("api.setup.browseUnsupported");
+
+  const renderLocationInput = () => (
+    <div className="grid gap-1">
+      <Label className="text-xs">
+        {clone ? t("api.setup.cloneTarget") : t("api.setup.worktreePath")}
+      </Label>
+      <div className="flex min-w-0 items-center gap-1.5">
+        <Input
+          value={worktreePath}
+          onChange={(event) => setWorktreePath(event.target.value)}
+          className="h-8 min-w-0 flex-1 font-mono text-xs"
+          spellCheck={false}
+          onBlur={() => void runPreflight({ silent: true })}
+        />
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="h-8 shrink-0 gap-1 px-2 text-[11px]"
+          onClick={() => void pickWorktreePath()}
+          disabled={!pickable || picking}
+          title={browseTitle}
+        >
+          <FolderOpen className="size-3.5" />
+          <span className="hidden sm:inline">{t("api.setup.browse")}</span>
+        </Button>
+      </div>
+      {!pickable
+        ? (
+          <p className="text-[10px] break-words text-muted-foreground">
+            {t("api.setup.browseUnsupported")}
+          </p>
+        )
+        : null}
+      {worktreeTargetBlocked && suggestedWorktreePath && suggestedWorktreePath !== worktreePath
+        ? (
+          <div className="flex min-w-0 flex-col items-start gap-1">
+            <p className="text-[10px] break-words text-destructive">
+              {t(clone ? "api.setup.cloneTargetNotEmpty" : "api.setup.pathNotEmpty")}
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-6 max-w-full px-2 text-[10px]"
+              disabled={picking}
+              onClick={() => void useSuggestedWorktreePath()}
+            >
+              <span className="truncate">
+                {t("api.setup.useSuggestedPath", { path: suggestedWorktreePath })}
+              </span>
+            </Button>
+          </div>
+        )
+        : null}
+      {preflightFresh && preflight?.adoptable
+        ? (
+          <p className="text-[10px] break-words text-muted-foreground">
+            {t("api.setup.pathAdoptable")}
+          </p>
+        )
+        : null}
+    </div>
+  );
+
+  const renderErrors = () =>
+    preflightFresh && preflight && preflight.errors.length > 0
+      ? (
+        <div className="flex items-start gap-1.5 rounded bg-amber-500/10 px-2 py-1.5 text-[11px] text-amber-600 dark:text-amber-400">
+          <CircleAlert className="mt-0.5 size-3 shrink-0" />
+          <div className="min-w-0 flex-1 break-words">
+            {preflight.errors.map((message) => <p key={message}>{message}</p>)}
+          </div>
+        </div>
+      )
+      : null;
 
   return (
     <Dialog open onOpenChange={(open) => (!open ? onClose() : undefined)}>
@@ -371,80 +553,179 @@ export function ApiGitSetupDialog({ projectId, collectionId, onClose, onDone }: 
                 ? (
                   <div className="flex min-w-0 flex-col gap-2">
                     <div className="grid gap-1">
-                      <Label className="text-xs">{t("api.setup.scope")}</Label>
-                      <div className="grid gap-1 sm:grid-cols-2">
-                        {(["workspace", "worktree"] as ApiGitScope[]).map((scope) => (
-                          <Button
-                            key={scope}
-                            type="button"
-                            variant={gitScope === scope ? "secondary" : "outline"}
-                            size="sm"
-                            className="h-auto min-w-0 justify-start px-2 py-1.5 text-left text-[11px] whitespace-normal"
-                            onClick={() => changeScope(scope)}
-                          >
-                            {scope === "workspace"
-                              ? <FolderGit2 className="mr-1 size-3.5 shrink-0" />
-                              : <GitBranch className="mr-1 size-3.5 shrink-0" />}
-                            <span className="min-w-0 break-words">
-                              {t(`api.setup.scope.${scope}`)}
-                            </span>
-                          </Button>
-                        ))}
-                      </div>
+                      <Label className="text-xs">{t("api.setup.source")}</Label>
+                      <Select
+                        value={gitSource}
+                        onValueChange={(value) => changeSource(value as ApiGitSource)}
+                      >
+                        <SelectTrigger size="sm" className="h-8 w-full text-xs">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="existing">
+                            {t("api.setup.source.existing")}
+                          </SelectItem>
+                          <SelectItem value="clone">{t("api.setup.source.clone")}</SelectItem>
+                        </SelectContent>
+                      </Select>
                       <p className="text-[11px] break-words text-muted-foreground">
-                        {t(shared ? "api.setup.scope.workspaceHint" : "api.setup.scope.worktreeHint")}
+                        {t(clone ? "api.setup.source.cloneHint" : "api.setup.source.existingHint")}
                       </p>
                     </div>
 
-                    <Check
-                      ok={!!preflight?.workspace}
-                      label={`${t("api.setup.workspace")}: ${preflight?.workspace ?? "—"}`}
-                    />
-                    <Check ok={!!preflight?.isRepo || initRepo} label={t("api.setup.repo")} />
-                    <Check
-                      ok={!!preflight &&
-                        (preflight.worktreeExists === false || preflight.adoptable)}
-                      label={shared ? t("api.setup.folder") : t("api.setup.worktree")}
-                    />
-                    {shared
+                    {clone
                       ? (
-                        <Check
-                          ok={!!preflight?.isRepo}
-                          label={preflight?.branch
-                            ? t("api.setup.branchFromRepo", { branch: preflight.branch })
-                            : t("api.setup.branchFromRepoUnknown")}
-                        />
+                        <div className="grid gap-1">
+                          <Label className="text-xs">{t("api.setup.cloneProtocol")}</Label>
+                          <div className="grid gap-1 sm:grid-cols-2">
+                            {(["ssh", "https"] as ApiCloneProtocol[]).map((protocol) => (
+                              <Button
+                                key={protocol}
+                                type="button"
+                                variant={cloneProtocol === protocol ? "secondary" : "outline"}
+                                size="sm"
+                                className="h-auto min-w-0 justify-start px-2 py-1.5 text-left text-[11px] whitespace-normal"
+                                onClick={() => changeCloneProtocol(protocol)}
+                              >
+                                <CloudDownload className="mr-1 size-3.5 shrink-0" />
+                                <span className="min-w-0 break-words">
+                                  {t(`api.setup.cloneProtocol.${protocol}`)}
+                                </span>
+                              </Button>
+                            ))}
+                          </div>
+                          <Label className="mt-1 text-xs">{t("api.setup.cloneUrl")}</Label>
+                          <Input
+                            value={cloneUrl}
+                            onChange={(event) => changeCloneUrl(event.target.value)}
+                            onBlur={() => void runPreflight({ cloneUrl, silent: true })}
+                            placeholder={cloneUrlPlaceholder(cloneProtocol)}
+                            className="h-8 font-mono text-xs"
+                            spellCheck={false}
+                            autoCapitalize="off"
+                            autoCorrect="off"
+                          />
+                          {cloneInputError
+                            ? (
+                              <p className="text-[10px] break-words text-destructive">
+                                {t(CLONE_ERROR_KEY[cloneInputError])}
+                              </p>
+                            )
+                            : (
+                              <p className="text-[10px] break-words text-muted-foreground">
+                                {t(`api.setup.cloneUrlHint.${cloneProtocol}`)}
+                              </p>
+                            )}
+                          <p className="text-[10px] break-words text-muted-foreground">
+                            {t("api.setup.cloneBranchAuto")}
+                          </p>
+                        </div>
                       )
                       : (
-                        <Check
-                          ok={!preflight?.branchTakenBy}
-                          label={preflight?.branchTakenBy
-                            ? `Branch dipakai di ${preflight.branchTakenBy}`
-                            : `Branch ${preflight?.branch ?? ""}`}
-                        />
+                        <div className="grid gap-1">
+                          <Label className="text-xs">{t("api.setup.scope")}</Label>
+                          <div className="grid gap-1 sm:grid-cols-2">
+                            {(["workspace", "worktree"] as ApiGitScope[]).map((scope) => (
+                              <Button
+                                key={scope}
+                                type="button"
+                                variant={gitScope === scope ? "secondary" : "outline"}
+                                size="sm"
+                                className="h-auto min-w-0 justify-start px-2 py-1.5 text-left text-[11px] whitespace-normal"
+                                onClick={() => changeScope(scope)}
+                              >
+                                {scope === "workspace"
+                                  ? <FolderGit2 className="mr-1 size-3.5 shrink-0" />
+                                  : <GitBranch className="mr-1 size-3.5 shrink-0" />}
+                                <span className="min-w-0 break-words">
+                                  {t(`api.setup.scope.${scope}`)}
+                                </span>
+                              </Button>
+                            ))}
+                          </div>
+                          <p className="text-[11px] break-words text-muted-foreground">
+                            {t(
+                              shared
+                                ? "api.setup.scope.workspaceHint"
+                                : "api.setup.scope.worktreeHint",
+                            )}
+                          </p>
+                        </div>
                       )}
-                    {preflight && !preflight.isRepo
+
+                    {clone
                       ? (
-                        <label className="flex items-center gap-2 text-xs">
-                          <Switch checked={initRepo} onCheckedChange={setInitRepo} />
-                          {t("api.setup.initRepo")}
-                        </label>
+                        <>
+                          <Check
+                            ok={!cloneInputError && !!preflight?.cloneUrl}
+                            label={preflight?.cloneUrl
+                              ? `${t("api.setup.cloneUrl")}: ${preflight.cloneUrl}`
+                              : t("api.setup.cloneUrlRequired")}
+                          />
+                          <Check
+                            ok={preflightFresh && preflight?.worktreeExists !== true}
+                            label={`${t("api.setup.cloneTarget")}: ${
+                              preflight?.worktreePath ?? worktreePath ?? "—"
+                            }`}
+                          />
+                          <p className="text-[11px] break-words text-muted-foreground">
+                            {t("api.setup.cloneRepoSeparate")}
+                          </p>
+                        </>
                       )
-                      : null}
-                    {!shared && preflight?.branchTakenBy && preflight.suggestedBranch
-                      ? (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="max-w-full self-start text-xs"
-                          onClick={() => setBranch(preflight.suggestedBranch ?? branch)}
-                        >
-                          <span className="truncate">
-                            {`Pakai ${preflight.suggestedBranch}`}
-                          </span>
-                        </Button>
-                      )
-                      : null}
+                      : (
+                        <>
+                          <Check
+                            ok={!!preflight?.workspace}
+                            label={`${t("api.setup.workspace")}: ${preflight?.workspace ?? "—"}`}
+                          />
+                          <Check ok={!!preflight?.isRepo || initRepo} label={t("api.setup.repo")} />
+                          <Check
+                            ok={!!preflight &&
+                              (preflight.worktreeExists === false || preflight.adoptable)}
+                            label={shared ? t("api.setup.folder") : t("api.setup.worktree")}
+                          />
+                          {shared
+                            ? (
+                              <Check
+                                ok={!!preflight?.isRepo}
+                                label={preflight?.branch
+                                  ? t("api.setup.branchFromRepo", { branch: preflight.branch })
+                                  : t("api.setup.branchFromRepoUnknown")}
+                              />
+                            )
+                            : (
+                              <Check
+                                ok={!preflight?.branchTakenBy}
+                                label={preflight?.branchTakenBy
+                                  ? `Branch dipakai di ${preflight.branchTakenBy}`
+                                  : `Branch ${preflight?.branch ?? ""}`}
+                              />
+                            )}
+                          {preflight && !preflight.isRepo
+                            ? (
+                              <label className="flex items-center gap-2 text-xs">
+                                <Switch checked={initRepo} onCheckedChange={setInitRepo} />
+                                {t("api.setup.initRepo")}
+                              </label>
+                            )
+                            : null}
+                          {!shared && preflight?.branchTakenBy && preflight.suggestedBranch
+                            ? (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="max-w-full self-start text-xs"
+                                onClick={() => setBranch(preflight.suggestedBranch ?? branch)}
+                              >
+                                <span className="truncate">
+                                  {`Pakai ${preflight.suggestedBranch}`}
+                                </span>
+                              </Button>
+                            )
+                            : null}
+                        </>
+                      )}
                     <div className="flex min-w-0 flex-wrap gap-1">
                       {preflight?.errors.map((message) => (
                         <Badge
@@ -497,6 +778,15 @@ export function ApiGitSetupDialog({ projectId, collectionId, onClose, onDone }: 
                           </p>
                         </>
                       )
+                      : clone
+                      ? (
+                        <>
+                          {renderLocationInput()}
+                          <p className="rounded bg-muted/40 px-2 py-1 text-[11px] break-words text-muted-foreground">
+                            {t("api.setup.cloneBranchAuto")}
+                          </p>
+                        </>
+                      )
                       : (
                         <>
                           <div className="grid gap-1">
@@ -515,85 +805,14 @@ export function ApiGitSetupDialog({ projectId, collectionId, onClose, onDone }: 
                               className="h-8 font-mono text-xs"
                             />
                           </div>
-                          <div className="grid gap-1">
-                            <Label className="text-xs">{t("api.setup.worktreePath")}</Label>
-                            <div className="flex min-w-0 items-center gap-1.5">
-                              <Input
-                                value={worktreePath}
-                                onChange={(event) => setWorktreePath(event.target.value)}
-                                className="h-8 min-w-0 flex-1 font-mono text-xs"
-                                spellCheck={false}
-                              />
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                className="h-8 shrink-0 gap-1 px-2 text-[11px]"
-                                onClick={() => void pickWorktreePath()}
-                                disabled={!pickable || picking}
-                                title={browseTitle}
-                              >
-                                <FolderOpen className="size-3.5" />
-                                <span className="hidden sm:inline">{t("api.setup.browse")}</span>
-                              </Button>
-                            </div>
-                            {!pickable
-                              ? (
-                                <p className="text-[10px] break-words text-muted-foreground">
-                                  {t("api.setup.browseUnsupported")}
-                                </p>
-                              )
-                              : null}
-                            {worktreeTargetBlocked && suggestedWorktreePath &&
-                                suggestedWorktreePath !== worktreePath
-                              ? (
-                                <div className="flex min-w-0 flex-col items-start gap-1">
-                                  <p className="text-[10px] break-words text-destructive">
-                                    {t("api.setup.pathNotEmpty")}
-                                  </p>
-                                  <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    className="h-6 max-w-full px-2 text-[10px]"
-                                    disabled={picking}
-                                    onClick={() => void useSuggestedWorktreePath()}
-                                  >
-                                    <span className="truncate">
-                                      {t("api.setup.useSuggestedPath", {
-                                        path: suggestedWorktreePath,
-                                      })}
-                                    </span>
-                                  </Button>
-                                </div>
-                              )
-                              : null}
-                            {preflightFresh && preflight?.adoptable
-                              ? (
-                                <p className="text-[10px] break-words text-muted-foreground">
-                                  {t("api.setup.pathAdoptable")}
-                                </p>
-                              )
-                              : null}
-                          </div>
+                          {renderLocationInput()}
                           <label className="flex items-center gap-2 text-xs">
                             <Switch checked={adoptExisting} onCheckedChange={setAdoptExisting} />
                             {t("api.setup.adopt")}
                           </label>
                         </>
                       )}
-                    {preflightFresh && preflight && preflight.errors.length > 0
-                      ? (
-                        <div className="flex items-start gap-1.5 rounded bg-amber-500/10 px-2 py-1.5 text-[11px] text-amber-600 dark:text-amber-400">
-                          <CircleAlert className="mt-0.5 size-3 shrink-0" />
-                          <div className="min-w-0 flex-1 break-words">
-                            {preflight.errors.map((message) => (
-                              <p key={message}>{message}</p>
-                            ))}
-                          </div>
-                        </div>
-                      )
-                      : null}
+                    {renderErrors()}
                     <label className="flex items-center gap-2 text-xs">
                       <Switch checked={allowLocalhost} onCheckedChange={setAllowLocalhost} />
                       {t("api.setup.allowLocalhost")}
@@ -612,48 +831,61 @@ export function ApiGitSetupDialog({ projectId, collectionId, onClose, onDone }: 
               {step === 3
                 ? (
                   <div className="flex min-w-0 flex-col gap-2">
-                    <p className="text-xs font-medium">{t("api.setup.files")}</p>
-                    <ul className="min-w-0 overflow-x-auto rounded border border-border/60 p-2 font-mono text-[11px] text-muted-foreground">
-                      {SCAFFOLD_FILES.map((file) => (
-                        <li key={file} className="break-all">{file}</li>
-                      ))}
-                    </ul>
-                    <p className="font-mono text-[11px] break-all text-muted-foreground">
-                      {shared
-                        ? `${t("api.setup.folder")}: ${preflight?.worktreePath ?? folder}`
-                        : `${t("api.setup.worktreePath")}: ${
-                          preflight?.worktreePath ?? worktreePath
-                        }`}
-                    </p>
-                    {shared
+                    {clone
                       ? (
-                        <p className="rounded bg-muted/40 px-2 py-1 text-[11px] break-words text-muted-foreground">
-                          {t("api.setup.sharedNoCommit")}
-                        </p>
+                        <>
+                          <p className="text-xs font-medium">{t("api.setup.source.clone")}</p>
+                          <p className="font-mono text-[11px] break-all text-muted-foreground">
+                            {preflight?.cloneUrl || cloneUrl}
+                          </p>
+                          <p className="font-mono text-[11px] break-all text-muted-foreground">
+                            {`${t("api.setup.cloneTarget")}: ${
+                              preflight?.worktreePath ?? worktreePath
+                            }`}
+                          </p>
+                          <p className="rounded bg-muted/40 px-2 py-1 text-[11px] break-words text-muted-foreground">
+                            {t("api.setup.clonePreviewNote")}
+                          </p>
+                        </>
                       )
                       : (
                         <>
-                          <label className="flex items-center gap-2 text-xs">
-                            <Switch checked={initialCommit} onCheckedChange={setInitialCommit} />
-                            {t("api.setup.initialCommit")}
-                          </label>
-                          <p className="text-[11px] break-words text-muted-foreground">
-                            Commit dan Push adalah aksi terpisah.
+                          <p className="text-xs font-medium">{t("api.setup.files")}</p>
+                          <ul className="min-w-0 overflow-x-auto rounded border border-border/60 p-2 font-mono text-[11px] text-muted-foreground">
+                            {SCAFFOLD_FILES.map((file) => (
+                              <li key={file} className="break-all">{file}</li>
+                            ))}
+                          </ul>
+                          <p className="font-mono text-[11px] break-all text-muted-foreground">
+                            {shared
+                              ? `${t("api.setup.folder")}: ${preflight?.worktreePath ?? folder}`
+                              : `${t("api.setup.worktreePath")}: ${
+                                preflight?.worktreePath ?? worktreePath
+                              }`}
                           </p>
+                          {shared
+                            ? (
+                              <p className="rounded bg-muted/40 px-2 py-1 text-[11px] break-words text-muted-foreground">
+                                {t("api.setup.sharedNoCommit")}
+                              </p>
+                            )
+                            : (
+                              <>
+                                <label className="flex items-center gap-2 text-xs">
+                                  <Switch
+                                    checked={initialCommit}
+                                    onCheckedChange={setInitialCommit}
+                                  />
+                                  {t("api.setup.initialCommit")}
+                                </label>
+                                <p className="text-[11px] break-words text-muted-foreground">
+                                  Commit dan Push adalah aksi terpisah.
+                                </p>
+                              </>
+                            )}
                         </>
                       )}
-                    {preflight && preflight.errors.length > 0
-                      ? (
-                        <div className="flex items-start gap-1.5 rounded bg-amber-500/10 px-2 py-1.5 text-[11px] text-amber-600 dark:text-amber-400">
-                          <CircleAlert className="mt-0.5 size-3 shrink-0" />
-                          <div className="min-w-0 flex-1 break-words">
-                            {preflight.errors.map((message) => (
-                              <p key={message}>{message}</p>
-                            ))}
-                          </div>
-                        </div>
-                      )
-                      : null}
+                    {renderErrors()}
                   </div>
                 )
                 : null}
@@ -666,12 +898,18 @@ export function ApiGitSetupDialog({ projectId, collectionId, onClose, onDone }: 
                       {t("api.setup.done")}
                     </div>
                     <p className="font-mono text-[11px] break-all">
+                      {t("api.setup.source")}:{" "}
+                      {t(`api.setup.source.${result.gitSource ?? gitSource}`)}
+                    </p>
+                    <p className="font-mono text-[11px] break-all">
                       scope: {t(`api.setup.scope.${result.gitScope ?? gitScope}`)}
                     </p>
                     <p className="font-mono text-[11px] break-all">branch: {result.branch}</p>
                     <p className="font-mono text-[11px] break-all">
                       {result.gitScope === "workspace"
                         ? `${t("api.setup.folder")}: ${result.folder ?? ""}`
+                        : result.gitSource === "clone"
+                        ? `${t("api.setup.cloneTarget")}: ${result.worktreePath}`
                         : `worktree: ${result.worktreePath}`}
                     </p>
                     <p className="font-mono text-[11px] break-all">
@@ -736,8 +974,9 @@ export function ApiGitSetupDialog({ projectId, collectionId, onClose, onDone }: 
             ? (
               <Button
                 size="sm"
-                disabled={loading || picking ||
-                  (shared ? !folder.trim() : !branch.trim() || !worktreePath.trim())}
+                disabled={loading || picking || !!cloneInputError ||
+                  (shared ? !folder.trim() : !worktreePath.trim()) ||
+                  (!shared && !clone && !branch.trim())}
                 onClick={() => void goPreview()}
               >
                 {t("api.setup.next")}

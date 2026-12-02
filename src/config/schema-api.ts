@@ -7,7 +7,7 @@
  *
  * Keputusan terkunci yang tercermin di sini:
  * - storage `local | git` (collection tak terbatas per project),
- * - **scope git** `worktree | workspace` (lihat `ApiGitScope`),
+ * - **scope git** `worktree | workspace` + **sumber git** `existing | clone`,
  * - auth v1: `none | bearer | basic | apiKey(header|query)` — tanpa OAuth2,
  * - sintaks variabel `{{var}}` (kompatibel Postman v2.1),
  * - response/history **tidak** disimpan (tidak ada skema untuk itu),
@@ -28,6 +28,21 @@ export type ApiStorage = z.infer<typeof ApiStorage>;
  */
 export const ApiGitScope = z.enum(["worktree", "workspace"]);
 export type ApiGitScope = z.infer<typeof ApiGitScope>;
+
+/**
+ * Bagaimana lokasi git diisi di wizard Setup Git:
+ * - `existing` → pakai folder/worktree yang sudah ada (atau dibuat baru),
+ * - `clone`    → `git clone` repository API dari remote (SSH/HTTPS) ke folder
+ *   baru; branch **mengikuti hasil clone** (bisa diganti setelah setup).
+ *
+ * Opsional (default `existing`) supaya call site lama tetap valid.
+ */
+export const ApiGitSource = z.enum(["existing", "clone"]);
+export type ApiGitSource = z.infer<typeof ApiGitSource>;
+
+/** Protokol clone: `ssh` (`git@host:path`) atau `https` (`https://host/path`). */
+export const ApiCloneProtocol = z.enum(["ssh", "https"]);
+export type ApiCloneProtocol = z.infer<typeof ApiCloneProtocol>;
 
 export const ApiMethod = z.enum(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]);
 export type ApiMethod = z.infer<typeof ApiMethod>;
@@ -118,11 +133,20 @@ export const ApiCollectionSetupInput = z.object({
    * project). Opsional supaya call site lama tidak perlu diubah.
    */
   gitScope: ApiGitScope.optional(),
-  /** Branch di worktree terpisah; default `api/<slug>`. */
+  /**
+   * Bagaimana lokasi git diisi: `existing` (default) atau `clone`.
+   * `clone` selalu memakai repo sendiri di luar repo project.
+   */
+  gitSource: ApiGitSource.optional(),
+  /** `clone`: URL remote (`git@host:path.git` untuk ssh, `https://…` untuk https). */
+  cloneUrl: z.string().trim().max(2000).optional(),
+  /** `clone`: protokol clone (default `https`). */
+  cloneProtocol: ApiCloneProtocol.optional(),
+  /** Branch di worktree terpisah; default `api/<slug>`. Diabaikan untuk `clone`. */
   branch: z.string().trim().min(1).max(200).optional(),
-  /** Ref dasar; default HEAD project. */
+  /** Ref dasar; default HEAD project. Diabaikan untuk `clone`. */
   baseRef: z.string().trim().min(1).max(200).optional(),
-  /** Default `{appDataDir}/worktrees/<projectId>/<slug>`. */
+  /** Default `{appDataDir}/worktrees/<projectId>/<slug>` (clone: `…/clones/<projectId>/<slug>`). */
   worktreePath: z.string().trim().min(1).max(1000).optional(),
   /**
    * Hanya untuk `gitScope: "workspace"`: folder relatif di dalam repo project.
@@ -131,7 +155,7 @@ export const ApiCollectionSetupInput = z.object({
   folder: z.string().trim().max(500).optional(),
   /** Bila workspace belum repo git: `git init` + commit awal. */
   initRepo: z.boolean().default(false),
-  /** Commit scaffold setelah setup (bukan push). Diabaikan untuk `workspace`. */
+  /** Commit scaffold setelah setup (bukan push). Diabaikan untuk `workspace`/`clone`. */
   initialCommit: z.boolean().default(true),
   allowLocalhost: z.boolean().default(false),
   /** Pakai worktree/branch/folder yang sudah ada (divalidasi `api-collection.json`). */
@@ -144,6 +168,14 @@ export const ApiMigrateInput = z.object({
   setup: ApiCollectionSetupInput.optional(),
 });
 export type ApiMigrateInput = z.infer<typeof ApiMigrateInput>;
+
+/** Ganti/pindah branch worktree/clone collection setelah setup. */
+export const ApiGitBranchInput = z.object({
+  name: z.string().trim().min(1).max(200),
+  /** `true` → buat branch lokal baru lalu pindah. */
+  create: z.boolean().default(false),
+});
+export type ApiGitBranchInput = z.infer<typeof ApiGitBranchInput>;
 
 export const ApiVariableInput = z.object({
   key: z.string().trim().min(1).max(200),

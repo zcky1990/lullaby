@@ -10,19 +10,35 @@
  *   itu `commitCollection`/`pushCollection`/`repairCollection` **menolak**
  *   collection scope ini (tombolnya disembunyikan di panel).
  *
+ * **Dua sumber git** (pilihan di langkah 1 wizard):
+ * - `existing` (default) — pakai folder/worktree yang sudah ada atau dibuat baru,
+ * - `clone` — `git clone` repository API dari remote (SSH/HTTPS) ke folder baru;
+ *   branch **mengikuti hasil clone** lalu bisa diganti kapan pun lewat
+ *   `checkoutCollectionBranch` (tombol branch di panel API). Clone selalu repo
+ *   sendiri di luar repo project, jadi `gitScope` disimpan `worktree`.
+ *
  * Alur `setupGit` sengaja memblokir (400) bila prasyarat belum hijau:
- * - project belum punya `workspace_path`,
- * - workspace bukan repo git dan `initRepo=false`,
+ * - project belum punya `workspace_path` (kecuali sumber `clone`),
+ * - workspace bukan repo git dan `initRepo=false` (kecuali sumber `clone`),
  * - lokasi worktree di dalam workspace / folder non-kosong tanpa mode adopsi
  *   (scope `workspace` justru menuntut folder di dalam workspace),
- * - branch sudah ter-checkout di worktree lain (hanya scope `worktree`).
+ * - branch sudah ter-checkout di worktree lain (hanya scope `worktree`),
+ * - folder tujuan clone tidak kosong / URL clone tidak valid (sumber `clone`).
  */
 import { join } from "node:path";
 import { type ApiCollectionSetupInput, type ApiRequestInput } from "../../config/schema-api.ts";
 import { appDataDir } from "../../core/paths.ts";
 import { getProject } from "../../db/db.ts";
 import { isPathInside, normalizeRelPath } from "../../fs/paths-root.ts";
-import { getStatus, type GitStatus } from "../../integrations/git.ts";
+import {
+  checkoutBranch,
+  cloneRepository,
+  createBranch,
+  getStatus,
+  type GitStatus,
+  listBranches,
+  listRemoteBranches,
+} from "../../integrations/git.ts";
 import {
   aheadBehind,
   branchCheckedOutAt,
@@ -46,11 +62,19 @@ import {
 } from "../../integrations/git-worktree.ts";
 import { record } from "../http.ts";
 import {
+  checkCloneTarget,
   checkSharedTarget,
   DEFAULT_GIT_SCOPE,
+  DEFAULT_GIT_SOURCE,
   defaultCollectionFolder,
+  type ApiCloneProtocol,
   type ApiGitScope,
+  type ApiGitSource,
+  normalizeCloneProtocol,
   normalizeGitScope,
+  normalizeGitSource,
+  protocolFromUrl,
+  resolveCloneUrl,
   type SharedTargetCheck,
 } from "./git-scope.ts";
 import * as local from "./store-local.ts";
@@ -67,14 +91,20 @@ export interface SetupResult {
   adopted: boolean;
   files: string[];
   gitScope: ApiGitScope;
+  /** `existing` (folder/worktree) atau `clone` (hasil `git clone`). */
+  gitSource: ApiGitSource;
   /** Folder relatif di dalam workspace (hanya scope `workspace`). */
   folder: string | null;
 }
 
-async function requireWorkspace(projectId: string): Promise<string> {
+async function projectWorkspace(projectId: string): Promise<string | null> {
   const project = await getProject(projectId);
   if (!project) throw new ApiClientError(404, "not_found", "Project tidak ditemukan.");
-  const workspace = project.workspace_path?.trim();
+  return project.workspace_path?.trim() || null;
+}
+
+async function requireWorkspace(projectId: string): Promise<string> {
+  const workspace = await projectWorkspace(projectId);
   if (!workspace) {
     throw new ApiClientError(
       400,
@@ -87,6 +117,11 @@ async function requireWorkspace(projectId: string): Promise<string> {
 
 export function defaultWorktreePath(projectId: string, collectionSlug: string): string {
   return join(appDataDir(), "worktrees", projectId, collectionSlug);
+}
+
+/** Folder default hasil `git clone` (repo sendiri, di luar repo project). */
+export function defaultClonePath(projectId: string, collectionSlug: string): string {
+  return join(appDataDir(), "clones", projectId, collectionSlug);
 }
 
 export function defaultBranch(collectionSlug: string): string {
@@ -119,19 +154,30 @@ function scopeOf(collection: ApiCollection, value?: string): ApiGitScope {
   return normalizeGitScope(value ?? collection.gitScope);
 }
 
+function sourceOf(collection: ApiCollection, value?: string): ApiGitSource {
+  return normalizeGitSource(value ?? collection.gitSource);
+}
+
 export interface GitPreflight {
   ok: boolean;
   /** Scope yang divalidasi (`worktree` = git terpisah, `workspace` = git project). */
   gitScope: ApiGitScope;
+  /** Sumber lokasi git (`existing` | `clone`). */
+  gitSource: ApiGitSource;
   workspace: string | null;
   isRepo: boolean;
+  /** `false` untuk `clone`: repo project tidak dipakai sama sekali. */
+  repoRequired: boolean;
   worktreeExists: boolean;
   adoptable: boolean;
-  /** Scope `worktree`: path worktree. Scope `workspace`: folder collection. */
+  /** Scope `worktree`/`clone`: path worktree/clone. Scope `workspace`: folder collection. */
   worktreePath: string;
-  /** Folder relatif di dalam workspace (scope `workspace`), `""` untuk worktree. */
+  /** Folder relatif di dalam workspace (scope `workspace`), `""` untuk lainnya. */
   folder: string;
   branch: string;
+  /** `clone`: URL yang sudah dinormalisasi (kosong bila belum valid). */
+  cloneUrl: string;
+  cloneProtocol: ApiCloneProtocol;
   branchTakenBy: string | null;
   suggestedBranch: string | null;
   errors: string[];
@@ -143,6 +189,12 @@ export interface PreflightOptions {
   gitScope?: string;
   /** Folder relatif di dalam repo project (scope `workspace`). */
   folder?: string;
+  /** Sumber lokasi git (`existing` | `clone`). */
+  gitSource?: string;
+  /** `clone`: URL remote yang diketik user. */
+  cloneUrl?: string;
+  /** `clone`: protokol pilihan user (`ssh` | `https`). */
+  cloneProtocol?: string;
 }
 
 /**
@@ -155,13 +207,24 @@ export async function preflight(
 ): Promise<GitPreflight> {
   const collection = await local.requireCollection(projectId, collectionId);
   const gitScope = scopeOf(collection, options.gitScope);
+  const gitSource = sourceOf(collection, options.gitSource);
+  const cloneProtocol = normalizeCloneProtocol(
+    options.cloneProtocol ?? (collection.gitSource === "clone"
+      ? protocolFromUrl(collection.remoteUrl ?? "")
+      : undefined),
+  );
   const errors: string[] = [];
   let workspace: string | null = null;
   try {
     workspace = await requireWorkspace(projectId);
   } catch (error) {
-    errors.push((error as Error).message);
+    if (gitSource !== "clone") errors.push((error as Error).message);
   }
+
+  if (gitSource === "clone") {
+    return await clonePreflight(projectId, collection, workspace, errors, options, cloneProtocol);
+  }
+
   const repo = workspace ? await isGitRepo(workspace).catch(() => false) : false;
   if (workspace && !repo) {
     errors.push(
@@ -172,7 +235,7 @@ export async function preflight(
   }
 
   if (gitScope === "workspace") {
-    return await sharedPreflight(collection, workspace, repo, errors, options);
+    return await sharedPreflight(collection, workspace, repo, errors, options, cloneProtocol);
   }
 
   const branch = options.branch?.trim() || collection.branch || defaultBranch(collection.slug);
@@ -201,15 +264,70 @@ export async function preflight(
   return {
     ok: errors.length === 0,
     gitScope,
+    gitSource: "existing",
     workspace,
     isRepo: repo,
+    repoRequired: true,
     worktreeExists: target.exists,
     adoptable: target.adoptable,
     worktreePath,
     folder: "",
     branch,
+    cloneUrl: "",
+    cloneProtocol,
     branchTakenBy,
     suggestedBranch,
+    errors,
+  };
+}
+
+/**
+ * Preflight sumber `clone`: tidak menyentuh repo project.
+ * Yang divalidasi: URL (protokol + tanpa kredensial) dan folder tujuan kosong.
+ */
+async function clonePreflight(
+  projectId: string,
+  collection: ApiCollection,
+  workspace: string | null,
+  errors: string[],
+  options: PreflightOptions,
+  cloneProtocol: ApiCloneProtocol,
+): Promise<GitPreflight> {
+  const rawUrl = options.cloneUrl?.trim() ||
+    (collection.gitSource === "clone" ? collection.remoteUrl ?? "" : "");
+  const resolved = resolveCloneUrl(rawUrl, cloneProtocol);
+  if (!resolved.ok && resolved.error) errors.push(resolved.error);
+
+  const targetPath = options.worktreePath?.trim() ||
+    (collection.gitSource === "clone" && collection.worktreePath
+      ? collection.worktreePath
+      : defaultClonePath(projectId, collection.slug));
+  const target = await checkCloneTarget(workspace, targetPath).catch((error) => ({
+    ok: false,
+    exists: false,
+    empty: false,
+    error: (error as Error).message,
+  }));
+  if (!target.ok && target.error) errors.push(target.error);
+
+  return {
+    ok: errors.length === 0,
+    gitScope: "worktree",
+    gitSource: "clone",
+    workspace,
+    // Repo project tidak dipakai; tandai hijau supaya checklist tidak menyesatkan.
+    isRepo: true,
+    repoRequired: false,
+    worktreeExists: target.exists,
+    adoptable: false,
+    worktreePath: targetPath,
+    folder: "",
+    // Branch baru diketahui setelah clone selesai.
+    branch: collection.gitSource === "clone" ? collection.branch ?? "" : "",
+    cloneUrl: resolved.url,
+    cloneProtocol,
+    branchTakenBy: null,
+    suggestedBranch: null,
     errors,
   };
 }
@@ -220,6 +338,7 @@ async function sharedPreflight(
   repo: boolean,
   errors: string[],
   options: PreflightOptions,
+  cloneProtocol: ApiCloneProtocol,
 ): Promise<GitPreflight> {
   const previous = collection.gitScope === "workspace" ? collection.worktreePath : null;
   const fallback = previous && workspace && isPathInside(workspace, previous)
@@ -246,14 +365,18 @@ async function sharedPreflight(
   return {
     ok: errors.length === 0,
     gitScope: "workspace",
+    gitSource: "existing",
     workspace,
     isRepo: repo,
+    repoRequired: true,
     worktreeExists: target?.exists ?? false,
     adoptable: target?.adoptable ?? false,
     // Untuk scope `workspace`, `worktreePath` = folder collection (absolut).
     worktreePath: workspace && folder ? absoluteFolder(workspace, folder) : folder,
     folder,
     branch,
+    cloneUrl: "",
+    cloneProtocol,
     branchTakenBy: null,
     suggestedBranch: null,
     errors,
@@ -262,8 +385,9 @@ async function sharedPreflight(
 
 /**
  * Langkah apply wizard: `git worktree add` + scaffold + (opsional) commit awal
- * untuk scope `worktree`, atau scaffold folder di dalam repo project untuk scope
- * `workspace` (tanpa commit — commit milik project).
+ * untuk scope `worktree`, scaffold folder di dalam repo project untuk scope
+ * `workspace` (tanpa commit — commit milik project), atau `git clone` untuk
+ * sumber `clone`.
  */
 export async function setupGit(
   projectId: string,
@@ -271,10 +395,132 @@ export async function setupGit(
   input: ApiCollectionSetupInput,
 ): Promise<SetupResult> {
   const collection = await local.requireCollection(projectId, collectionId);
+  if (sourceOf(collection, input.gitSource) === "clone") {
+    return await setupCloneGit(projectId, collectionId, collection, input);
+  }
   if (scopeOf(collection, input.gitScope) === "workspace") {
     return await setupSharedGit(projectId, collectionId, collection, input);
   }
   return await setupWorktreeGit(projectId, collectionId, collection, input);
+}
+
+/**
+ * Tambahkan `*.local.json` ke `.gitignore` **tanpa menimpa** isi repo klon
+ * (secret/override mesin tidak boleh ikut ter-commit).
+ */
+async function ensureLocalGitignore(path: string): Promise<string[]> {
+  const file = join(path, ".gitignore");
+  const current = await Deno.readTextFile(file).catch(() => null);
+  if (current === null) {
+    await Deno.writeTextFile(file, gitStore.GITIGNORE);
+    return [".gitignore"];
+  }
+  if (/(^|\n)\*\.local\.json\s*(\n|$)/.test(current)) return [];
+  const next = current.endsWith("\n") ? `${current}*.local.json\n` : `${current}\n*.local.json\n`;
+  await Deno.writeTextFile(file, next);
+  return [".gitignore"];
+}
+
+/**
+ * Sumber `clone`: `git clone` remote (SSH/HTTPS) ke folder baru, lalu scaffold
+ * hanya bila repo belum punya `api-collection.json`. **Tidak ada commit
+ * otomatis** — perubahan menunggu tombol Commit di panel API.
+ */
+async function setupCloneGit(
+  projectId: string,
+  collectionId: string,
+  collection: ApiCollection,
+  input: ApiCollectionSetupInput,
+): Promise<SetupResult> {
+  const workspace = await projectWorkspace(projectId);
+  const cloneProtocol = normalizeCloneProtocol(
+    input.cloneProtocol ?? (collection.gitSource === "clone"
+      ? protocolFromUrl(collection.remoteUrl ?? "")
+      : undefined),
+  );
+  const resolved = resolveCloneUrl(
+    input.cloneUrl?.trim() || (collection.gitSource === "clone" ? collection.remoteUrl ?? "" : ""),
+    cloneProtocol,
+  );
+  if (!resolved.ok) {
+    throw new ApiClientError(400, "git_error", resolved.error ?? "URL clone tidak valid.");
+  }
+
+  const target = input.worktreePath?.trim() ||
+    (collection.gitSource === "clone" && collection.worktreePath
+      ? collection.worktreePath
+      : defaultClonePath(projectId, collection.slug));
+  const check = await checkCloneTarget(workspace, target);
+  if (!check.ok) {
+    throw new ApiClientError(400, "git_error", check.error ?? "Lokasi clone tidak valid.");
+  }
+
+  await ensureParentDir(target);
+  let cloned: { path: string; url: string };
+  try {
+    cloned = await cloneRepository(resolved.url, target, cloneProtocol);
+  } catch (error) {
+    throw new ApiClientError(
+      400,
+      "git_error",
+      `git clone gagal: ${(error as Error).message}`,
+    );
+  }
+
+  const branch = await currentBranch(cloned.path).catch(() => "");
+  const adopted = await gitStore.isValidCollectionDir(cloned.path);
+  let files: string[] = [];
+  if (adopted) {
+    files = await ensureLocalGitignore(cloned.path);
+  } else {
+    const scaffold = await gitStore.writeScaffold(cloned.path, {
+      name: collection.name,
+      version: 1,
+      folders: [],
+    });
+    files = scaffold.files;
+  }
+  const commit = await headCommit(cloned.path).catch(() => null);
+
+  const { updateCollectionRow } = await import("../../db/api-client.ts");
+  await updateCollectionRow(collectionId, {
+    storage: "git",
+    // Clone selalu repo sendiri di luar repo project → diperlakukan seperti worktree.
+    git_scope: "worktree",
+    git_source: "clone",
+    repo_root: cloned.path,
+    worktree_path: cloned.path,
+    branch: branch || null,
+    base_ref: branch ? `origin/${branch}` : null,
+    last_commit: commit,
+    remote_url: cloned.url,
+    allow_localhost: (input.allowLocalhost ?? collection.allowLocalhost) ? 1 : 0,
+    updated_at: new Date().toISOString(),
+  });
+
+  await record("api_collection.setup", {
+    projectId,
+    collectionId,
+    storage: "git",
+    gitScope: "worktree",
+    gitSource: "clone",
+    url: cloned.url,
+    path: cloned.path,
+  });
+
+  return {
+    collection: await local.requireCollection(projectId, collectionId),
+    worktreePath: cloned.path,
+    branch,
+    baseRef: branch ? `origin/${branch}` : "",
+    // Commit milik repo remote: tidak ada commit otomatis setelah clone.
+    commit,
+    adopted,
+    files,
+    gitScope: "worktree",
+    gitSource: "clone",
+    folder: null,
+  };
 }
 
 /** Scope `workspace`: file collection ikut repo project (tanpa commit otomatis). */
@@ -341,6 +587,7 @@ async function setupSharedGit(
   await updateCollectionRow(collectionId, {
     storage: "git",
     git_scope: "workspace",
+    git_source: "existing",
     repo_root: workspace,
     worktree_path: path,
     branch: branch || null,
@@ -370,6 +617,7 @@ async function setupSharedGit(
     adopted: adopting,
     files,
     gitScope: "workspace",
+    gitSource: "existing",
     folder,
   };
 }
@@ -480,6 +728,7 @@ async function setupWorktreeGit(
   await updateCollectionRow(collectionId, {
     storage: "git",
     git_scope: "worktree",
+    git_source: "existing",
     repo_root: workspace,
     worktree_path: added.path,
     branch,
@@ -509,6 +758,7 @@ async function setupWorktreeGit(
     adopted: adopting,
     files,
     gitScope: "worktree",
+    gitSource: "existing",
     folder: null,
   };
 }
@@ -582,11 +832,12 @@ export interface MigrateResult {
 
 /**
  * Migrasi dua arah.
- * - `local → git`: setup (worktree **atau** folder repo project) lalu tulis
- *   semua request/environment + commit (hanya scope `worktree`).
+ * - `local → git`: setup (worktree / folder repo project / clone) lalu tulis
+ *   semua request/environment + commit (hanya scope `worktree` non-clone).
  * - `git → local`: impor file ke SQLite, lalu:
  *   - scope `worktree` → **hapus worktree** (`worktree remove` + `prune`)
  *     sesuai keputusan #8,
+ *   - sumber `clone` → hapus folder clone (repo sendiri di luar project),
  *   - scope `workspace` → folder repo project dibiarkan (file milik project;
  *     penghapusan hanya terjadi saat collection dihapus).
  */
@@ -617,8 +868,12 @@ export async function migrate(
     const next = await local.requireCollection(projectId, collectionId);
     const count = await copyLocalToGit(next);
     let commit: string | null = setup.commit;
-    // Scope `workspace` tidak melakukan commit: perubahan menunggu panel Git project.
-    if (setup.gitScope === "worktree" && setupInput.initialCommit !== false) {
+    // Scope `workspace` & sumber `clone` tidak melakukan commit otomatis:
+    // perubahan menunggu panel Git project / tombol Commit panel API.
+    if (
+      setup.gitScope === "worktree" && setup.gitSource === "existing" &&
+      setupInput.initialCommit !== false
+    ) {
       commit = await commitAll(
         setup.worktreePath,
         `chore(api): migrate ${count} request ke git`,
@@ -639,6 +894,7 @@ export async function migrate(
       collectionId,
       direction: "local_to_git",
       gitScope: setup.gitScope,
+      gitSource: setup.gitSource,
       requests: count,
     });
     return {
@@ -654,16 +910,33 @@ export async function migrate(
   const worktreePath = collection.worktreePath;
   const repoRoot = collection.repoRoot;
   const shared = collection.gitScope === "workspace";
-  if (!shared && worktreePath && repoRoot) {
-    await worktreeRemove(repoRoot, worktreePath).catch(() => {});
-    await worktreePrune(repoRoot).catch(() => {});
+  const clone = sourceOf(collection) === "clone";
+  let removed: string | null = null;
+  if (clone && worktreePath) {
+    // Clone = repo sendiri di luar project: cukup hapus foldernya, tidak ada
+    // worktree yang perlu di-`prune` di repo project.
+    const workspace = await projectWorkspace(projectId).catch(() => null);
+    const inside = workspace ? isPathInside(workspace, worktreePath) : false;
+    if (!inside) {
+      const ok = await Deno.remove(worktreePath, { recursive: true })
+        .then(() => true)
+        .catch(() => false);
+      if (ok) removed = worktreePath;
+    }
   } else if (!shared && worktreePath) {
-    await Deno.remove(worktreePath, { recursive: true }).catch(() => {});
+    if (repoRoot) {
+      await worktreeRemove(repoRoot, worktreePath).catch(() => {});
+      await worktreePrune(repoRoot).catch(() => {});
+    } else {
+      await Deno.remove(worktreePath, { recursive: true }).catch(() => {});
+    }
+    removed = worktreePath;
   }
   const { updateCollectionRow } = await import("../../db/api-client.ts");
   await updateCollectionRow(collectionId, {
     storage: "local",
     git_scope: DEFAULT_GIT_SCOPE,
+    git_source: DEFAULT_GIT_SOURCE,
     repo_root: null,
     worktree_path: null,
     branch: null,
@@ -676,14 +949,15 @@ export async function migrate(
     collectionId,
     direction: "git_to_local",
     gitScope: shared ? "workspace" : "worktree",
+    gitSource: clone ? "clone" : "existing",
     requests: count,
-    worktreeRemoved: shared ? null : worktreePath,
+    worktreeRemoved: removed,
   });
   return {
     collection: await local.requireCollection(projectId, collectionId),
     direction: "git_to_local",
     requests: count,
-    worktreeRemoved: shared ? null : worktreePath,
+    worktreeRemoved: removed,
     preservedPath: shared ? worktreePath : null,
     commit: null,
   };
@@ -700,11 +974,17 @@ export interface CollectionGitStatus {
   health: "ok" | "missing" | "detached";
   /** `workspace` → status dibaca dari repo project (file difilter ke folder collection). */
   gitScope: ApiGitScope;
+  /** `clone` → repo sendiri hasil clone (boleh ganti branch dari panel API). */
+  gitSource: ApiGitSource;
 }
 
 const SHARED_COMMIT_MESSAGE =
   "Collection ini memakai git project. Commit/push lewat panel Git project " +
   "(tombol commit/push panel API hanya untuk scope worktree).";
+
+const SHARED_BRANCH_MESSAGE =
+  "Collection ini memakai git project: ganti branch lewat panel Git project, " +
+  "bukan dari panel API.";
 
 export async function collectionGitStatus(
   projectId: string,
@@ -715,6 +995,7 @@ export async function collectionGitStatus(
     throw new ApiClientError(400, "git_error", "Collection ini bukan mode git.");
   }
   const gitScope = normalizeGitScope(collection.gitScope);
+  const gitSource = sourceOf(collection);
   const path = collection.worktreePath;
   const stat = await Deno.stat(path).catch(() => null);
   if (!stat?.isDirectory) {
@@ -728,6 +1009,7 @@ export async function collectionGitStatus(
       worktreePath: path,
       health: "missing",
       gitScope,
+      gitSource,
     };
   }
 
@@ -745,6 +1027,7 @@ export async function collectionGitStatus(
         worktreePath: path,
         health: "missing",
         gitScope,
+        gitSource,
       };
     }
     const rel = normalizeRelPath(path.startsWith(repoPath) ? path.slice(repoPath.length) : "");
@@ -763,6 +1046,7 @@ export async function collectionGitStatus(
       worktreePath: path,
       health: status.branch === "HEAD" ? "detached" : "ok",
       gitScope,
+      gitSource,
     };
   }
 
@@ -782,6 +1066,7 @@ export async function collectionGitStatus(
     worktreePath: path,
     health,
     gitScope,
+    gitSource,
   };
 }
 
@@ -856,15 +1141,160 @@ export async function pushCollection(
   return { branch, output };
 }
 
+// ---------------------------------------------------------------------------
+// Branch (setelah setup): daftar + pindah branch
+// ---------------------------------------------------------------------------
+
+export interface BranchListResult {
+  current: string;
+  detached: boolean;
+  dirtyCount: number;
+  /** `false` bila branch tidak boleh diganti dari panel API (git project / dirty). */
+  canSwitch: boolean;
+  reason: string | null;
+  local: Array<{ name: string; current: boolean }>;
+  remote: Array<{ name: string; shortName: string; remote: string }>;
+  gitScope: ApiGitScope;
+  gitSource: ApiGitSource;
+}
+
+/**
+ * Daftar branch collection untuk pemilih branch di panel API.
+ *
+ * Hanya relevan untuk worktree/clone (repo sendiri). Scope `workspace` memakai
+ * repo project → ganti branch dilakukan di panel Git project, jadi
+ * `canSwitch: false` beserta alasannya.
+ */
+export async function listCollectionBranches(
+  projectId: string,
+  collectionId: string,
+): Promise<BranchListResult> {
+  const collection = await local.requireCollection(projectId, collectionId);
+  if (collection.storage !== "git" || !collection.worktreePath) {
+    throw new ApiClientError(400, "git_error", "Collection ini bukan mode git.");
+  }
+  const path = collection.worktreePath;
+  const exists = await Deno.stat(path).then((stat) => stat.isDirectory).catch(() => false);
+  if (!exists) {
+    throw new ApiClientError(
+      400,
+      "git_error",
+      "Folder collection tidak ditemukan. Jalankan Repair / Setup Git dulu.",
+    );
+  }
+
+  const gitScope = normalizeGitScope(collection.gitScope);
+  const gitSource = sourceOf(collection);
+  const status = await getStatus(path).catch(() => null);
+  const dirtyCount = status
+    ? status.staged.length + status.unstaged.length + status.untracked.length
+    : 0;
+  const detached = !status || status.branch === "HEAD";
+  const localBranches = await listBranches(path).catch(() => []);
+  const remoteBranches = await listRemoteBranches(path).catch(() => []);
+
+  const reason = gitScope === "workspace"
+    ? SHARED_BRANCH_MESSAGE
+    : dirtyCount > 0
+    ? `Ada ${dirtyCount} file belum di-commit. Commit dulu sebelum pindah branch.`
+    : null;
+
+  return {
+    current: status?.branch ?? collection.branch ?? "",
+    detached,
+    dirtyCount,
+    canSwitch: reason === null,
+    reason,
+    local: localBranches,
+    remote: remoteBranches,
+    gitScope,
+    gitSource,
+  };
+}
+
+export interface CheckoutResult {
+  branch: string;
+  commit: string | null;
+  created: boolean;
+}
+
+/**
+ * Pindah branch worktree/clone collection (setelah setup).
+ *
+ * Aturan: worktree/clone harus bersih (tidak ada perubahan belum di-commit) dan
+ * bukan scope `workspace` (repo project). Branch remote otomatis dibuat sebagai
+ * branch lokal yang tracking (`git checkout -b x --track origin/x`).
+ */
+export async function checkoutCollectionBranch(
+  projectId: string,
+  collectionId: string,
+  name: string,
+  create = false,
+): Promise<CheckoutResult> {
+  const collection = await local.requireCollection(projectId, collectionId);
+  if (collection.storage !== "git" || !collection.worktreePath) {
+    throw new ApiClientError(400, "git_error", "Collection ini bukan mode git.");
+  }
+  if (normalizeGitScope(collection.gitScope) === "workspace") {
+    throw new ApiClientError(400, "git_error", SHARED_BRANCH_MESSAGE);
+  }
+  const path = collection.worktreePath;
+  const branch = name.trim();
+  if (!branch) throw new ApiClientError(400, "invalid_input", "Nama branch wajib diisi.");
+  if (branch.startsWith("-") || branch.includes("..")) {
+    throw new ApiClientError(400, "invalid_input", "Nama branch tidak valid.");
+  }
+
+  const status = await getStatus(path).catch(() => null);
+  const dirty = status
+    ? status.staged.length + status.unstaged.length + status.untracked.length
+    : 0;
+  if (dirty > 0) {
+    throw new ApiClientError(
+      400,
+      "git_error",
+      `Ada ${dirty} file belum di-commit. Commit atau buang perubahannya sebelum pindah branch.`,
+    );
+  }
+
+  try {
+    if (create) await createBranch(path, branch, true);
+    else await checkoutBranch(path, branch);
+  } catch (error) {
+    throw new ApiClientError(400, "git_error", (error as Error).message);
+  }
+
+  const current = await currentBranch(path).catch(() => branch);
+  const commit = await headCommit(path).catch(() => null);
+  const { updateCollectionRow } = await import("../../db/api-client.ts");
+  await updateCollectionRow(collectionId, {
+    branch: current,
+    last_commit: commit,
+    updated_at: new Date().toISOString(),
+  });
+  await record("api_collection.git_checkout", {
+    projectId,
+    collectionId,
+    branch: current,
+    created: create,
+  });
+  return { branch: current, commit, created: create };
+}
+
 export interface RepairResult {
   repaired: boolean;
-  action: "readded" | "pruned" | "noop";
+  action: "readded" | "pruned" | "noop" | "recloned";
   worktreePath: string | null;
   branch: string | null;
   commit: string | null;
 }
 
-/** Worktree hilang/detached → prune lalu re-add dari branch (data di git). */
+/**
+ * Repair collection mode git:
+ * - sumber `clone` → clone ulang dari remote (folder hilang) atau noop bila sehat,
+ * - scope `worktree` → prune lalu re-add worktree dari branch (data di git),
+ * - scope `workspace` → tidak ada worktree; jalankan Setup Git lagi.
+ */
 export async function repairCollection(
   projectId: string,
   collectionId: string,
@@ -881,6 +1311,10 @@ export async function repairCollection(
         "Jalankan Setup Git lagi bila folder collection hilang.",
     );
   }
+  if (sourceOf(collection) === "clone") {
+    return await repairCloneCollection(projectId, collectionId, collection);
+  }
+
   const workspace = await requireWorkspace(projectId);
   const worktreePath = collection.worktreePath ??
     defaultWorktreePath(projectId, collection.slug);
@@ -931,6 +1365,81 @@ export async function repairCollection(
     repaired: true,
     action: "readded",
     worktreePath: added.path,
+    branch,
+    commit,
+  };
+}
+
+/** Sumber `clone`: repair = clone ulang dari remote tersimpan. */
+async function repairCloneCollection(
+  projectId: string,
+  collectionId: string,
+  collection: ApiCollection,
+): Promise<RepairResult> {
+  const path = collection.worktreePath ?? defaultClonePath(projectId, collection.slug);
+  const exists = await Deno.stat(path).then((stat) => stat.isDirectory).catch(() => false);
+  if (exists) {
+    const status = await getStatus(path).catch(() => null);
+    if (status && status.branch !== "HEAD") {
+      return {
+        repaired: false,
+        action: "noop",
+        worktreePath: path,
+        branch: status.branch,
+        commit: await headCommit(path).catch(() => null),
+      };
+    }
+  }
+
+  const remote = collection.remoteUrl?.trim();
+  if (!remote) {
+    throw new ApiClientError(
+      400,
+      "git_error",
+      "Remote URL clone tidak tersimpan. Jalankan Setup Git lagi dengan URL clone.",
+    );
+  }
+  const workspace = await projectWorkspace(projectId).catch(() => null);
+  const check = await checkCloneTarget(workspace, path);
+  if (!check.ok) {
+    // Folder ada tapi tidak sehat (detached) / tidak kosong → hapus lalu clone ulang.
+    if (exists) await Deno.remove(path, { recursive: true }).catch(() => {});
+    const retry = await checkCloneTarget(workspace, path);
+    if (!retry.ok) {
+      throw new ApiClientError(400, "git_error", retry.error ?? "Lokasi clone tidak valid.");
+    }
+  }
+
+  await ensureParentDir(path);
+  const cloned = await cloneRepository(remote, path, protocolFromUrl(remote)).catch((error) => {
+    throw new ApiClientError(
+      400,
+      "git_error",
+      `Clone ulang gagal: ${(error as Error).message}`,
+    );
+  });
+  const branch = await currentBranch(cloned.path).catch(() => collection.branch ?? "");
+  const commit = await headCommit(cloned.path).catch(() => null);
+  const { updateCollectionRow } = await import("../../db/api-client.ts");
+  await updateCollectionRow(collectionId, {
+    repo_root: cloned.path,
+    worktree_path: cloned.path,
+    branch: branch || null,
+    base_ref: branch ? `origin/${branch}` : null,
+    last_commit: commit,
+    remote_url: cloned.url,
+    updated_at: new Date().toISOString(),
+  });
+  await record("api_collection.git_repair", {
+    projectId,
+    collectionId,
+    worktreePath: cloned.path,
+    gitSource: "clone",
+  });
+  return {
+    repaired: true,
+    action: "recloned",
+    worktreePath: cloned.path,
     branch,
     commit,
   };

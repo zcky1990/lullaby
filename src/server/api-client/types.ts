@@ -6,9 +6,9 @@
  * dan komponen UI — jangan mengubah nama field tanpa memperbarui keduanya.
  */
 import type { ApiAuthInput, ApiBodyInput, ApiKeyValueInput } from "../../config/schema-api.ts";
-import type { ApiCollectionRow, ApiGitScope } from "../../db/api-client.ts";
+import type { ApiCollectionRow, ApiGitScope, ApiGitSource } from "../../db/api-client.ts";
 
-export type { ApiGitScope };
+export type { ApiGitScope, ApiGitSource };
 
 export interface ApiCollection {
   id: string;
@@ -24,6 +24,11 @@ export interface ApiCollection {
    * Opsional supaya objek collection lama/uji tetap valid (dianggap `worktree`).
    */
   gitScope?: ApiGitScope;
+  /**
+   * Bagaimana lokasi git diisi: `existing` (default) atau `clone` (hasil
+   * `git clone` remote — repo sendiri, branch mengikuti clone).
+   */
+  gitSource?: ApiGitSource;
   repoRoot: string | null;
   worktreePath: string | null;
   branch: string | null;
@@ -102,6 +107,7 @@ export function serializeCollection(row: ApiCollectionRow): ApiCollection {
     slug: row.slug,
     storage: row.storage,
     gitScope: row.git_scope === "workspace" ? "workspace" : "worktree",
+    gitSource: row.git_source === "clone" ? "clone" : "existing",
     repoRoot: row.repo_root,
     worktreePath: row.worktree_path,
     branch: row.branch,
@@ -119,6 +125,16 @@ export function usesProjectGit(
   collection: Pick<ApiCollection, "storage" | "gitScope">,
 ): boolean {
   return collection.storage === "git" && collection.gitScope === "workspace";
+}
+
+/**
+ * `true` bila lokasi git collection adalah **hasil `git clone`** (repo sendiri).
+ * Berbeda dari worktree: repair = clone ulang, migrasi ke lokal menghapus folder.
+ */
+export function isCloneCollection(
+  collection: Pick<ApiCollection, "storage" | "gitSource">,
+): boolean {
+  return collection.storage === "git" && collection.gitSource === "clone";
 }
 
 /** `true` bila variabel ini harus dienkripsi (nilai rahasia). */

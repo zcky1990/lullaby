@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 /**
- * Guard UI Menu API (regresi dua bug yang pernah dilaporkan):
+ * Guard UI Menu API (regresi bug yang pernah dilaporkan):
  *
  * 1. **Teks panjang keluar dari dialog** — semua `DialogContent` Menu API wajib
  *    dibatasi tinggi (`max-h-[calc(100dvh-2rem)]`) + `overflow-hidden`, isinya
@@ -17,6 +17,10 @@ import { describe, expect, it } from "vitest";
  * 4. **Pemilih folder** — input path worktree dan folder repo project punya
  *    tombol browse ke dialog folder native, dan hasil pilihan langsung
  *    divalidasi ulang (preflight) tanpa menutup dialog.
+ * 5. **Sumber clone** — wizard punya dropdown sumber (`existing`/`clone`),
+ *    pilihan protokol SSH/HTTPS + input URL clone, dan folder tujuan clone
+ *    divalidasi sebelum setup. Panel wajib menampilkan badge `clone` dan tombol
+ *    ganti branch (dialog branch di-`lazy()`).
  *
  * Path dicari dari cwd (`web/` atau root repo) seperti test guard lain supaya
  * tidak bergantung pada `import.meta.url` di jsdom.
@@ -29,6 +33,7 @@ const DIALOGS = [
   "components/api/ApiGitSetupDialog.tsx",
   "components/api/ApiEnvironmentDialog.tsx",
   "components/api/ApiImportDialog.tsx",
+  "components/api/ApiBranchesDialog.tsx",
 ] as const;
 
 describe("Menu API: dialog tidak meluber", () => {
@@ -47,9 +52,10 @@ describe("Menu API: dialog tidak meluber", () => {
     }
   });
 
-  it("path/stack panjang di dialog setup & import di-break", () => {
+  it("path/stack/branch panjang di dialog setup, import & branch di-break", () => {
     expect(read("components/api/ApiGitSetupDialog.tsx")).toContain("break-all");
     expect(read("components/api/ApiImportDialog.tsx")).toContain("break-all");
+    expect(read("components/api/ApiBranchesDialog.tsx")).toContain("break-all");
   });
 
   it("modal commit di panel ikut dibatasi", () => {
@@ -153,7 +159,7 @@ describe("Menu API: browse folder di wizard setup", () => {
     // Di browser biasa (tanpa binding) tombolnya disabled + dijelaskan.
     expect(setupDialog).toContain('t("api.setup.browseUnsupported")');
     expect(setupDialog).toContain("disabled={!pickable || picking}");
-    // Satu tombol untuk path worktree, satu untuk folder di repo project.
+    // Satu tombol untuk path worktree/clone, satu untuk folder di repo project.
     expect((setupDialog.match(/<FolderOpen/g) ?? []).length).toBe(2);
     expect(setupDialog).toContain("pickWorktreePath");
     expect(setupDialog).toContain("pickSharedFolder");
@@ -162,6 +168,7 @@ describe("Menu API: browse folder di wizard setup", () => {
   it("judul dialog menyebut apa yang dipilih + folder awal dikirim", () => {
     expect(setupDialog).toContain('t("api.setup.pickWorktreeTitle")');
     expect(setupDialog).toContain('t("api.setup.pickFolderTitle")');
+    expect(setupDialog).toContain('t("api.setup.pickCloneTitle")');
     expect(setupDialog).toContain("worktreePath || preflight?.worktreePath");
     expect(setupDialog).toContain("preflight?.workspace ?? preflight?.worktreePath");
   });
@@ -183,5 +190,60 @@ describe("Menu API: browse folder di wizard setup", () => {
   it("folder di luar workspace ditolak sebelum dikirim ke server", () => {
     expect(setupDialog).toContain("toWorkspaceRelativePath(");
     expect(setupDialog).toContain("api.setup.folderOutsideWorkspace");
+  });
+});
+
+describe("Menu API: sumber clone (git clone SSH/HTTPS)", () => {
+  const setupDialog = read("components/api/ApiGitSetupDialog.tsx");
+  const panel = read("components/api/ApiPanel.tsx");
+  const branchesDialog = read("components/api/ApiBranchesDialog.tsx");
+
+  it("wizard punya dropdown sumber existing vs clone", () => {
+    expect(setupDialog).toContain('t("api.setup.source")');
+    expect(setupDialog).toContain("<Select");
+    expect(setupDialog).toContain('value="existing"');
+    expect(setupDialog).toContain('value="clone"');
+    expect(setupDialog).toContain("changeSource");
+    expect(setupDialog).toContain('t("api.setup.source.cloneHint")');
+  });
+
+  it("clone menyediakan pilihan protokol SSH/HTTPS dan input URL", () => {
+    expect(setupDialog).toContain("ApiCloneProtocol[]");
+    expect(setupDialog).toContain('["ssh", \"https\"]');
+    expect(setupDialog).toContain("api.setup.cloneProtocol.${protocol}");
+    expect(setupDialog).toContain('t("api.setup.cloneUrl")');
+    expect(setupDialog).toContain("changeCloneUrl");
+    expect(setupDialog).toContain("cloneUrlError(");
+    expect(setupDialog).toContain("cloneUrlPlaceholder(");
+    // Pesan error kredensial/protokol tersedia di kamus.
+    expect(setupDialog).toContain("api.setup.cloneUrlCredentials");
+    expect(setupDialog).toContain("api.setup.cloneUrlProtocol");
+  });
+
+  it("branch mengikuti hasil clone dan bisa diganti setelah setup", () => {
+    expect(setupDialog).toContain('t("api.setup.cloneBranchAuto")');
+    expect(setupDialog).toContain('t("api.setup.clonePreviewNote")');
+    // Clone tidak meminta branch/base ref/commit awal.
+    expect(setupDialog).toContain("branch: shared || clone ? undefined : branch || undefined");
+    expect(setupDialog).toContain("initialCommit: shared || clone ? false : initialCommit");
+    // Panel: tombol branch membuka dialog branch untuk worktree/clone.
+    expect(panel).toContain("canSwitchBranch(collection, health)");
+    expect(panel).toContain("setBranchesFor(collection.id)");
+    expect(panel).toContain('import("@/components/api/ApiBranchesDialog")');
+    expect(panel).toContain('t("api.panel.switchBranch")');
+    expect(branchesDialog).toContain("checkoutGitBranch(");
+    expect(branchesDialog).toContain('t("api.branch.create")');
+  });
+
+  it("panel menandai collection hasil clone", () => {
+    expect(panel).toContain("isCloneCollection(collection)");
+    expect(panel).toContain('t("api.panel.clone")');
+    expect(panel).toContain("collection.remoteUrl");
+  });
+
+  it("folder tujuan clone wajib kosong (pesan khusus)", () => {
+    expect(setupDialog).toContain("api.setup.cloneTarget");
+    expect(setupDialog).toContain("api.setup.cloneTargetNotEmpty");
+    expect(setupDialog).toContain('cloneProtocol: clone ? cloneProtocol : undefined');
   });
 });

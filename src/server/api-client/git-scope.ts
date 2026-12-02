@@ -1,20 +1,31 @@
 /**
- * Model + helper **scope git** untuk collection Menu API.
+ * Model + helper **scope & sumber git** untuk collection Menu API.
  *
- * Ada dua pilihan saat Setup Git:
- * - `worktree`  → git **berbeda** dari project: worktree terpisah di luar repo
+ * Scope (di mana file collection hidup):
+ * - `worktree`  → git **berbeda** dari project: worktree/folder di luar repo
  *   (branch `api/<slug>`), panel API punya tombol Commit/Push sendiri.
  * - `workspace` → git **sama** dengan project: file collection hidup di folder
  *   `api-collections/<slug>` di dalam repo project dan ikut commit/push project
  *   (panel API menyembunyikan Commit/Push/Repair).
  *
- * Modul ini murni (tanpa Deno/React) supaya dipakai di server dan di test.
+ * Sumber (bagaimana lokasi git diisi di wizard):
+ * - `existing` → folder/worktree yang sudah ada (atau dibuat baru),
+ * - `clone`    → `git clone` repository API dari remote (SSH/HTTPS); branch
+ *   mengikuti hasil clone dan bisa diganti setelah setup.
+ *
+ * Modul ini dipakai server + test; helper URL memakai satu sumber kebenaran
+ * `normalizeCloneUrl` dari `src/integrations/git.ts`.
  */
 import { isPathInside } from "../../fs/paths-root.ts";
+import { normalizeCloneUrl } from "../../integrations/git.ts";
 
 export type ApiGitScope = "worktree" | "workspace";
+export type ApiGitSource = "existing" | "clone";
+export type ApiCloneProtocol = "ssh" | "https";
 
 export const DEFAULT_GIT_SCOPE: ApiGitScope = "worktree";
+export const DEFAULT_GIT_SOURCE: ApiGitSource = "existing";
+export const DEFAULT_CLONE_PROTOCOL: ApiCloneProtocol = "https";
 
 /** Folder default collection saat memakai git project (relatif ke workspace). */
 export function defaultCollectionFolder(collectionSlug: string): string {
@@ -23,6 +34,14 @@ export function defaultCollectionFolder(collectionSlug: string): string {
 
 export function normalizeGitScope(value: unknown): ApiGitScope {
   return value === "workspace" ? "workspace" : DEFAULT_GIT_SCOPE;
+}
+
+export function normalizeGitSource(value: unknown): ApiGitSource {
+  return value === "clone" ? "clone" : DEFAULT_GIT_SOURCE;
+}
+
+export function normalizeCloneProtocol(value: unknown): ApiCloneProtocol {
+  return value === "ssh" ? "ssh" : DEFAULT_CLONE_PROTOCOL;
 }
 
 export interface SharedTargetCheck {
@@ -126,4 +145,135 @@ export function isDiscardableSharedFolder(
   const folder = folderPath.replace(/\/+$/, "");
   if (workspace === folder) return false;
   return isPathInside(workspace, folder);
+}
+
+// ---------------------------------------------------------------------------
+// Sumber clone (Setup Git → "clone dari git remote")
+// ---------------------------------------------------------------------------
+
+export interface CloneTargetCheck {
+  ok: boolean;
+  exists: boolean;
+  empty: boolean;
+  error?: string;
+}
+
+async function dirEntries(path: string): Promise<string[]> {
+  const out: string[] = [];
+  for await (const entry of Deno.readDir(path)) {
+    if (entry.name === ".DS_Store") continue;
+    out.push(entry.name);
+  }
+  return out;
+}
+
+/**
+ * Validasi folder tujuan `git clone`:
+ * - di luar workspace project (jangan menanam repo di dalam repo project),
+ * - belum ada atau kosong (`git clone` menolak folder berisi; adopsi tidak
+ *   berlaku di sini karena isi folder akan ditimpa clone).
+ */
+export async function checkCloneTarget(
+  workspacePath: string | null,
+  targetPath: string,
+): Promise<CloneTargetCheck> {
+  const target = targetPath.trim().replace(/\/+$/, "");
+  if (!target) {
+    return { ok: false, exists: false, empty: false, error: "Folder tujuan clone wajib diisi." };
+  }
+  if (workspacePath && isPathInside(workspacePath, target)) {
+    return {
+      ok: false,
+      exists: false,
+      empty: false,
+      error: "Folder clone tidak boleh di dalam workspace project. " +
+        "Clone selalu memakai repo sendiri di luar repo project.",
+    };
+  }
+  if (workspacePath && isPathInside(target, workspacePath)) {
+    return {
+      ok: false,
+      exists: false,
+      empty: false,
+      error: "Folder clone tidak boleh menjadi parent workspace project.",
+    };
+  }
+
+  const stat = await Deno.stat(target).catch(() => null);
+  if (!stat) return { ok: true, exists: false, empty: true };
+  if (!stat.isDirectory) {
+    return {
+      ok: false,
+      exists: true,
+      empty: false,
+      error: `Folder tujuan clone bukan direktori: ${target}`,
+    };
+  }
+  const entries = await dirEntries(target).catch(() => []);
+  if (entries.length === 0) return { ok: true, exists: true, empty: true };
+  return {
+    ok: false,
+    exists: true,
+    empty: false,
+    error: `Folder tujuan clone harus kosong (ada: ${entries.slice(0, 5).join(", ")}). ` +
+      "Pilih folder lain.",
+  };
+}
+
+/**
+ * `true` bila URL memuat kredensial (`user:token@host`). Token tidak pernah
+ * disimpan aplikasi, jadi lebih aman ditolak dengan pesan jelas daripada
+ * di-strip diam-diam (clone lalu gagal auth tanpa sebab yang kelihatan).
+ */
+export function hasEmbeddedCredentials(url: string): boolean {
+  const raw = url.trim();
+  if (!/^(https?|git|ssh):\/\//i.test(raw)) return false;
+  const authority = raw.slice(raw.indexOf("//") + 2).split("/")[0] ?? "";
+  const at = authority.lastIndexOf("@");
+  if (at < 0) return false;
+  return authority.slice(0, at).includes(":");
+}
+
+export interface CloneUrlResult {
+  ok: boolean;
+  /** URL yang sudah dinormalisasi ke protokol terpilih (aman untuk `git clone`). */
+  url: string;
+  error?: string;
+}
+
+/**
+ * Validasi + normalisasi URL clone ke protokol terpilih.
+ *
+ * Contoh: `org/repo` + `https` → `https://github.com/org/repo.git`,
+ * `https://github.com/org/repo` + `ssh` → `git@github.com:org/repo.git`.
+ */
+export function resolveCloneUrl(value: string, protocol: unknown): CloneUrlResult {
+  const raw = value.trim();
+  const mode = normalizeCloneProtocol(protocol);
+  if (!raw) return { ok: false, url: "", error: "URL clone wajib diisi." };
+  if (hasEmbeddedCredentials(raw)) {
+    return {
+      ok: false,
+      url: "",
+      error: "Jangan menempelkan token/kredensial di URL. " +
+        "Pakai git credential helper atau SSH key supaya kredensial tidak tersimpan.",
+    };
+  }
+  try {
+    const url = normalizeCloneUrl(raw, mode);
+    return { ok: true, url };
+  } catch (error) {
+    return {
+      ok: false,
+      url: "",
+      error: `${(error as Error).message} Contoh: ${
+        mode === "ssh" ? "git@github.com:org/repo.git" : "https://github.com/org/repo.git"
+      }`,
+    };
+  }
+}
+
+/** Protokol yang tersirat dari URL remote (dipakai saat repair/re-clone). */
+export function protocolFromUrl(url: string): ApiCloneProtocol {
+  return /^(git@|ssh:\/\/)/i.test(url.trim()) ? "ssh" : DEFAULT_CLONE_PROTOCOL;
 }

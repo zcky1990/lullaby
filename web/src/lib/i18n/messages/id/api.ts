@@ -25,6 +25,8 @@ export const api: MessageDict = {
   "api.panel.gitProject": "git project",
   "api.panel.commitViaProject":
     "Collection ini memakai git project — commit/push lewat panel Git project.",
+  "api.panel.clone": "clone",
+  "api.panel.switchBranch": "Ganti branch collection",
   "api.storage.local": "lokal",
   "api.storage.git": "git",
   "api.health.missing": "worktree hilang",
@@ -83,6 +85,37 @@ export const api: MessageDict = {
   "api.setup.step2": "Lokasi",
   "api.setup.step3": "Pratinjau",
   "api.setup.step4": "Terapkan",
+  "api.setup.source": "Sumber collection",
+  "api.setup.source.existing": "Buka folder/worktree lokal yang ada",
+  "api.setup.source.clone": "Clone dari git remote",
+  "api.setup.source.existingHint":
+    "Pakai folder yang sudah ada di mesin ini: pilih git project (sama) atau worktree terpisah (beda).",
+  "api.setup.source.cloneHint":
+    "Ambil collection langsung dari repository git lewat git clone. Branch mengikuti hasil clone.",
+  "api.setup.cloneProtocol": "Protokol clone",
+  "api.setup.cloneProtocol.ssh": "SSH (git@host:org/repo.git)",
+  "api.setup.cloneProtocol.https": "HTTPS (https://host/org/repo.git)",
+  "api.setup.cloneUrl": "URL repository",
+  "api.setup.cloneUrlRequired": "URL repository wajib diisi.",
+  "api.setup.cloneUrlCredentials":
+    "Jangan menempelkan token/kredensial di URL — pakai SSH key atau git credential helper.",
+  "api.setup.cloneUrlProtocol": "URL tidak cocok dengan protokol yang dipilih.",
+  "api.setup.cloneUrlInvalid":
+    "URL repository tidak valid. Contoh: git@github.com:org/repo.git atau https://github.com/org/repo.git.",
+  "api.setup.cloneUrlHint.ssh":
+    "Kunci SSH dibaca dari ~/.ssh (agent/credential helper git). Token tidak disimpan aplikasi.",
+  "api.setup.cloneUrlHint.https":
+    "Kredensial HTTPS dipakai dari git credential helper. Token tidak disimpan aplikasi.",
+  "api.setup.cloneTarget": "Folder tujuan clone",
+  "api.setup.cloneTargetNotEmpty":
+    "Folder tujuan clone harus kosong — pakai subfolder ini:",
+  "api.setup.cloneBranchAuto":
+    "Branch mengikuti hasil clone (default branch remote). Setelah setup, branch bisa diganti dari panel API.",
+  "api.setup.cloneRepoSeparate":
+    "Clone selalu memakai repo sendiri di luar repo project — Commit/Push tetap dari panel API.",
+  "api.setup.clonePreviewNote":
+    "Isi folder diambil dari repository remote. Scaffold hanya dibuat bila repo belum punya api-collection.json, dan tidak ada commit otomatis.",
+  "api.setup.pickCloneTitle": "Pilih folder tujuan clone API",
   "api.setup.scope": "Sumber git",
   "api.setup.scope.worktree": "Worktree terpisah (git berbeda)",
   "api.setup.scope.workspace": "Pakai git project ini (sama)",
@@ -133,6 +166,16 @@ export const api: MessageDict = {
   "api.setup.migrateToGit": "Migrasi ke git (worktree baru)",
   "api.setup.migrateWarning":
     "Migrasi ke lokal akan mengimpor file lalu menghapus worktree dari disk.",
+  "api.branch.title": "Branch collection",
+  "api.branch.current": "Branch aktif: {branch}",
+  "api.branch.local": "Branch lokal",
+  "api.branch.remote": "Branch remote (dibuat sebagai tracking)",
+  "api.branch.new": "Branch baru",
+  "api.branch.create": "Buat branch baru",
+  "api.branch.createSubmit": "Buat & pindah",
+  "api.branch.active": "aktif",
+  "api.branch.detached": "HEAD detached — pilih branch untuk kembali ke branch normal.",
+  "api.branch.empty": "Belum ada branch lokal.",
   "api.commit.title": "Commit collection",
   "api.commit.message": "Pesan commit",
   "api.commit.submit": "Commit",

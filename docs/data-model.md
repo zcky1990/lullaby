@@ -162,7 +162,8 @@ idempotent, dipanggil dari bootstrap). Tidak ada tabel riwayat/response.
 
 ```sql
 api_collections(id PK, project_id, name, slug, storage CHECK IN ('local','git'),
-                git_scope TEXT NOT NULL DEFAULT 'worktree',  -- 'worktree' | 'workspace'
+                git_scope TEXT NOT NULL DEFAULT 'worktree',   -- 'worktree' | 'workspace'
+                git_source TEXT NOT NULL DEFAULT 'existing',  -- 'existing' | 'clone'
                 repo_root, worktree_path, branch, base_ref, last_commit, remote_url,
                 allow_localhost INT, created_at, updated_at, UNIQUE(project_id, slug))
 api_requests(id PK, collection_id, folder_path, slug, name, method, url,
@@ -175,11 +176,16 @@ api_environments(id PK, collection_id, name, variables TEXT, is_default INT,
 - Nilai variabel `secret` disimpan sebagai `enc:v1:` (`src/secrets/fields.ts`);
   read ke klien dimask.
 - Isi collection mode `git` **tidak** ada di SQLite (hanya metadata di
-  `api_collections`); lokasi filenya tergantung `git_scope`:
-  - `worktree` → `{appDataDir}/worktrees/<projectId>/<slug>` (di luar repo project),
-  - `workspace` → `<workspace>/api-collections/<slug>` (di dalam repo project, ikut
-    commit/push project).
-- `git_scope` ditambahkan lewat `ALTER TABLE` idempotent di `ensureApiClientTables`
-  (database lama tetap jalan; default `worktree`).
+  `api_collections`); lokasi filenya tergantung `git_scope` + `git_source`:
+  - `git_source = existing`, `git_scope = worktree` →
+    `{appDataDir}/worktrees/<projectId>/<slug>` (di luar repo project),
+  - `git_source = existing`, `git_scope = workspace` →
+    `<workspace>/api-collections/<slug>` (di dalam repo project, ikut commit/push project),
+  - `git_source = clone` → `{appDataDir}/clones/<projectId>/<slug>` (repo sendiri hasil
+    `git clone`, `git_scope` disimpan `worktree`, `remote_url` menyimpan URL tanpa kredensial).
+- `branch` menyimpan branch aktif collection; untuk clone diisi dari hasil clone dan
+  diperbarui setiap `POST …/git-branch` (ganti/buat branch).
+- `git_scope` dan `git_source` ditambahkan lewat `ALTER TABLE` idempotent di
+  `ensureApiClientTables` (database lama tetap jalan; default `worktree` / `existing`).
 - Backup: ketiga tabel ikut `TABLE_SPECS` dan daftar wipe
-  (`src/server/backup.ts`).
+  (`src/server/backup.ts`); `SELECT *` + filter kolom membuat kolom baru otomatis ikut.

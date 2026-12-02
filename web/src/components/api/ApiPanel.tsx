@@ -2,8 +2,9 @@
  * Panel kiri Menu API (LOCAL-2BFA28).
  *
  * Tree: collection (banyak per project) → folder → request. Badge storage
- * (`lokal`/`git`), scope git (`worktree` vs `git project`), branch + jumlah file
- * belum di-commit, dan status `not_setup`/`missing`/`detached` dari `git-status`.
+ * (`lokal`/`git`), scope git (`worktree` vs `git project`), sumber git (`clone`),
+ * branch + jumlah file belum di-commit, dan status `not_setup`/`missing`/
+ * `detached` dari `git-status`.
  *
  * Panel **tidak menyentuh router**: klik request memanggil
  * `onOpenRequest(collectionId, slug)` yang disediakan shell.
@@ -15,6 +16,9 @@
  * **Scope git** (`LOCAL-A4010B` lanjutan): collection dengan `gitScope:
  * "workspace"` memakai git project — tombol Commit/Push/Repair disembunyikan
  * karena commit/push dikerjakan panel Git project.
+ *
+ * **Sumber git**: collection hasil `clone` menampilkan badge `clone`; branch-nya
+ * bisa diganti lewat dialog branch (worktree/clone saja, bukan git project).
  *
  * Semua dialog di-`lazy()` supaya tidak masuk chunk utama.
  */
@@ -53,7 +57,9 @@ import {
   canEditRequests,
   canPush,
   canRepairWorktree,
+  canSwitchBranch,
   collectionHealth,
+  isCloneCollection,
   needsSetupWizard,
   requiresSetupAfterCreate,
   usesProjectGit,
@@ -77,6 +83,11 @@ const ApiEnvironmentDialog = lazy(() =>
 const ApiImportDialog = lazy(() =>
   import("@/components/api/ApiImportDialog").then((module) => ({
     default: module.ApiImportDialog,
+  }))
+);
+const ApiBranchesDialog = lazy(() =>
+  import("@/components/api/ApiBranchesDialog").then((module) => ({
+    default: module.ApiBranchesDialog,
   }))
 );
 
@@ -129,6 +140,7 @@ export function ApiPanel({ projectId, onOpenRequest }: ApiPanelProps) {
   const [commitFor, setCommitFor] = useState<string | null>(null);
   const [commitMessage, setCommitMessage] = useState("chore(api): update collection");
   const [setupFor, setSetupFor] = useState<string | null>(null);
+  const [branchesFor, setBranchesFor] = useState<string | null>(null);
   const [envFor, setEnvFor] = useState<string | null>(null);
   const [importFor, setImportFor] = useState<string | "new" | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -470,6 +482,7 @@ export function ApiPanel({ projectId, onOpenRequest }: ApiPanelProps) {
             const editable = canEditRequests(health);
             const canEditHint = editable ? undefined : t("api.panel.setupFirst");
             const sharedGit = usesProjectGit(collection);
+            const branchSwitchable = canSwitchBranch(collection, health);
             return (
               <div key={collection.id} className="mb-1">
                 <div className="group flex items-center gap-1 px-1 py-1">
@@ -498,6 +511,17 @@ export function ApiPanel({ projectId, onOpenRequest }: ApiPanelProps) {
                       </Badge>
                     )
                     : null}
+                  {isCloneCollection(collection)
+                    ? (
+                      <Badge
+                        variant="outline"
+                        className="shrink-0 px-1 py-0 text-[9px]"
+                        title={collection.remoteUrl ?? t("api.panel.clone")}
+                      >
+                        {t("api.panel.clone")}
+                      </Badge>
+                    )
+                    : null}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1 px-2 pb-1 pl-5">
@@ -506,7 +530,18 @@ export function ApiPanel({ projectId, onOpenRequest }: ApiPanelProps) {
                       <>
                         <span className="flex min-w-0 items-center gap-1 text-[10px] text-muted-foreground">
                           <GitBranch className="size-3 shrink-0" />
-                          <span className="truncate">{collection.branch ?? "—"}</span>
+                          {branchSwitchable
+                            ? (
+                              <button
+                                type="button"
+                                className="min-w-0 truncate underline-offset-2 hover:underline"
+                                title={t("api.panel.switchBranch")}
+                                onClick={() => setBranchesFor(collection.id)}
+                              >
+                                {collection.branch ?? "—"}
+                              </button>
+                            )
+                            : <span className="truncate">{collection.branch ?? "—"}</span>}
                           {git && git.dirtyCount > 0
                             ? ` · ${t("api.dirty", { count: String(git.dirtyCount) })}`
                             : ""}
@@ -719,6 +754,19 @@ export function ApiPanel({ projectId, onOpenRequest }: ApiPanelProps) {
                 setSetupFor(null);
                 void load();
               }}
+            />
+          </Suspense>
+        )
+        : null}
+
+      {branchesFor
+        ? (
+          <Suspense fallback={null}>
+            <ApiBranchesDialog
+              projectId={projectId}
+              collectionId={branchesFor}
+              onClose={() => setBranchesFor(null)}
+              onSwitched={() => void load()}
             />
           </Suspense>
         )

@@ -1,6 +1,6 @@
 # ADR: Collection git Menu API memakai worktree terpisah
 
-- Status: diterima (dengan amendemen **scope `workspace`**, lihat bagian akhir)
+- Status: diterima (dengan amendemen **scope `workspace`** dan **sumber `clone`**, lihat bagian akhir)
 - Konteks: epic LOCAL-A4010B (Menu API), tiket LOCAL-A96517 / LOCAL-5A9C0A
 
 ## Konteks
@@ -40,7 +40,7 @@ branch default `api/<collectionSlug>`, base ref default `HEAD` project (bisa diu
 
 ## Amendemen: scope `workspace` (git **sama** dengan project)
 
-Wizard Setup Git sekarang menanyakan sumber git (`api_collections.git_scope`):
+Wizard Setup Git sekarang menanyakan scope git (`api_collections.git_scope`):
 
 | Scope       | Lokasi file                                 | Commit / Push                        |
 | ----------- | ------------------------------------------- | ------------------------------------ |
@@ -63,3 +63,30 @@ Konsekuensi tambahan yang **wajib** dijaga:
   folder di dalam workspace, bukan workspace itu sendiri, dan berisi `api-collection.json`.
 - File `.gitignore` (`*.local.json`) hidup di dalam folder collection, jadi `.gitignore` root repo
   project tidak disentuh.
+
+## Amendemen: sumber `clone` (git clone remote, SSH/HTTPS)
+
+Wizard Setup Git sekarang menanyakan **sumber** lebih dulu (`api_collections.git_source`):
+
+| Sumber     | Lokasi file                              | Branch                                   |
+| ---------- | ---------------------------------------- | ---------------------------------------- |
+| `existing` | folder/worktree pilihan user (lihat di atas) | dipilih di wizard (`api/<slug>`)     |
+| `clone`    | `{appDataDir}/clones/<projectId>/<slug>` | **mengikuti hasil clone**, bisa diganti  |
+
+Keputusan: clone **tidak** diarahkan ke folder repo project dan **tidak** dibuat sebagai worktree
+repo project, karena hasil `git clone` adalah repo miliknya sendiri (remote history, bukan history
+project). Karena itu:
+
+- `git_scope` disimpan `worktree` (artinya "bukan repo project") dan `git_source` = `clone`.
+  `repo_root` = `worktree_path` = folder clone.
+- Setup clone **tidak** membutuhkan `workspace_path` project dan tidak melakukan `git init`.
+- **Tidak ada commit otomatis** setelah clone: scaffold hanya ditulis bila repo belum punya
+  `api-collection.json`; `.gitignore` hanya ditambahi `*.local.json`.
+- `git-repair` untuk clone = **clone ulang** dari `remote_url` (`action: "recloned"`), bukan
+  `worktree add`.
+- Migrasi `git → local` menghapus folder clone (bukan `worktree remove`), sejalan dengan keputusan
+  #8: file di disk adalah salinan dari remote, bukan satu-satunya sumber.
+- URL clone **tidak boleh** memuat kredensial (`user:token@host`) — token tidak pernah disimpan
+  aplikasi; autentikasi memakai SSH key atau git credential helper.
+- Branch bisa diganti setelah setup (`POST …/git-branch`), hanya bila worktree/clone bersih dan
+  bukan scope `workspace`.

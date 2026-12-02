@@ -25,6 +25,8 @@ export const api: MessageDict = {
   "api.panel.gitProject": "project git",
   "api.panel.commitViaProject":
     "This collection uses the project git repo — commit/push from the Git panel.",
+  "api.panel.clone": "clone",
+  "api.panel.switchBranch": "Switch collection branch",
   "api.storage.local": "local",
   "api.storage.git": "git",
   "api.health.missing": "worktree missing",
@@ -83,6 +85,36 @@ export const api: MessageDict = {
   "api.setup.step2": "Location",
   "api.setup.step3": "Preview",
   "api.setup.step4": "Apply",
+  "api.setup.source": "Collection source",
+  "api.setup.source.existing": "Open an existing local folder/worktree",
+  "api.setup.source.clone": "Clone from a git remote",
+  "api.setup.source.existingHint":
+    "Use a folder that already exists on this machine: pick the project git (same) or a separate worktree (different).",
+  "api.setup.source.cloneHint":
+    "Fetch the collection straight from a git repository with git clone. The branch follows the clone.",
+  "api.setup.cloneProtocol": "Clone protocol",
+  "api.setup.cloneProtocol.ssh": "SSH (git@host:org/repo.git)",
+  "api.setup.cloneProtocol.https": "HTTPS (https://host/org/repo.git)",
+  "api.setup.cloneUrl": "Repository URL",
+  "api.setup.cloneUrlRequired": "Repository URL is required.",
+  "api.setup.cloneUrlCredentials":
+    "Do not paste a token/credentials into the URL — use an SSH key or the git credential helper.",
+  "api.setup.cloneUrlProtocol": "The URL does not match the selected protocol.",
+  "api.setup.cloneUrlInvalid":
+    "Invalid repository URL. Example: git@github.com:org/repo.git or https://github.com/org/repo.git.",
+  "api.setup.cloneUrlHint.ssh":
+    "The SSH key is read from ~/.ssh (agent/git credential helper). Tokens are never stored by the app.",
+  "api.setup.cloneUrlHint.https":
+    "HTTPS credentials come from the git credential helper. Tokens are never stored by the app.",
+  "api.setup.cloneTarget": "Clone target folder",
+  "api.setup.cloneTargetNotEmpty": "The clone target folder must be empty — use this subfolder:",
+  "api.setup.cloneBranchAuto":
+    "The branch follows the clone (the remote default branch). After setup you can switch branches from the API panel.",
+  "api.setup.cloneRepoSeparate":
+    "A clone always uses its own repo outside the project repo — Commit/Push still happen in the API panel.",
+  "api.setup.clonePreviewNote":
+    "Files come from the remote repository. The scaffold is only written when the repo has no api-collection.json, and nothing is committed automatically.",
+  "api.setup.pickCloneTitle": "Choose the API clone target folder",
   "api.setup.scope": "Git source",
   "api.setup.scope.worktree": "Separate worktree (different git)",
   "api.setup.scope.workspace": "Use this project's git (same)",
@@ -133,6 +165,16 @@ export const api: MessageDict = {
   "api.setup.migrateToGit": "Migrate to git (new worktree)",
   "api.setup.migrateWarning":
     "Migrating to local imports the files and then deletes the worktree from disk.",
+  "api.branch.title": "Collection branches",
+  "api.branch.current": "Current branch: {branch}",
+  "api.branch.local": "Local branches",
+  "api.branch.remote": "Remote branches (created as tracking)",
+  "api.branch.new": "New branch",
+  "api.branch.create": "Create new branch",
+  "api.branch.createSubmit": "Create & switch",
+  "api.branch.active": "active",
+  "api.branch.detached": "HEAD is detached — pick a branch to return to a normal branch.",
+  "api.branch.empty": "No local branches yet.",
   "api.commit.title": "Commit collection",
   "api.commit.message": "Commit message",
   "api.commit.submit": "Commit",
