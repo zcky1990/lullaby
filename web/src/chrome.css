@@ -1,85 +1,132 @@
 /*
- * Chrome jendela di tab bar (LOCAL-C7E1A4 rev. 2).
+ * Dedicated title bar + tab-strip drag (Cursor-style).
  *
- * Aplikasi desktop dibuat dengan `frameless: true` (`src/desktop/window.ts`),
- * jadi title bar OS tidak ada. Konsekuensinya:
+ *   | Gaya (`windowCapabilities().titlebar`) | Platform        | Tombol window    |
+ *   | -------------------------------------- | --------------- | ---------------- |
+ *   | `frameless`                            | Windows, Linux  | dirender webview |
+ *   | `overlay` (`transparentTitlebar`)      | macOS           | traffic light OS |
+ *   | `native` (`LULLABY_FRAMED_WINDOW=1`)   | semua           | milik OS         |
  *
- *   1. strip tab harus menyediakan **area drag** untuk memindahkan window,
- *   2. tombol window (minimize/close) dirender webview (`TabBarChrome`),
- *   3. tidak ada lagi bar 36 px terpisah - tombol menempel di ujung kanan strip
- *      tab yang sudah ada (35 px).
+ * Kebijakan: `src/desktop/window-chrome.ts`. `TitleBar` memasang
+ * `html[data-titlebar="..."]` dan (khusus `frameless`) `html[data-frameless="1"]`.
  *
- * Kenapa drag tidak memakai app-region milik Electron/Chromium?
- * Properti `-webkit-app-region` tidak terdokumentasi untuk webview Deno
- * (<https://docs.deno.com/runtime/desktop/windows/> tidak menyebutnya). Supaya
- * window frameless tetap bisa dipindahkan di semua backend (WKWebView/WebView2/
- * WebKitGTK), drag dikerjakan lewat binding `windowDrag`
- * (`web/src/lib/window-drag.ts`): `pointerdown` -> `setPosition()` di Deno.
+ * Drag memakai binding `windowDrag` (`web/src/lib/window-drag.ts`), bukan
+ * `-webkit-app-region` (tidak terdokumentasi untuk webview Deno).
  *
- * Berkas ini diimpor dari `web/src/main.tsx` **setelah** `index.css` dan
- * `focus-layout.css`, tetapi **sebelum** `scroll.css`.
+ * Diimpor dari `web/src/main.tsx` setelah `index.css` + `focus-layout.css`.
  */
 
 :root {
-  /* Tinggi strip tab = tinggi tab item (`h-[35px]` di `TabStrip.tsx`). */
+  --titlebar-h: 36px;
   --tabbar-h: 35px;
+  /*
+   * Jarak kiri untuk tombol window native pada title bar transparan macOS
+   * (traffic light). Dipakai padding title bar pada gaya overlay.
+   */
+  --titlebar-native-inset: 78px;
 }
 
-/* Area kosong strip: pegangan window (pointerdown ditangani `TabStrip`). */
-[data-tabbar-drag] {
+.app-titlebar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 4px;
+  height: var(--titlebar-h, 36px);
+  min-height: var(--titlebar-h, 36px);
+  padding-inline: 6px 8px;
+  border-bottom: 1px solid color-mix(in oklab, var(--border) 70%, transparent);
+  background: color-mix(in oklab, var(--background) 92%, transparent);
+  -webkit-user-select: none;
+  user-select: none;
+  flex-shrink: 0;
+}
+
+/* Overlay macOS: traffic lights sit in the top-left of the content area. */
+html[data-titlebar="overlay"] .app-titlebar {
+  padding-left: var(--titlebar-native-inset);
+}
+
+.app-titlebar__left,
+.app-titlebar__right {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.app-titlebar__left {
+  justify-content: flex-start;
+}
+
+.app-titlebar__right {
+  justify-content: flex-end;
+}
+
+.app-titlebar__center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  max-width: min(40vw, 320px);
+  padding-inline: 8px;
   cursor: default;
   touch-action: none;
 }
 
-/* Tombol chrome tidak boleh memulai drag window. */
-[data-tabbar-chrome-slot],
-[data-tabbar-chrome] {
-  -webkit-user-select: none;
-  user-select: none;
+.app-titlebar__drag,
+[data-titlebar-drag] {
+  flex: 1 1 auto;
+  align-self: stretch;
+  min-width: 24px;
+  cursor: default;
+  touch-action: none;
 }
 
-.tabbar-chrome {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  height: var(--tabbar-h, 35px);
-  padding-inline: 2px;
-}
-
-/*
- * Judul = nama project (LOCAL-C7E1A4). Dengan `frameless` ini satu-satunya teks
- * judul di jendela; `document.title` tetap disinkronkan ke window native supaya
- * window switcher/taskbar benar.
- */
-.tabbar-chrome__title {
-  max-width: 200px;
+.app-titlebar__title {
+  max-width: 100%;
+  min-width: 0;
   overflow: hidden;
-  padding-inline: 6px 4px;
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.01em;
   color: color-mix(in oklab, var(--foreground) 82%, transparent);
   white-space: nowrap;
   text-overflow: ellipsis;
+  text-align: center;
 }
 
-.tabbar-chrome__sep {
+@media (max-width: 480px) {
+  .app-titlebar__title {
+    display: none;
+  }
+}
+
+.app-titlebar__sep {
   width: 1px;
   height: 14px;
   margin-inline: 2px;
   background: color-mix(in oklab, var(--border) 70%, transparent);
 }
 
+/* Area kosong strip tab: pegangan window sekunder. */
+[data-tabbar-drag] {
+  cursor: default;
+  touch-action: none;
+}
+
+[data-tabbar-chrome-slot] {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 /*
- * macOS: `index.css` menambah jarak atas pada activity bar supaya ikon tidak
- * tertimpa traffic light window ber-frame. Pada window **frameless** traffic
- * light tidak ada, jadi jarak itu justru menyisakan ruang kosong.
- *
- * Atribut `data-frameless` dipasang `TabBarChrome` dari `windowCapabilities()`
- * (satu-satunya sumber kebenaran: apakah window ini benar-benar tanpa frame),
- * bukan ditebak dari platform - sehingga mode `LULLABY_FRAMED_WINDOW=1` tetap
- * mendapat jarak yang benar.
+ * macOS activity-bar top inset was for traffic lights overlapping the nav.
+ * With a dedicated title bar above the shell, that overlap is gone — clear
+ * any leftover inset from index.css on frameless, and also clear on overlay
+ * because the title bar now owns the native inset.
  */
-html[data-platform="macos"][data-frameless="1"] nav[class*="w-12"] {
+html[data-platform="macos"][data-frameless="1"] nav[class*="w-12"],
+html[data-platform="macos"][data-titlebar="overlay"] nav[class*="w-12"],
+html[data-platform="macos"][data-titlebar="frameless"] nav[class*="w-12"] {
   padding-top: 0;
 }

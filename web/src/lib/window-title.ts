@@ -1,5 +1,5 @@
 /**
- * Teks judul jendela (LOCAL-C7E1A4).
+ * Teks judul jendela.
  *
  * Dipakai dua tempat sekaligus supaya tidak pernah berbeda:
  * - `<span class="app-titlebar__title">` di `web/src/components/TitleBar.tsx`

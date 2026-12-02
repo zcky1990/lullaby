@@ -1,47 +1,77 @@
 import { getBindings } from "@/lib/bindings";
 
 /**
- * Kontrol jendela kustom untuk window `frameless` (LOCAL-C7E1A4 rev. 2).
+ * Kontrol jendela kustom untuk dedicated `TitleBar`.
  *
- * Dengan `frameless: true`, title bar OS hilang, jadi tombol window harus
- * dirender webview. Sisi Deno mengekspos dua binding (`src/desktop/window.ts`):
+ * Supaya bar judul OS tidak muncul sebagai baris kedua di atas title bar kustom,
+ * `src/desktop/window.ts` memilih gaya per platform (`src/desktop/window-chrome.ts`):
  *
- * - `windowCapabilities()` - apa yang benar-benar didukung runtime,
+ * | Gaya | Platform | Tombol window |
+ * | ---- | -------- | ------------- |
+ * | `frameless` | Windows/Linux | dirender webview (minimize + close) |
+ * | `overlay` | macOS (`transparentTitlebar`) | traffic light native |
+ * | `native` | `LULLABY_FRAMED_WINDOW=1` | milik OS sepenuhnya |
+ *
+ * Sisi Deno mengekspos dua binding:
+ *
+ * - `windowCapabilities()` - gaya title bar + aksi yang benar-benar didukung,
  * - `windowControl(action)` - `close` / `minimize` / `maximize`.
  *
- * Dokumentasi resmi (<https://docs.deno.com/runtime/desktop/windows/>) hanya
- * memuat `close()`. `minimize()`/`maximize()` **tidak** terdaftar, sehingga
- * tombolnya tidak boleh diasumsikan ada: kapabilitas diprobe lebih dulu dan
- * tombol yang tidak didukung tidak dirender. Ini lebih baik daripada tombol yang
- * diklik tetapi tidak melakukan apa pun.
+ * `maximize()` tidak ada di docs Deno; double-click mengirim `screen.avail*`
+ * dan backend memakai `setSize`/`setPosition`. `close` memakai hide+exit
+ * (hindari segfault programmatic `win.close()`).
  */
 
 export type WindowAction = "close" | "minimize" | "maximize";
 
+/** Gaya title bar (cermin `TitlebarStyle` di `src/desktop/window-chrome.ts`). */
+export type TitlebarStyle = "frameless" | "overlay" | "native";
+
 export interface WindowCapabilities {
+  /** Chrome mana yang harus dirender. */
+  titlebar: TitlebarStyle;
   /** Jendela dibuat tanpa frame native (title bar OS tidak ada). */
   frameless: boolean;
+  /** Title bar OS transparan (macOS): traffic light native sudah menimpa konten. */
+  overlay: boolean;
   minimize: boolean;
   maximize: boolean;
   close: boolean;
 }
 
 export const NO_WINDOW_CAPABILITIES: WindowCapabilities = {
+  titlebar: "native",
   frameless: false,
+  overlay: false,
   minimize: false,
   maximize: false,
   close: false,
 };
 
+const TITLEBAR_STYLES: readonly TitlebarStyle[] = ["frameless", "overlay", "native"];
+
 let cached: WindowCapabilities | null = null;
 let inflight: Promise<WindowCapabilities> | null = null;
+
+function readTitlebar(value: unknown, frameless: boolean, overlay: boolean): TitlebarStyle {
+  if (typeof value === "string" && (TITLEBAR_STYLES as readonly string[]).includes(value)) {
+    return value as TitlebarStyle;
+  }
+  if (frameless) return "frameless";
+  if (overlay) return "overlay";
+  return "native";
+}
 
 /** Normalisasi payload binding (bisa datang sebagai boolean/undefined). */
 export function normalizeCapabilities(value: unknown): WindowCapabilities {
   if (!value || typeof value !== "object") return NO_WINDOW_CAPABILITIES;
   const record = value as Record<string, unknown>;
+  const frameless = record.frameless === true;
+  const overlay = record.overlay === true;
   return {
-    frameless: record.frameless === true,
+    titlebar: readTitlebar(record.titlebar, frameless, overlay),
+    frameless,
+    overlay,
     minimize: record.minimize === true,
     maximize: record.maximize === true,
     close: record.close === true,
@@ -79,6 +109,27 @@ export async function runWindowAction(action: WindowAction): Promise<boolean> {
   if (typeof control !== "function") return false;
   try {
     return (await control(action)) === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Toggle maximize/restore. Mengirim `screen.avail*` supaya backend bisa
+ * `setSize` tanpa API `maximize()` native.
+ */
+export async function toggleMaximizeWindow(): Promise<boolean> {
+  const control = getBindings()?.windowControl;
+  if (typeof control !== "function") return false;
+  try {
+    const screenObj = globalThis.screen;
+    return (await control({
+      action: "maximize",
+      width: screenObj?.availWidth,
+      height: screenObj?.availHeight,
+      x: typeof screenObj?.availLeft === "number" ? screenObj.availLeft : 0,
+      y: typeof screenObj?.availTop === "number" ? screenObj.availTop : 0,
+    })) === true;
   } catch {
     return false;
   }

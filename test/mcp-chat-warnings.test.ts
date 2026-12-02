@@ -43,9 +43,7 @@ Deno.test("loadMcpChatTools menandai server yang tidak lolos schema", async () =
   const mcp = await loadMcpChatTools();
   equal(mcp.defs.length, 0);
   equal(
-    mcp.warnings.some((warning) =>
-      warning.server === "rusak" && warning.error.includes("command")
-    ),
+    mcp.warnings.some((warning) => warning.server === "rusak" && warning.error.includes("command")),
     true,
   );
 });
@@ -53,7 +51,13 @@ Deno.test("loadMcpChatTools menandai server yang tidak lolos schema", async () =
 Deno.test("loadMcpChatTools menghormati toggle global dan tool yang dimatikan", async () => {
   await setAppSetting(
     "mcp_servers",
-    JSON.stringify([{ id: "srv-off", name: "off", transport: "stdio", command: "x", enabled: false }]),
+    JSON.stringify([{
+      id: "srv-off",
+      name: "off",
+      transport: "stdio",
+      command: "x",
+      enabled: false,
+    }]),
   );
   await setAppSetting("mcp_enabled", "false");
   await setAppSetting("mcp_inject_chat", "true");

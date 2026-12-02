@@ -209,7 +209,7 @@ async function main(): Promise<void> {
 
   console.log(`\n   ukuran: ${kb(source)} -> ${kb(next)}`);
   if (occurrences(next, "cn(") === 0) {
-    console.log('   catatan: `cn(` tidak dipakai lagi di App.tsx — import `@/lib/utils`');
+    console.log("   catatan: `cn(` tidak dipakai lagi di App.tsx — import `@/lib/utils`");
     console.log("   boleh dihapus manual (tidak wajib; tidak ada noUnusedLocals).");
   }
   if (occurrences(next, "<TabsBar") === 0) {

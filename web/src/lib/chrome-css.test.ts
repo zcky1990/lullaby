@@ -1,59 +1,75 @@
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 /**
- * Guard CSS chrome jendela (LOCAL-C7E1A4 rev. 2).
- *
- * Fokus berkas ini: hal-hal yang **hanya** bisa dibuktikan dari CSS, karena
- * `TabBarChrome`/`TabStrip` tidak dirender di unit test (tidak ada jsdom layout).
- *
- * 1. Tinggi strip = 35 px (sama dengan tinggi tab item), jadi chrome tidak
- *    menambah baris.
- * 2. Area drag tidak memakai `-webkit-app-region` (tidak terdokumentasi untuk
- *    webview Deno) - drag dikerjakan lewat binding.
- * 3. Inset traffic light macOS dicabut **hanya** pada window frameless.
+ * Guard CSS chrome jendela: dedicated title bar + tab-strip drag.
  */
-const chromeCss = readFileSync(new URL("../chrome.css", import.meta.url), "utf8");
-const focusCss = readFileSync(new URL("../focus-layout.css", import.meta.url), "utf8");
-const retiredCss = readFileSync(new URL("../titlebar.css", import.meta.url), "utf8");
-const mainTsx = readFileSync(new URL("../main.tsx", import.meta.url), "utf8");
-const tabBarChrome = readFileSync(
-  new URL("../components/TabBarChrome.tsx", import.meta.url),
-  "utf8",
-);
+const read = (rel: string) =>
+  readFileSync(join(process.cwd(), "src", rel), "utf8");
+
+const chromeCss = read("chrome.css");
+const focusCss = read("focus-layout.css");
+const retiredCss = read("titlebar.css");
+const mainTsx = read("main.tsx");
+const titleBar = read("components/TitleBar.tsx");
 
 describe("chrome.css", () => {
-  it("tinggi chrome mengikuti tinggi strip tab (35 px)", () => {
+  it("tinggi title bar 36 px; strip tab tetap 35 px", () => {
+    expect(chromeCss).toContain("--titlebar-h: 36px");
     expect(chromeCss).toContain("--tabbar-h: 35px");
-    expect(chromeCss).toContain("height: var(--tabbar-h, 35px)");
+    expect(chromeCss).toContain("height: var(--titlebar-h, 36px)");
   });
 
   it("area drag memakai pointer event dari React, bukan app-region", () => {
+    expect(chromeCss).toContain("[data-titlebar-drag]");
     expect(chromeCss).toContain("[data-tabbar-drag]");
     expect(chromeCss).not.toContain("-webkit-app-region: drag");
-    // Tombol/teks chrome tidak boleh ikut ter-select saat drag.
     expect(chromeCss).toContain("user-select: none");
   });
 
-  it("inset traffic light macOS hanya dicabut pada window frameless", () => {
-    expect(chromeCss).toContain('html[data-platform="macos"][data-frameless="1"]');
-    expect(chromeCss).toMatch(
-      /html\[data-platform="macos"\]\[data-frameless="1"\] nav\[class\*="w-12"\] \{\s*padding-top: 0;/,
+  it("judul project di tengah dan dipotong elipsis", () => {
+    expect(chromeCss).toContain(
+      "grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr)",
     );
-    // Window ber-frame (LULLABY_FRAMED_WINDOW=1) tetap memakai inset index.css.
-    expect(chromeCss).not.toMatch(/^html\[data-platform="macos"\] nav\[class\*="w-12"\]/m);
+    expect(chromeCss).toContain(".app-titlebar__center");
+    expect(chromeCss).toMatch(
+      /\.app-titlebar__title \{[\s\S]*text-overflow: ellipsis;/,
+    );
+    expect(chromeCss).toMatch(
+      /\.app-titlebar__title \{[\s\S]*text-align: center;/,
+    );
   });
 
-  it("atribut data-frameless dipasang dari kapabilitas runtime", () => {
-    expect(tabBarChrome).toContain("root.dataset.frameless");
-    expect(tabBarChrome).toContain("readWindowCapabilities()");
-    expect(tabBarChrome).toContain("caps.frameless");
+  it("inset traffic light dimiliki title bar pada overlay", () => {
+    expect(chromeCss).toContain("--titlebar-native-inset");
+    expect(chromeCss).toContain('html[data-titlebar="overlay"] .app-titlebar');
+    expect(chromeCss).toContain("padding-left: var(--titlebar-native-inset)");
+  });
+
+  it("activity bar tidak lagi menerima inset traffic light", () => {
+    expect(chromeCss).toContain(
+      'html[data-platform="macos"][data-frameless="1"] nav[class*="w-12"]',
+    );
+    expect(chromeCss).toContain(
+      'html[data-platform="macos"][data-titlebar="overlay"] nav[class*="w-12"]',
+    );
+  });
+
+  it("gaya title bar dipasang dari kapabilitas runtime di TitleBar", () => {
+    expect(titleBar).toContain("root.dataset.frameless");
+    expect(titleBar).toContain("root.dataset.titlebar");
+    expect(titleBar).toContain("readWindowCapabilities()");
+    expect(titleBar).toContain("caps.frameless");
+    expect(titleBar).toContain("caps.titlebar");
   });
 });
 
 describe("focus mode & berkas pensiun", () => {
-  it("chrome tetap tampil di focus mode", () => {
-    expect(focusCss).toMatch(/html\[data-layout="focus"\] \.tabbar-chrome \{\s*display: flex;/);
+  it("title bar tetap tampil di focus mode", () => {
+    expect(focusCss).toMatch(
+      /html\[data-layout="focus"\] \.app-titlebar \{\s*display: grid;/,
+    );
   });
 
   it("titlebar.css tidak lagi diimpor dan tidak punya rule aktif", () => {

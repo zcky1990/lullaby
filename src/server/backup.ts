@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { getDb, getProject, listIntegrations, listLlmProviders } from "../db/db.ts";
+import { ensureApiClientTables } from "../db/api-client.ts";
 import { SECRET_CONFIG_KEYS, SECRET_MASK } from "../secrets/constants.ts";
 import {
   decryptConfigSecrets,
@@ -83,6 +84,9 @@ const TABLE_SPECS: TableSpec[] = [
   { name: "workflow_runs", keys: ["id"] },
   { name: "workflow_run_steps", keys: ["id"] },
   { name: "workflow_schedules", keys: ["project_id", "workflow_slug"] },
+  { name: "api_collections", keys: ["id"] },
+  { name: "api_requests", keys: ["id"] },
+  { name: "api_environments", keys: ["id"] },
 ];
 
 const GLOBAL_WIPE_ORDER = [
@@ -95,6 +99,9 @@ const GLOBAL_WIPE_ORDER = [
   "chat_sessions",
   "local_documents",
   "local_tickets",
+  "api_requests",
+  "api_environments",
+  "api_collections",
   "project_integrations",
   "roles",
   "llm_providers",
@@ -113,6 +120,11 @@ const PROJECT_WIPE_STATEMENTS = [
   "DELETE FROM workflow_sessions WHERE project_id = ?",
   "DELETE FROM local_documents WHERE project_id = ?",
   "DELETE FROM local_tickets WHERE project_id = ?",
+  "DELETE FROM api_requests WHERE collection_id IN " +
+  "(SELECT id FROM api_collections WHERE project_id = ?)",
+  "DELETE FROM api_environments WHERE collection_id IN " +
+  "(SELECT id FROM api_collections WHERE project_id = ?)",
+  "DELETE FROM api_collections WHERE project_id = ?",
   "DELETE FROM project_integrations WHERE project_id = ?",
 ];
 
@@ -238,6 +250,8 @@ async function exportTableRows(
 }
 
 export async function buildGlobalBackup(options: ExportOptions): Promise<BackupBundle> {
+  // Tabel Menu API (LOCAL-9223A1) harus ada sebelum export.
+  await ensureApiClientTables();
   const db = await getDb();
   const settings = await exportSettings(db, options.includeSecrets);
   const providers = (await listLlmProviders()).map((row) => ({
@@ -277,6 +291,7 @@ export async function buildProjectBackup(
   projectId: string,
   options: ExportOptions,
 ): Promise<BackupBundle> {
+  await ensureApiClientTables();
   const db = await getDb();
   const project = await getProject(projectId);
   if (!project) throw new Error("project_not_found");
@@ -660,6 +675,7 @@ export async function applyGlobalBackup(
   bundle: BackupBundle,
   mode: BackupMode,
 ): Promise<BackupSummary> {
+  await ensureApiClientTables();
   const db = await getDb();
   const columns = new Map(TABLE_SPECS.map((spec) => [spec.name, tableColumns(db, spec.name)]));
 
@@ -717,6 +733,7 @@ export async function applyProjectBackup(
 ): Promise<BackupSummary> {
   const project = await getProject(projectId);
   if (!project) throw new Error("project_not_found");
+  await ensureApiClientTables();
   const db = await getDb();
 
   const integrationRows = await prepareIntegrationRows(bundle.integrations ?? [], projectId);

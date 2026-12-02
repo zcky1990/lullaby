@@ -1,5 +1,6 @@
 import { appendEvent, getDb, markInterruptedWorkflowRuns, pruneEvents } from "../db/db.ts";
 import { ensureChatSessionTombstones } from "../db/chat-tombstones.ts";
+import { ensureApiClientTables } from "../db/api-client.ts";
 import { migratePlaintextSecrets } from "../secrets/migrate.ts";
 import { readChatToolsSettings } from "../server/chat/settings.ts";
 import { rehydrateChatRuns } from "../server/chat/persist.ts";
@@ -13,6 +14,12 @@ import { appDataDir, ensureAppDataDir } from "./paths.ts";
 export async function bootstrap(): Promise<void> {
   const dir = await ensureAppDataDir();
   await getDb();
+  try {
+    // Tabel Menu API (api_collections/api_requests/api_environments) — LOCAL-9223A1.
+    await ensureApiClientTables();
+  } catch (error) {
+    log.warn("api client tables skipped", { error: String(error) });
+  }
   try {
     // Trigger tombstone: sesi chat Cursor yang dihapus user tidak di-import ulang
     // dari SDK Cursor pada `GET /chat/sessions` berikutnya.

@@ -185,7 +185,7 @@ const lines = [
   "export interface Asset {",
   "  contentType: string;",
   '  encoding: "utf8" | "base64";',
-  '  /** Ada bila `body` (base64) berisi byte gzip — lihat src/server/static.ts. */',
+  "  /** Ada bila `body` (base64) berisi byte gzip — lihat src/server/static.ts. */",
   '  compression?: "gzip";',
   "  body: string;",
   "}",

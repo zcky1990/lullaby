@@ -124,8 +124,7 @@ export const CHAT_TOOL_CATALOG: ChatToolCatalogEntry[] = [
   },
   {
     name: "list_terminals",
-    description:
-      "List live terminal sessions in this workspace (id, shell, status, last lines).",
+    description: "List live terminal sessions in this workspace (id, shell, status, last lines).",
     requiresApproval: false,
   },
   {
@@ -146,8 +145,7 @@ export const CHAT_TOOL_CATALOG: ChatToolCatalogEntry[] = [
   },
   {
     name: "list_mcp_tools",
-    description:
-      "List MCP tools from configured servers (progressive; spawn only when called).",
+    description: "List MCP tools from configured servers (progressive; spawn only when called).",
     requiresApproval: false,
   },
   {

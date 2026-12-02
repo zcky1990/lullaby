@@ -2,11 +2,7 @@ import type { ChatChange } from "../../db/db.ts";
 import { readWorkspaceFile, removeWorkspaceFile, writeWorkspaceFile } from "../../fs/workspace.ts";
 import { applyHunks, diffHunks, diffLines } from "../diff.ts";
 import { safeParse } from "./llm.ts";
-import {
-  hydrateChatRun,
-  persistChatRun,
-  persistChatRunSettled,
-} from "./persist.ts";
+import { hydrateChatRun, persistChatRun, persistChatRunSettled } from "./persist.ts";
 import { scheduleSkillLearn } from "./skill-learn.ts";
 import { deleteRun, getRun, pruneRuns, setRun } from "./state.ts";
 import type { ChatResponse, PendingChange, PendingFileChange, Run, ToolCall } from "./types.ts";

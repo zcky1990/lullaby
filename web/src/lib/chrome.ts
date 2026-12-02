@@ -1,26 +1,9 @@
 /**
- * Bus state chrome jendela (LOCAL-C7E1A4 rev. 2).
+ * Bus state chrome jendela.
  *
- * Sejarah chrome aplikasi:
- * 1. top bar 52 px (dihapus, LOCAL-53944F),
- * 2. rail vertikal kanan 36 px (LOCAL-8A470B),
- * 3. title bar 36 px terpisah di atas shell (LOCAL-C7E1A4),
- * 4. **tab bar sebagai title bar kustom** (revisi ini): tidak ada bar tambahan,
- *    tombol Chat/Focus/kontrol jendela hidup di ujung kanan strip tab.
- *
- * Kenapa perlu bus ini?
- * `App.tsx` (70,8 KB) hanya merender SATU komponen chrome, yaitu
- * `<RightRail chatOpen onToggleChat projectName workspace />` yang merupakan
- * flex sibling terakhir baris shell. Di revisi ini komponen itu tidak lagi
- * menggambar bar sendiri (ia menjadi *host* tanpa DOM). Tombolnya dirender oleh
- * `TabBarChrome` di dalam strip tab - jauh di subtree lain - sehingga state
- * (chatOpen, focusMode, projectName) harus mengalir dari host ke tombol, dan
- * perintah (toggle chat/layout) mengalir balik dari tombol ke host.
- *
- * Kenapa listener set modul, bukan `window.dispatchEvent`?
- * Semua pemakai berada di bundle yang sama, dan listener set bisa diuji di
- * lingkungan Node (vitest) tanpa DOM. Selain itu, satu efek di `TabStrip` tidak
- * bisa "lupa berhenti mendengarkan" seperti pada event bus global.
+ * Dedicated title bar (`TitleBar`) owns the visible chrome. This bus still
+ * publishes shell state for listeners and forwards commands (`toggle-chat`,
+ * `toggle-layout`, `toggle-sidebar`, `open-settings`) to the host.
  */
 
 import { APP_NAME } from "@/lib/window-title";
@@ -28,12 +11,16 @@ import { APP_NAME } from "@/lib/window-title";
 /** Perintah dari tombol chrome ke pemilik state di shell. */
 export type ChromeCommand =
   | { type: "toggle-chat" }
-  | { type: "toggle-layout" };
+  | { type: "toggle-layout" }
+  | { type: "toggle-sidebar" }
+  | { type: "open-settings" };
 
-/** Snapshot yang dibutuhkan tombol chrome. */
+/** Snapshot yang dibutuhkan chrome. */
 export interface ChromeState {
   chatOpen: boolean;
   focusMode: boolean;
+  /** Left aside collapsed (activity bar stays). */
+  asideCollapsed: boolean;
   /** Nama project aktif (null bila belum ada project). */
   projectName: string | null;
   /** Workspace project, dipakai untuk tooltip path. */
@@ -45,6 +32,7 @@ export interface ChromeState {
 export const EMPTY_CHROME_STATE: ChromeState = {
   chatOpen: false,
   focusMode: false,
+  asideCollapsed: false,
   projectName: null,
   workspacePath: null,
   title: APP_NAME,
@@ -62,6 +50,7 @@ const commandListeners = new Set<CommandListener>();
 export function chromeStateEqual(a: ChromeState, b: ChromeState): boolean {
   return a.chatOpen === b.chatOpen &&
     a.focusMode === b.focusMode &&
+    a.asideCollapsed === b.asideCollapsed &&
     a.projectName === b.projectName &&
     a.workspacePath === b.workspacePath &&
     a.title === b.title;
@@ -70,8 +59,8 @@ export function chromeStateEqual(a: ChromeState, b: ChromeState): boolean {
 /**
  * Snapshot terakhir.
  *
- * Dibaca juga sebagai nilai awal hook, sehingga tombol chrome yang ter-mount
- * lebih dulu (strip tab) tidak berkedip ke default saat host menyusul.
+ * Dibaca juga sebagai nilai awal hook, sehingga pelanggan yang ter-mount
+ * lebih dulu tidak berkedip ke default saat host menyusul.
  */
 export function readChromeState(): ChromeState {
   return snapshot;

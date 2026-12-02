@@ -306,3 +306,18 @@ jadi source tidak terbaca di key dan diagram yang sama tidak mengunduh chunk mer
 256 KB/entri, 40 entri, 2 MB total (entri tertua dievakuasi). Bump `MERMAID_CACHE_VERSION` setiap
 upgrade `mermaid` (atau ubah opsi `initialize()`); cache ikut hilang bila data aplikasi/localStorage
 di-reset.
+
+## Menu API
+
+- Item activity bar: `{ id: "api", labelKey: "nav.api", icon: Server }` dengan
+  `requiresProject` + `requiresWorkspace` (LOCAL-CE1CE6).
+- `TabKind` baru: `api`; ikon tab `Server`; masuk `FRAMED_KINDS`
+  (tab mengatur scroll sendiri).
+- Kunci tab: `api:${projectId}:${collectionId}:${slug}` (`apiTabKey()`),
+  field tambahan `EditorTab.apiCollectionId` + `EditorTab.apiSlug`.
+- Panel kiri: `ApiPanel` (tree collection → folder → request) di-*lazy* dari
+  `App.tsx`; semua dialognya juga `lazy()`.
+- Tab kanan: `ApiRequestTab` (method + URL + environment + Send, sub-tab
+  Params/Headers/Body/Auth/Docs, response viewer Pretty/Raw/Headers/Preview).
+- i18n: `nav.api` + prefix `api.*` tersedia di kamus `id` dan `en`.
+  Detail: `docs/features/api-client.md`.

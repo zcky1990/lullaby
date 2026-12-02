@@ -116,3 +116,19 @@ perintah (bisa berisi token/secret).
 
 Batas: output yang dibaca maksimal 20.000 karakter per panggilan; bila offset yang diminta
 sudah dibuang dari buffer, hasil menyertakan `truncated: true`.
+
+## Worktree Menu API (`api/*`)
+
+Menu API (LOCAL-A4010B) membuat **git worktree terpisah** untuk collection mode
+git: `{appDataDir}/worktrees/<projectId>/<collectionSlug>`, branch
+`api/<collectionSlug>`.
+
+- Worktree **tidak** berada di dalam workspace project; panel Git & terminal
+  tetap bekerja di `workspace_path` seperti biasa.
+- `git worktree add/remove/prune` dijalankan lewat
+  `src/integrations/git-worktree.ts` (bukan `git.ts`), sehingga status/index
+  repo project tidak tersentuh.
+- Branch `api/*` hanya berisi file collection (`api-collection.json`,
+  `environments/*.json`, satu file per request).
+- Commit/Push dari panel API hanya berlaku untuk worktree tersebut; commit dan
+  push adalah dua aksi terpisah.

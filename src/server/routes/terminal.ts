@@ -57,7 +57,9 @@ export function matchTerminalRoute(pathname: string): TerminalRoute | null {
   return null;
 }
 
-async function workspaceOf(projectId: string): Promise<{ workspace: string } | { error: Response }> {
+async function workspaceOf(
+  projectId: string,
+): Promise<{ workspace: string } | { error: Response }> {
   const project = await getProject(projectId);
   if (!project) return { error: json({ error: "project_not_found" }, 404) };
   const workspace = project.workspace_path?.trim();

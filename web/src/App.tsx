@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, lazy, Suspense } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   Code2,
   Eye,
@@ -31,9 +39,15 @@ import {
 } from "@/lib/selection-to-chat";
 import { GitPanel } from "@/components/GitPanel";
 import { GitTab } from "@/components/GitTab";
-import { GlobalSettingsPanel, type GlobalSection } from "@/components/GlobalSettingsPanel";
+import {
+  type GlobalSection,
+  GlobalSettingsPanel,
+} from "@/components/GlobalSettingsPanel";
 import { GlobalSettingsView } from "@/components/GlobalSettingsView";
-import { SettingsPanel, type SettingsSection } from "@/components/SettingsPanel";
+import {
+  SettingsPanel,
+  type SettingsSection,
+} from "@/components/SettingsPanel";
 import { SettingsView } from "@/components/SettingsView";
 import { ReviewTab } from "@/components/ReviewTab";
 import { StatusBar } from "@/components/StatusBar";
@@ -65,23 +79,33 @@ import { TabWorkspace } from "@/components/TabWorkspace";
 import { WorkspacePanel } from "@/components/WorkspacePanel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { triggerFind } from "@/lib/find";
 import { getAppPlatform } from "@/lib/bindings";
 import { languageForPath } from "@/lib/languages";
-import { normalizeWorkspacePath, type LspStatusEvent } from "@/lib/lsp";
+import { type LspStatusEvent, normalizeWorkspacePath } from "@/lib/lsp";
 import { LSP_SETTINGS_CHANGED_EVENT } from "@/lib/lsp-events";
 import { dispatchAutoBuild } from "@/lib/auto-build-events";
-import { CHANGES_APPLIED_EVENT, REVIEW_EVENT, type ReviewDetail } from "@/lib/review-events";
+import {
+  CHANGES_APPLIED_EVENT,
+  REVIEW_EVENT,
+  type ReviewDetail,
+} from "@/lib/review-events";
 import type { MonacoLspConfig } from "@/components/MonacoViewer";
 import { isTodoToInProgress } from "@/lib/ticket-columns";
 import { cn } from "@/lib/utils";
 import {
   api,
+  type CreatedTicket,
   type DocSummary,
   type DocumentSource,
-  type CreatedTicket,
   type GitBranch,
   type GitCommit,
   type GitRemoteBranch,
@@ -93,19 +117,33 @@ import {
   type LocalDocSummary,
   type PendingFileChange,
   type Project,
-  type Role,
   type ProjectDetail,
+  type Role,
   type TestResult,
   type TicketSummary,
   type WorkflowRunSummary,
   type WorkflowSummary,
 } from "@/lib/api";
 import { useEventSubscription } from "@/lib/events-provider";
+import { apiTabKey } from "@/lib/api-tab";
 
 const MonacoViewer = lazy(() => import("@/components/MonacoViewer"));
-const SearchableMarkdown = lazy(() => import("@/components/SearchableMarkdown"));
+const SearchableMarkdown = lazy(() =>
+  import("@/components/SearchableMarkdown")
+);
 const WorkflowTabComponent = lazy(() =>
-  import("@/components/WorkflowTab").then((module) => ({ default: module.WorkflowTab }))
+  import("@/components/WorkflowTab").then((module) => ({
+    default: module.WorkflowTab,
+  }))
+);
+// Menu API (LOCAL-3730A9): panel & tab request tetap chunk terpisah.
+const ApiPanel = lazy(() =>
+  import("@/components/ApiPanel").then((module) => ({ default: module.ApiPanel }))
+);
+const ApiRequestTab = lazy(() =>
+  import("@/components/api/ApiRequestTab").then((module) => ({
+    default: module.ApiRequestTab,
+  }))
 );
 
 const ACTIVE_PROJECT_KEY = "rnd.activeProjectId:v1";
@@ -124,7 +162,10 @@ function readActiveProjectId(): string | null {
 function readPanelWidth(): number {
   try {
     const value = Number(localStorage.getItem(PANEL_WIDTH_KEY));
-    if (Number.isFinite(value) && value >= PANEL_MIN_WIDTH && value <= PANEL_MAX_WIDTH) {
+    if (
+      Number.isFinite(value) && value >= PANEL_MIN_WIDTH &&
+      value <= PANEL_MAX_WIDTH
+    ) {
       return value;
     }
   } catch {
@@ -135,8 +176,12 @@ function readPanelWidth(): number {
 
 export default function App() {
   const [menu, setMenu] = useState<Menu>("workspace");
-  const [settingsSection, setSettingsSection] = useState<SettingsSection>("workspace");
-  const [globalSection, setGlobalSection] = useState<GlobalSection>("appearance");
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>(
+    "workspace",
+  );
+  const [globalSection, setGlobalSection] = useState<GlobalSection>(
+    "appearance",
+  );
   const [projects, setProjects] = useState<Project[]>([]);
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [detail, setDetail] = useState<ProjectDetail | null>(null);
@@ -147,8 +192,12 @@ export default function App() {
   const [addingRole, setAddingRole] = useState(false);
   const [workflows, setWorkflows] = useState<WorkflowSummary[]>([]);
   const [workflowRuns, setWorkflowRuns] = useState<WorkflowRunSummary[]>([]);
-  const [workflowRootPath, setWorkflowRootPath] = useState<string | undefined>();
-  const [workflowSource, setWorkflowSource] = useState<"workspace" | "app">("app");
+  const [workflowRootPath, setWorkflowRootPath] = useState<
+    string | undefined
+  >();
+  const [workflowSource, setWorkflowSource] = useState<"workspace" | "app">(
+    "app",
+  );
   const [workflowLoading, setWorkflowLoading] = useState(false);
   const [workflowError, setWorkflowError] = useState<string | undefined>();
 
@@ -186,6 +235,7 @@ export default function App() {
   const [detailOpen, setDetailOpen] = useState(false);
   const [createTicketOpen, setCreateTicketOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
+  const [asideCollapsed, setAsideCollapsed] = useState(false);
   const [autoBuildOnInProgress, setAutoBuildOnInProgress] = useState(false);
   const [terminalOpen, setTerminalOpen] = useState(false);
   const [gitStatusData, setGitStatusData] = useState<GitStatus | null>(null);
@@ -195,16 +245,20 @@ export default function App() {
   const [gitCommits, setGitCommits] = useState<GitCommit[]>([]);
   const [gitLoading, setGitLoading] = useState(false);
   const [gitError, setGitError] = useState<string | undefined>();
-  const [review, setReview] = useState<{
-    runId: string;
-    changes: PendingFileChange[];
-  } | null>(null);
+  const [review, setReview] = useState<
+    {
+      runId: string;
+      changes: PendingFileChange[];
+    } | null
+  >(null);
   const [panelWidth, setPanelWidth] = useState(readPanelWidth);
   const [quickOpenOpen, setQuickOpenOpen] = useState(false);
   const [addToChatOpen, setAddToChatOpen] = useState(false);
   const [addToChatSelection, setAddToChatSelection] = useState("");
   const [addToChatSource, setAddToChatSource] = useState<string | undefined>();
-  const [activeLspStatus, setActiveLspStatus] = useState<LspStatusEvent>({ status: "off" });
+  const [activeLspStatus, setActiveLspStatus] = useState<LspStatusEvent>({
+    status: "off",
+  });
 
   useEffect(() => {
     void getAppPlatform().then((platform) => {
@@ -226,7 +280,10 @@ export default function App() {
     return [...set].sort((a, b) => a.localeCompare(b));
   }, [tickets]);
 
-  const hasUnassigned = useMemo(() => tickets.some((ticket) => !ticket.assignee), [tickets]);
+  const hasUnassigned = useMemo(
+    () => tickets.some((ticket) => !ticket.assignee),
+    [tickets],
+  );
 
   const enabledDocRemotes = useMemo(() => {
     const kinds = new Set(
@@ -236,14 +293,16 @@ export default function App() {
           kind === "docmost" || kind === "notion" || kind === "confluence"
         ),
     );
-    return (["docmost", "notion", "confluence"] as DocumentSource[]).filter((kind) =>
-      kinds.has(kind)
-    );
+    return (["docmost", "notion", "confluence"] as DocumentSource[]).filter((
+      kind,
+    ) => kinds.has(kind));
   }, [detail]);
 
   const visibleTickets = useMemo(() => {
     if (assigneeFilter === "all") return tickets;
-    if (assigneeFilter === "none") return tickets.filter((ticket) => !ticket.assignee);
+    if (assigneeFilter === "none") {
+      return tickets.filter((ticket) => !ticket.assignee);
+    }
     return tickets.filter((ticket) => ticket.assignee === assigneeFilter);
   }, [tickets, assigneeFilter]);
 
@@ -253,7 +312,9 @@ export default function App() {
     setCurrentId((current) => {
       if (current) return current;
       const stored = readActiveProjectId();
-      const saved = stored ? data.projects.find((project) => project.id === stored) : undefined;
+      const saved = stored
+        ? data.projects.find((project) => project.id === stored)
+        : undefined;
       return saved?.id ?? data.projects[0]?.id ?? null;
     });
   }, []);
@@ -289,23 +350,26 @@ export default function App() {
     setDetail(await api.projectDetail(id));
   }, []);
 
-  const loadDocuments = useCallback(async (id: string, source: DocumentSource = "docmost") => {
-    setDocsLoading(true);
-    setDocsError(undefined);
-    setDocsDebug(undefined);
-    try {
-      const res = await api.listDocuments(id, undefined, source);
-      setDocsConfigured(res.configured);
-      setDocs(res.documents);
-      setDocsError(res.error);
-      setDocsDebug(res.debug);
-    } catch (error) {
-      setDocsError((error as Error).message);
-      setDocs([]);
-    } finally {
-      setDocsLoading(false);
-    }
-  }, []);
+  const loadDocuments = useCallback(
+    async (id: string, source: DocumentSource = "docmost") => {
+      setDocsLoading(true);
+      setDocsError(undefined);
+      setDocsDebug(undefined);
+      try {
+        const res = await api.listDocuments(id, undefined, source);
+        setDocsConfigured(res.configured);
+        setDocs(res.documents);
+        setDocsError(res.error);
+        setDocsDebug(res.debug);
+      } catch (error) {
+        setDocsError((error as Error).message);
+        setDocs([]);
+      } finally {
+        setDocsLoading(false);
+      }
+    },
+    [],
+  );
 
   const loadLocalDocuments = useCallback(async (id: string) => {
     setLocalDocsLoading(true);
@@ -401,6 +465,22 @@ export default function App() {
     });
   }, [currentId, focusTab]);
 
+  // Menu API: buka tab request (key stabil lewat apiTabKey).
+  const openApiRequest = useCallback(
+    (collectionId: string, slug: string, title?: string) => {
+      if (!currentId) return;
+      focusTab({
+        id: apiTabKey(currentId, collectionId, slug),
+        kind: "api",
+        title: title ?? slug,
+        ref: slug,
+        apiCollectionId: collectionId,
+        apiSlug: slug,
+      });
+    },
+    [currentId, focusTab],
+  );
+
   const createWorkflow = useCallback(async () => {
     if (!currentId) return;
     const existing = new Set(workflows.map((workflow) => workflow.slug));
@@ -492,11 +572,16 @@ export default function App() {
       patchTab(tab.id, { preview: !tab.preview });
     };
     window.addEventListener("keydown", handler, { capture: true });
-    return () => window.removeEventListener("keydown", handler, { capture: true });
+    return () =>
+      window.removeEventListener("keydown", handler, { capture: true });
   }, [tabs, activeTabId, patchTab]);
 
   const openDocument = useCallback(
-    async (pageId: string, title: string, source: DocumentSource = "docmost") => {
+    async (
+      pageId: string,
+      title: string,
+      source: DocumentSource = "docmost",
+    ) => {
       if (!currentId) return;
       if (pageId.startsWith("space:")) return;
       setMenu("document");
@@ -506,7 +591,14 @@ export default function App() {
         setActiveTabId(id);
         return;
       }
-      focusTab({ id, kind: "document", title, ref: pageId, source, loading: true });
+      focusTab({
+        id,
+        kind: "document",
+        title,
+        ref: pageId,
+        source,
+        loading: true,
+      });
       try {
         const res = await api.getDocument(currentId, pageId, source);
         patchTab(id, {
@@ -533,7 +625,14 @@ export default function App() {
         setActiveTabId(existing.id);
         return;
       }
-      focusTab({ id, kind: "document", title, ref: path, source: "local", loading: true });
+      focusTab({
+        id,
+        kind: "document",
+        title,
+        ref: path,
+        source: "local",
+        loading: true,
+      });
       try {
         const res = await api.getLocalDocument(currentId, path);
         patchTab(id, {
@@ -567,7 +666,14 @@ export default function App() {
         patchTab(id, { loading: true, error: undefined, line });
         setActiveTabId(id);
       } else {
-        focusTab({ id, kind: "file", title: path, ref: path, loading: true, line }, keepMenu);
+        focusTab({
+          id,
+          kind: "file",
+          title: path,
+          ref: path,
+          loading: true,
+          line,
+        }, keepMenu);
       }
       try {
         const res = await api.readFile(currentId, path);
@@ -592,7 +698,10 @@ export default function App() {
         setReview(null);
         setTabs((current) => current.filter((tab) => tab.kind !== "review"));
         setActiveTabId((current) =>
-          current && tabsRef.current.some((tab) => tab.id === current && tab.kind === "review")
+          current &&
+            tabsRef.current.some((tab) =>
+              tab.id === current && tab.kind === "review"
+            )
             ? null
             : current
         );
@@ -631,7 +740,8 @@ export default function App() {
 
   useEffect(() => {
     const handler = (event: Event) => {
-      const paths = (event as CustomEvent<{ paths: string[] }>).detail?.paths ?? [];
+      const paths = (event as CustomEvent<{ paths: string[] }>).detail?.paths ??
+        [];
       for (const path of paths.slice(0, 8)) void openFile(path, true);
     };
     window.addEventListener(CHANGES_APPLIED_EVENT, handler);
@@ -649,12 +759,15 @@ export default function App() {
 
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return;
+      if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) {
+        return;
+      }
       if (event.key.toLowerCase() !== "f") return;
       if (triggerFind()) event.preventDefault();
     };
     window.addEventListener("keydown", handler, { capture: true });
-    return () => window.removeEventListener("keydown", handler, { capture: true });
+    return () =>
+      window.removeEventListener("keydown", handler, { capture: true });
   }, []);
 
   useEffect(() => {
@@ -672,12 +785,15 @@ export default function App() {
       }
     };
     window.addEventListener("keydown", handler, { capture: true });
-    return () => window.removeEventListener("keydown", handler, { capture: true });
+    return () =>
+      window.removeEventListener("keydown", handler, { capture: true });
   }, [openSingleton]);
 
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return;
+      if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) {
+        return;
+      }
       if (event.key.toLowerCase() !== "l") return;
       if (shouldIgnoreAddToChatShortcut(event.target)) return;
       const snap = readEditorSelection();
@@ -694,7 +810,8 @@ export default function App() {
       setAddToChatOpen(true);
     };
     window.addEventListener("keydown", handler, { capture: true });
-    return () => window.removeEventListener("keydown", handler, { capture: true });
+    return () =>
+      window.removeEventListener("keydown", handler, { capture: true });
   }, [tabs, activeTabId]);
 
   useEffect(() => {
@@ -708,14 +825,16 @@ export default function App() {
       void saveFile(tab.ref ?? tab.title, tab.content ?? "").catch(() => {});
     };
     window.addEventListener("keydown", handler, { capture: true });
-    return () => window.removeEventListener("keydown", handler, { capture: true });
+    return () =>
+      window.removeEventListener("keydown", handler, { capture: true });
   }, [tabs, activeTabId, saveFile]);
 
   const createDocument = useCallback(
     async (title: string, parentPageId?: string) => {
       if (!currentId) return;
       const source: DocumentSource =
-        docSource === "notion" || docSource === "confluence" || docSource === "docmost"
+        docSource === "notion" || docSource === "confluence" ||
+          docSource === "docmost"
           ? docSource
           : "docmost";
       const { document } = await api.createDocument(currentId, {
@@ -746,7 +865,12 @@ export default function App() {
       source: DocumentSource = "docmost",
     ) => {
       if (!currentId) return;
-      const { document } = await api.updateDocument(currentId, pageId, payload, source);
+      const { document } = await api.updateDocument(
+        currentId,
+        pageId,
+        payload,
+        source,
+      );
       patchTab(`doc:${source}:${currentId}:${pageId}`, {
         content: document.content,
         title: document.title ?? payload.title,
@@ -776,15 +900,18 @@ export default function App() {
     [currentId, loadTickets],
   );
 
-  const patchLocalDocTab = useCallback((path: string, patch: Partial<EditorTab>) => {
-    setTabs((current) =>
-      current.map((tab) =>
-        tab.kind === "document" && tab.source === "local" && tab.ref === path
-          ? { ...tab, ...patch }
-          : tab
-      ),
-    );
-  }, []);
+  const patchLocalDocTab = useCallback(
+    (path: string, patch: Partial<EditorTab>) => {
+      setTabs((current) =>
+        current.map((tab) =>
+          tab.kind === "document" && tab.source === "local" && tab.ref === path
+            ? { ...tab, ...patch }
+            : tab
+        )
+      );
+    },
+    [],
+  );
 
   const saveLocalDocument = useCallback(
     async (path: string, payload: { title?: string; content: string }) => {
@@ -868,11 +995,15 @@ export default function App() {
   useEffect(() => {
     if (!currentId) return;
     if (menu === "document") {
-      if (docSource !== "local") loadDocuments(currentId, docSource).catch(console.error);
+      if (docSource !== "local") {
+        loadDocuments(currentId, docSource).catch(console.error);
+      }
       loadLocalDocuments(currentId).catch(console.error);
     }
     if (menu === "ticket") loadTickets(currentId).catch(console.error);
-    if (menu === "git" || menu === "files") loadGit(currentId).catch(console.error);
+    if (menu === "git" || menu === "files") {
+      loadGit(currentId).catch(console.error);
+    }
     if (menu === "workflow" || menu === "cron") {
       loadWorkflows(currentId).catch(console.error);
     }
@@ -894,19 +1025,24 @@ export default function App() {
 
   useEventSubscription("*", (event) => {
     if (event.type === "hello") return;
-    if (event.type.startsWith("workflow.step.") || event.type === "chat.step") return;
-    setActivity((current) => [event as unknown as ActivityEvent, ...current].slice(0, 50));
+    if (event.type.startsWith("workflow.step.") || event.type === "chat.step") {
+      return;
+    }
+    setActivity((current) =>
+      [event as unknown as ActivityEvent, ...current].slice(0, 50)
+    );
   });
 
   const onMenuChange = (next: Menu) => {
+    if (next !== "terminal") setAsideCollapsed(false);
     if (next === "global") openSingleton("global", "Global Settings");
     else if (next === "workspace") openSingleton("workspace", "Workspace");
     else if (next === "ticket") openSingleton("ticket", "Ticket Board");
     else if (next === "terminal") {
       setTerminalOpen((value) => !value);
       return;
-    }
-    else if (next === "git") openSingleton("git", "Git");
+    } else if (next === "git") openSingleton("git", "Git");
+    else if (next === "api") openSingleton("api", "API");
     else if (next === "find") setMenu("find");
     else if (next === "workflow") openSingleton("workflow", "Workflows");
     else if (next === "cron") openSingleton("cron", "Cron");
@@ -951,7 +1087,9 @@ export default function App() {
     window.addEventListener("mouseup", onUp);
   };
 
-  const createProject = async (input: { name: string; workspacePath?: string }) => {
+  const createProject = async (
+    input: { name: string; workspacePath?: string },
+  ) => {
     const { project } = await api.createProject(input);
     setProjects((current) => [project, ...current]);
     setCurrentId(project.id);
@@ -959,7 +1097,9 @@ export default function App() {
 
   const renameProject = async (id: string, name: string) => {
     const { project } = await api.updateProject(id, { name });
-    setProjects((current) => current.map((item) => (item.id === id ? project : item)));
+    setProjects((current) =>
+      current.map((item) => (item.id === id ? project : item))
+    );
   };
 
   const removeProject = async (id: string) => {
@@ -979,7 +1119,9 @@ export default function App() {
     await loadDetail(currentId);
   };
 
-  const testIntegration = async (payload: IntegrationPayload): Promise<TestResult> =>
+  const testIntegration = async (
+    payload: IntegrationPayload,
+  ): Promise<TestResult> =>
     (await api.testIntegration(payload, currentId ?? undefined)).result;
 
   const testLlm = async (
@@ -991,7 +1133,9 @@ export default function App() {
         kind: "llm",
         mode: payload.mode,
         config: {
-          ...(payload.baseUrl?.trim() ? { baseUrl: payload.baseUrl.trim() } : {}),
+          ...(payload.baseUrl?.trim()
+            ? { baseUrl: payload.baseUrl.trim() }
+            : {}),
           provider: payload.provider,
           model: payload.model ?? "",
           ...(payload.apiKey?.trim() ? { apiKey: payload.apiKey } : {}),
@@ -1002,7 +1146,12 @@ export default function App() {
 
   const saveRole = async (
     id: string | null,
-    payload: { name: string; description?: string; persona: string; providerId?: string },
+    payload: {
+      name: string;
+      description?: string;
+      persona: string;
+      providerId?: string;
+    },
   ) => {
     if (id) await api.updateRole(id, payload);
     else await api.createRole(payload);
@@ -1028,7 +1177,9 @@ export default function App() {
   };
 
   const ticketSyncProviders = useMemo(() => {
-    const kinds = new Set((detail?.integrations ?? []).map((item) => item.kind));
+    const kinds = new Set(
+      (detail?.integrations ?? []).map((item) => item.kind),
+    );
     const providers: Array<"jira" | "clickup"> = [];
     if (kinds.has("jira")) providers.push("jira");
     if (kinds.has("clickup")) providers.push("clickup");
@@ -1085,7 +1236,9 @@ export default function App() {
       workspacePath: path,
       documentPath,
     });
-    setProjects((current) => current.map((p) => (p.id === project.id ? project : p)));
+    setProjects((current) =>
+      current.map((p) => (p.id === project.id ? project : p))
+    );
     await loadDetail(currentId);
     await loadLocalDocuments(currentId);
   };
@@ -1096,7 +1249,9 @@ export default function App() {
   }) => {
     if (!currentId) throw new Error("Belum ada project.");
     const { project } = await api.gitClone(currentId, input);
-    setProjects((current) => current.map((p) => (p.id === project.id ? project : p)));
+    setProjects((current) =>
+      current.map((p) => (p.id === project.id ? project : p))
+    );
     await loadDetail(currentId);
     await loadLocalDocuments(currentId);
     return project;
@@ -1105,17 +1260,17 @@ export default function App() {
   const renderTab = (tab: EditorTab) => {
     switch (tab.kind) {
       case "workspace":
-        return detail ? (
-          <WorkspaceOverview
-            detail={detail}
-            onOpenSettings={() => {
-              setSettingsSection("workspace");
-              openSingleton("settings", "Project Settings");
-            }}
-          />
-        ) : (
-          <Empty text="Pilih atau buat project di panel kiri." />
-        );
+        return detail
+          ? (
+            <WorkspaceOverview
+              detail={detail}
+              onOpenSettings={() => {
+                setSettingsSection("workspace");
+                openSingleton("settings", "Project Settings");
+              }}
+            />
+          )
+          : <Empty text="Pilih atau buat project di panel kiri." />;
       case "ticket":
         return (
           <TicketTab
@@ -1197,7 +1352,9 @@ export default function App() {
         );
       case "workflow":
         return (
-          <Suspense fallback={<Skeleton className="h-full w-full rounded-none" />}>
+          <Suspense
+            fallback={<Skeleton className="h-full w-full rounded-none" />}
+          >
             <WorkflowTabComponent
               projectId={currentId}
               slug={tab.ref ?? null}
@@ -1210,6 +1367,18 @@ export default function App() {
             />
           </Suspense>
         );
+      case "api":
+        return (
+          <Suspense
+            fallback={<Skeleton className="h-full w-full rounded-none" />}
+          >
+            <ApiRequestTab
+              projectId={currentId}
+              collectionId={tab.apiCollectionId ?? null}
+              slug={tab.apiSlug ?? tab.ref ?? null}
+            />
+          </Suspense>
+        );
       case "git":
         return (
           <GitTab
@@ -1219,18 +1388,18 @@ export default function App() {
             commits={gitCommits}
             loading={gitLoading}
             error={gitError}
-            onRefresh={() => (currentId ? loadGit(currentId) : Promise.resolve())}
+            onRefresh={() => (currentId
+              ? loadGit(currentId)
+              : Promise.resolve())}
             onStage={stageGit}
             onUnstage={unstageGit}
             onCommit={commitGit}
           />
         );
       case "review":
-        return review ? (
-          <ReviewTab runId={review.runId} changes={review.changes} />
-        ) : (
-          <Empty text="Tidak ada perubahan yang menunggu review." />
-        );
+        return review
+          ? <ReviewTab runId={review.runId} changes={review.changes} />
+          : <Empty text="Tidak ada perubahan yang menunggu review." />;
       case "file":
         return (
           <FileTab
@@ -1249,181 +1418,202 @@ export default function App() {
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex min-h-0 flex-1">
-        <ActivityBar
-        active={menu}
-        hasProject={!!currentId}
-        hasWorkspace={hasWorkspace}
-        terminalOpen={terminalOpen}
-        onChange={onMenuChange}
-      />
-
-      {(menu === "workspace" ||
-        menu === "files" ||
-        menu === "find" ||
-        menu === "document" ||
-        menu === "settings" ||
-        menu === "ticket" ||
-        menu === "git" ||
-        menu === "workflow" ||
-        menu === "cron" ||
-        menu === "global") && (
-        <aside
-          style={{ width: panelWidth }}
-          className="relative flex min-h-0 shrink-0 flex-col overflow-hidden border-r border-border/50 bg-[var(--sidebar)]/70 backdrop-blur-xl"
-        >
-          {menu === "workspace" && (
-            <WorkspacePanel
-              projects={projects}
-              currentId={currentId}
-              onSelect={setCurrentId}
-              onCreate={createProject}
-              onRename={renameProject}
-              onDelete={removeProject}
-            />
-          )}
-          {menu === "files" && (
-            <FileTreePanel
-              projectId={currentId}
-              selectedPath={activeTab?.kind === "file" ? activeTab.ref ?? null : null}
-              gitStatus={gitStatusData}
-              onOpenFile={openFile}
-              onWorkspaceChange={() => {
-                if (currentId) loadGit(currentId).catch(console.error);
-              }}
-            />
-          )}
-          {menu === "find" && (
-            <FindTab
-              projectId={currentId}
-              onOpenFile={(path, line) => {
-                void openFile(path, false, line, true);
-              }}
-            />
-          )}
-          {menu === "settings" && (
-            <SettingsPanel section={settingsSection} onSelect={setSettingsSection} />
-          )}
-          {menu === "global" && (
-            <GlobalSettingsPanel section={globalSection} onSelect={setGlobalSection} />
-          )}
-          {menu === "workflow" && (
-            <WorkflowPanel
-              workflows={workflows}
-              runs={workflowRuns}
-              root={workflowRootPath}
-              source={workflowSource}
-              loading={workflowLoading}
-              error={workflowError}
-              onRefresh={() => currentId && void loadWorkflows(currentId)}
-              onCreate={() => void createWorkflow()}
-              onOpenDocs={openWorkflowDocs}
-              onSelect={openWorkflow}
-              onOpenRun={openWorkflow}
-            />
-          )}
-          {menu === "cron" && (
-            <CronPanel
-              workflows={workflows}
-              loading={workflowLoading}
-              error={workflowError}
-              onRefresh={() => currentId && void loadWorkflows(currentId)}
-              onOpenDocs={openCronDocs}
-              onSelect={openWorkflow}
-            />
-          )}
-          {menu === "git" && (
-            <GitPanel
-              status={gitStatusData}
-              branches={gitBranchList}
-              remotes={gitRemoteList}
-              stashes={gitStashList}
-              loading={gitLoading}
-              error={gitError}
-              onRefresh={() => currentId && loadGit(currentId)}
-              onCheckout={(branch) => void checkoutGit(branch)}
-              onApplyStash={(index, pop) => void applyGitStash(index, pop)}
-            />
-          )}
-          {menu === "ticket" && (
-            <TicketPanel
-              count={tickets.length}
-              loading={ticketsLoading}
-              assignees={assignees}
-              hasUnassigned={hasUnassigned}
-              assigneeFilter={assigneeFilter}
-              onFilter={setAssigneeFilter}
-              onRefresh={() => currentId && loadTickets(currentId)}
-              onCreate={() => setCreateTicketOpen(true)}
-              canCreate={!!currentId}
-            />
-          )}
-          {menu === "document" && (
-            <DocumentPanel
-              projectId={currentId}
-              source={docSource}
-              onSourceChange={changeDocSource}
-              enabledRemotes={enabledDocRemotes}
-              remote={{
-                loading: docsLoading,
-                configured: docsConfigured,
-                error: docsError,
-                debug: docsDebug,
-                documents: docs,
-              }}
-              selectedId={activeTab?.kind === "document" ? activeTab.ref ?? null : null}
-              onSelect={openDocument}
-              onRefresh={() =>
-                currentId && docSource !== "local" && loadDocuments(currentId, docSource)
-              }
-              onCreate={createDocument}
-              localDocuments={localDocs}
-              localConfigured={localDocsConfigured}
-              localLoading={localDocsLoading}
-              localError={localDocsError}
-              onSelectLocal={openLocalDocument}
-              onRefreshLocal={() => currentId && loadLocalDocuments(currentId)}
-              onCreateLocal={createLocalDocument}
-            />
-          )}
-          <div
-            onMouseDown={startResize}
-            role="separator"
-            aria-orientation="vertical"
-            className="hover:bg-primary/40 absolute inset-y-0 right-0 w-1 cursor-col-resize transition-colors"
-          />
-        </aside>
-      )}
-
-      <main className="flex min-w-0 flex-1 flex-col">
-        <TabWorkspace
-          workspace={tabWorkspace}
-          renderTab={renderTab}
-          fallback={<Empty text="Buka menu dari activity bar di kiri." />}
-        />
-        <TerminalPanel
-          projectId={currentId}
-          open={terminalOpen}
-          onClose={() => setTerminalOpen(false)}
-        />
-      </main>
-
-      <ChatSidebar
-        projectId={currentId}
-        providers={llmProviders}
-        roles={roles}
-        onClose={() => setChatOpen(false)}
-        onTicketsChanged={() => currentId && loadTickets(currentId)}
-        hidden={!chatOpen}
-      />
-
       <RightRail
         chatOpen={chatOpen}
         onToggleChat={() => setChatOpen((open) => !open)}
         projectName={detail?.project.name}
         workspace={detail?.project.workspace_path}
+        asideCollapsed={asideCollapsed}
+        onToggleSidebar={() => setAsideCollapsed((value) => !value)}
+        onOpenSettings={() => onMenuChange("global")}
       />
+      <div className="flex min-h-0 flex-1">
+        <ActivityBar
+          active={menu}
+          hasProject={!!currentId}
+          hasWorkspace={hasWorkspace}
+          terminalOpen={terminalOpen}
+          onChange={onMenuChange}
+        />
 
+        {!asideCollapsed &&
+          (menu === "workspace" ||
+            menu === "files" ||
+            menu === "find" ||
+            menu === "document" ||
+            menu === "settings" ||
+            menu === "ticket" ||
+            menu === "git" ||
+            menu === "workflow" ||
+            menu === "api" ||
+            menu === "cron" ||
+            menu === "global") &&
+          (
+            <aside
+              style={{ width: panelWidth }}
+              className="relative flex min-h-0 shrink-0 flex-col overflow-hidden border-r border-border/50 bg-[var(--sidebar)]/70 backdrop-blur-xl"
+            >
+              {menu === "workspace" && (
+                <WorkspacePanel
+                  projects={projects}
+                  currentId={currentId}
+                  onSelect={setCurrentId}
+                  onCreate={createProject}
+                  onRename={renameProject}
+                  onDelete={removeProject}
+                />
+              )}
+              {menu === "files" && (
+                <FileTreePanel
+                  projectId={currentId}
+                  selectedPath={activeTab?.kind === "file"
+                    ? activeTab.ref ?? null
+                    : null}
+                  gitStatus={gitStatusData}
+                  onOpenFile={openFile}
+                  onWorkspaceChange={() => {
+                    if (currentId) loadGit(currentId).catch(console.error);
+                  }}
+                />
+              )}
+              {menu === "find" && (
+                <FindTab
+                  projectId={currentId}
+                  onOpenFile={(path, line) => {
+                    void openFile(path, false, line, true);
+                  }}
+                />
+              )}
+              {menu === "settings" && (
+                <SettingsPanel
+                  section={settingsSection}
+                  onSelect={setSettingsSection}
+                />
+              )}
+              {menu === "global" && (
+                <GlobalSettingsPanel
+                  section={globalSection}
+                  onSelect={setGlobalSection}
+                />
+              )}
+              {menu === "api" && (
+                <ApiPanel
+                  projectId={currentId}
+                  onOpenRequest={openApiRequest}
+                />
+              )}
+              {menu === "workflow" && (
+                <WorkflowPanel
+                  workflows={workflows}
+                  runs={workflowRuns}
+                  root={workflowRootPath}
+                  source={workflowSource}
+                  loading={workflowLoading}
+                  error={workflowError}
+                  onRefresh={() => currentId && void loadWorkflows(currentId)}
+                  onCreate={() => void createWorkflow()}
+                  onOpenDocs={openWorkflowDocs}
+                  onSelect={openWorkflow}
+                  onOpenRun={openWorkflow}
+                />
+              )}
+              {menu === "cron" && (
+                <CronPanel
+                  workflows={workflows}
+                  loading={workflowLoading}
+                  error={workflowError}
+                  onRefresh={() => currentId && void loadWorkflows(currentId)}
+                  onOpenDocs={openCronDocs}
+                  onSelect={openWorkflow}
+                />
+              )}
+              {menu === "git" && (
+                <GitPanel
+                  status={gitStatusData}
+                  branches={gitBranchList}
+                  remotes={gitRemoteList}
+                  stashes={gitStashList}
+                  loading={gitLoading}
+                  error={gitError}
+                  onRefresh={() => currentId && loadGit(currentId)}
+                  onCheckout={(branch) => void checkoutGit(branch)}
+                  onApplyStash={(index, pop) => void applyGitStash(index, pop)}
+                />
+              )}
+              {menu === "ticket" && (
+                <TicketPanel
+                  count={tickets.length}
+                  loading={ticketsLoading}
+                  assignees={assignees}
+                  hasUnassigned={hasUnassigned}
+                  assigneeFilter={assigneeFilter}
+                  onFilter={setAssigneeFilter}
+                  onRefresh={() => currentId && loadTickets(currentId)}
+                  onCreate={() => setCreateTicketOpen(true)}
+                  canCreate={!!currentId}
+                />
+              )}
+              {menu === "document" && (
+                <DocumentPanel
+                  projectId={currentId}
+                  source={docSource}
+                  onSourceChange={changeDocSource}
+                  enabledRemotes={enabledDocRemotes}
+                  remote={{
+                    loading: docsLoading,
+                    configured: docsConfigured,
+                    error: docsError,
+                    debug: docsDebug,
+                    documents: docs,
+                  }}
+                  selectedId={activeTab?.kind === "document"
+                    ? activeTab.ref ?? null
+                    : null}
+                  onSelect={openDocument}
+                  onRefresh={() =>
+                    currentId && docSource !== "local" &&
+                    loadDocuments(currentId, docSource)}
+                  onCreate={createDocument}
+                  localDocuments={localDocs}
+                  localConfigured={localDocsConfigured}
+                  localLoading={localDocsLoading}
+                  localError={localDocsError}
+                  onSelectLocal={openLocalDocument}
+                  onRefreshLocal={() =>
+                    currentId && loadLocalDocuments(currentId)}
+                  onCreateLocal={createLocalDocument}
+                />
+              )}
+              <div
+                onMouseDown={startResize}
+                role="separator"
+                aria-orientation="vertical"
+                className="hover:bg-primary/40 absolute inset-y-0 right-0 w-1 cursor-col-resize transition-colors"
+              />
+            </aside>
+          )}
+
+        <main className="flex min-w-0 flex-1 flex-col">
+          <TabWorkspace
+            workspace={tabWorkspace}
+            renderTab={renderTab}
+            fallback={<Empty text="Buka menu dari activity bar di kiri." />}
+          />
+          <TerminalPanel
+            projectId={currentId}
+            open={terminalOpen}
+            onClose={() => setTerminalOpen(false)}
+          />
+        </main>
+
+        <ChatSidebar
+          projectId={currentId}
+          providers={llmProviders}
+          roles={roles}
+          onClose={() => setChatOpen(false)}
+          onTicketsChanged={() => currentId && loadTickets(currentId)}
+          hidden={!chatOpen}
+        />
       </div>
 
       <StatusBar
@@ -1432,7 +1622,9 @@ export default function App() {
         activeTitle={activeTab?.title}
         branch={gitStatusData?.branch}
         lspStatus={activeTab?.kind === "file" ? activeLspStatus : undefined}
-        lspLanguage={activeTab?.kind === "file" ? activeFileLanguage : undefined}
+        lspLanguage={activeTab?.kind === "file"
+          ? activeFileLanguage
+          : undefined}
       />
 
       <TicketDetailDialog
@@ -1512,8 +1704,10 @@ function WorkspaceOverview({
         <CardHeader>
           <CardTitle className="text-xs">Mulai dari sini</CardTitle>
           <CardDescription>
-            Set workspace folder di <span className="font-medium">Settings → Workspace</span> agar
-            menu <span className="font-medium">Explorer</span> aktif.
+            Set workspace folder di{" "}
+            <span className="font-medium">Settings → Workspace</span> agar menu
+            {" "}
+            <span className="font-medium">Explorer</span> aktif.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -1599,7 +1793,9 @@ function FileTab({
           const server = res.settings.enabled
             ? res.settings.servers.find((item) =>
               item.enabled &&
-              item.languages.some((lang) => lang.toLowerCase() === language.toLowerCase())
+              item.languages.some((lang) =>
+                lang.toLowerCase() === language.toLowerCase()
+              )
             )
             : undefined;
           if (!server) {
@@ -1645,9 +1841,15 @@ function FileTab({
   }, [projectId, workspacePath, path, reportLspStatus]);
 
   if (tab.loading) return <Skeleton className="h-full w-full rounded-none" />;
-  if (tab.error) return <p className="p-6 text-xs text-destructive">{tab.error}</p>;
+  if (tab.error) {
+    return <p className="p-6 text-xs text-destructive">{tab.error}</p>;
+  }
   if (tab.binary) {
-    return <p className="p-6 text-xs text-muted-foreground">File biner (tidak ditampilkan).</p>;
+    return (
+      <p className="p-6 text-xs text-muted-foreground">
+        File biner (tidak ditampilkan).
+      </p>
+    );
   }
 
   const save = async () => {
@@ -1666,81 +1868,100 @@ function FileTab({
     <div className="flex h-full flex-col">
       <div className="flex items-center justify-between gap-2 border-b px-4 py-2">
         <div className="flex min-w-0 items-center gap-2">
-          <span className="truncate font-mono text-xs text-muted-foreground">{path}</span>
-          {tab.dirty ? (
-            <span className="size-1.5 shrink-0 rounded-full bg-primary" title="Belum disimpan" />
-          ) : null}
-          {lspConfig ? (
-            <Badge
-              variant={lspStatus.status === "ready"
-                ? "success"
-                : lspStatus.status === "error"
-                ? "destructive"
-                : "outline"}
-              className="h-5 max-w-56 truncate px-1.5 text-[10px]"
-              title={lspStatus.message}
-            >
-              LSP {lspBadgeLabel(lspStatus.status)}
-              {lspStatus.status === "error" && lspStatus.message
-                ? `: ${lspStatus.message}`
-                : ""}
-            </Badge>
-          ) : null}
+          <span className="truncate font-mono text-xs text-muted-foreground">
+            {path}
+          </span>
+          {tab.dirty
+            ? (
+              <span
+                className="size-1.5 shrink-0 rounded-full bg-primary"
+                title="Belum disimpan"
+              />
+            )
+            : null}
+          {lspConfig
+            ? (
+              <Badge
+                variant={lspStatus.status === "ready"
+                  ? "success"
+                  : lspStatus.status === "error"
+                  ? "destructive"
+                  : "outline"}
+                className="h-5 max-w-56 truncate px-1.5 text-[10px]"
+                title={lspStatus.message}
+              >
+                LSP {lspBadgeLabel(lspStatus.status)}
+                {lspStatus.status === "error" && lspStatus.message
+                  ? `: ${lspStatus.message}`
+                  : ""}
+              </Badge>
+            )
+            : null}
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          {saveError ? <span className="text-xs text-destructive">{saveError}</span> : null}
-          {isMarkdown ? (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={onTogglePreview}
-              title="Cmd/Ctrl+Shift+V"
-              data-icon="inline-start"
-            >
-              {tab.preview ? <Code2 /> : <Eye />}
-              {tab.preview ? "Kode" : "Preview"}
-            </Button>
-          ) : null}
-          {!tab.preview ? (
-            <Button
-              size="sm"
-              onClick={save}
-              disabled={saving || !tab.dirty}
-              title="Cmd/Ctrl+S"
-              data-icon="inline-start"
-            >
-              {saving ? <Spinner /> : <Save />}
-              Simpan
-            </Button>
-          ) : null}
+          {saveError
+            ? <span className="text-xs text-destructive">{saveError}</span>
+            : null}
+          {isMarkdown
+            ? (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={onTogglePreview}
+                title="Cmd/Ctrl+Shift+V"
+                data-icon="inline-start"
+              >
+                {tab.preview ? <Code2 /> : <Eye />}
+                {tab.preview ? "Kode" : "Preview"}
+              </Button>
+            )
+            : null}
+          {!tab.preview
+            ? (
+              <Button
+                size="sm"
+                onClick={save}
+                disabled={saving || !tab.dirty}
+                title="Cmd/Ctrl+S"
+                data-icon="inline-start"
+              >
+                {saving ? <Spinner /> : <Save />}
+                Simpan
+              </Button>
+            )
+            : null}
         </div>
       </div>
       <div className="min-h-0 flex-1">
-        {tab.preview ? (
-          <Suspense
-            fallback={
-              <div className="flex flex-col gap-2 px-8 py-6">
-                <Skeleton className="h-4 w-2/3" />
-                <Skeleton className="h-4 w-full" />
-              </div>
-            }
-          >
-            <SearchableMarkdown content={tab.content || "_(kosong)_"} />
-          </Suspense>
-        ) : (
-          <Suspense fallback={<Skeleton className="h-full w-full rounded-none" />}>
-            <MonacoViewer
-              path={path}
-              content={tab.content ?? ""}
-              theme={resolvedEditorTheme}
-              readOnly={false}
-              onChange={onChange}
-              lsp={lspConfig}
-              onLspStatus={reportLspStatus}
-              line={tab.line}
-            />
-          </Suspense>
-        )}
+        {tab.preview
+          ? (
+            <Suspense
+              fallback={
+                <div className="flex flex-col gap-2 px-8 py-6">
+                  <Skeleton className="h-4 w-2/3" />
+                  <Skeleton className="h-4 w-full" />
+                </div>
+              }
+            >
+              <SearchableMarkdown content={tab.content || "_(kosong)_"} />
+            </Suspense>
+          )
+          : (
+            <Suspense
+              fallback={<Skeleton className="h-full w-full rounded-none" />}
+            >
+              <MonacoViewer
+                path={path}
+                content={tab.content ?? ""}
+                theme={resolvedEditorTheme}
+                readOnly={false}
+                onChange={onChange}
+                lsp={lspConfig}
+                onLspStatus={reportLspStatus}
+                line={tab.line}
+              />
+            </Suspense>
+          )}
       </div>
     </div>
   );
@@ -1762,7 +1983,10 @@ function DocumentTab({
     payload: { title?: string; content: string },
     source?: DocumentSource,
   ) => Promise<void>;
-  onSaveLocal: (path: string, payload: { title?: string; content: string }) => Promise<void>;
+  onSaveLocal: (
+    path: string,
+    payload: { title?: string; content: string },
+  ) => Promise<void>;
   onSyncLocal: (path: string, target?: DocumentSource) => Promise<void>;
   onGenerateTickets: (
     title: string,
@@ -1785,10 +2009,12 @@ function DocumentTab({
   const docRef = tab.ref ?? "";
   const isLocal = tab.source === "local";
   const remoteSource: DocumentSource =
-    tab.source === "notion" || tab.source === "confluence" || tab.source === "docmost"
+    tab.source === "notion" || tab.source === "confluence" ||
+      tab.source === "docmost"
       ? tab.source
       : "docmost";
-  const canEdit = isLocal || tab.source === "docmost" || tab.source === "notion" ||
+  const canEdit = isLocal || tab.source === "docmost" ||
+    tab.source === "notion" ||
     tab.source === "confluence" || !tab.source;
   const defaultSyncTarget: DocumentSource =
     tab.syncTarget && syncTargets.includes(tab.syncTarget)
@@ -1799,7 +2025,10 @@ function DocumentTab({
     setBusy(true);
     setError(undefined);
     try {
-      const payload = { title: draftTitle.trim() || undefined, content: draftContent };
+      const payload = {
+        title: draftTitle.trim() || undefined,
+        content: draftContent,
+      };
       if (isLocal) await onSaveLocal(docRef, payload);
       else await onSave(docRef, payload, remoteSource);
       setEditing(false);
@@ -1852,163 +2081,210 @@ function DocumentTab({
       </div>
     );
   }
-  if (tab.error) return <p className="p-8 text-xs text-destructive">{tab.error}</p>;
+  if (tab.error) {
+    return <p className="p-8 text-xs text-destructive">{tab.error}</p>;
+  }
 
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-center justify-between gap-2 border-b px-4 py-2">
-        {editing ? (
-          <Input
-            value={draftTitle}
-            onChange={(event) => setDraftTitle(event.target.value)}
-            placeholder="Judul dokumen"
-            className="max-w-md"
-          />
-        ) : (
-          <div className="flex min-w-0 items-center gap-2">
-            <h1 className="truncate text-xs font-semibold">{tab.title}</h1>
-            {isLocal ? (
-              <Badge
-                variant={
-                  tab.syncStatus === "synced"
-                    ? "secondary"
-                    : tab.syncStatus === "error"
-                    ? "destructive"
-                    : "outline"
-                }
-              >
-                {tab.syncStatus === "synced"
-                  ? "Synced"
-                  : tab.syncStatus === "error"
-                  ? "Sync error"
-                  : "Local"}
-              </Badge>
-            ) : null}
-          </div>
-        )}
+        {editing
+          ? (
+            <Input
+              value={draftTitle}
+              onChange={(event) => setDraftTitle(event.target.value)}
+              placeholder="Judul dokumen"
+              className="max-w-md"
+            />
+          )
+          : (
+            <div className="flex min-w-0 items-center gap-2">
+              <h1 className="truncate text-xs font-semibold">{tab.title}</h1>
+              {isLocal
+                ? (
+                  <Badge
+                    variant={tab.syncStatus === "synced"
+                      ? "secondary"
+                      : tab.syncStatus === "error"
+                      ? "destructive"
+                      : "outline"}
+                  >
+                    {tab.syncStatus === "synced"
+                      ? "Synced"
+                      : tab.syncStatus === "error"
+                      ? "Sync error"
+                      : "Local"}
+                  </Badge>
+                )
+                : null}
+            </div>
+          )}
         <div className="flex shrink-0 items-center gap-2">
-          {error ? <span className="text-xs text-destructive">{error}</span> : null}
-          {syncError ? <span className="text-xs text-destructive">{syncError}</span> : null}
-          {!editing ? (
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={generate}
-              disabled={generating || !(tab.content ?? "").trim()}
-              data-icon="inline-start"
-              title="Buat tiket lokal dengan AI dari dokumen ini"
-            >
-              {generating ? <Spinner /> : <Sparkles />}
-              Generate ticket
-            </Button>
-          ) : null}
-          {isLocal && !editing && syncTargets.length > 0 ? (
-            <div className="flex items-center gap-1">
+          {error
+            ? <span className="text-xs text-destructive">{error}</span>
+            : null}
+          {syncError
+            ? <span className="text-xs text-destructive">{syncError}</span>
+            : null}
+          {!editing
+            ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={generate}
+                disabled={generating || !(tab.content ?? "").trim()}
+                data-icon="inline-start"
+                title="Buat tiket lokal dengan AI dari dokumen ini"
+              >
+                {generating ? <Spinner /> : <Sparkles />}
+                Generate ticket
+              </Button>
+            )
+            : null}
+          {isLocal && !editing && syncTargets.length > 0
+            ? (
+              <div className="flex items-center gap-1">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => sync(defaultSyncTarget)}
+                  disabled={syncing}
+                  data-icon="inline-start"
+                >
+                  {syncing ? <Spinner /> : <Upload />}
+                  {tab.syncStatus === "synced"
+                    ? `Sync ulang (${defaultSyncTarget})`
+                    : `Sync ke ${defaultSyncTarget}`}
+                </Button>
+                {syncTargets.length > 1
+                  ? (
+                    <Select
+                      value={defaultSyncTarget}
+                      onValueChange={(value) => {
+                        if (value) void sync(value as DocumentSource);
+                      }}
+                      disabled={syncing}
+                    >
+                      <SelectTrigger size="sm" className="h-8 w-[8.5rem]">
+                        <SelectValue placeholder="Target" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectGroup>
+                          {syncTargets.map((target) => (
+                            <SelectItem key={target} value={target}>
+                              {target}
+                            </SelectItem>
+                          ))}
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                  )
+                  : null}
+              </div>
+            )
+            : null}
+          {canEdit && editing
+            ? (
+              <>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={cancel}
+                  disabled={busy}
+                >
+                  Batal
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={save}
+                  disabled={busy}
+                  data-icon="inline-start"
+                >
+                  {busy ? <Spinner /> : <Save />}
+                  Simpan
+                </Button>
+              </>
+            )
+            : null}
+          {canEdit && !editing
+            ? (
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => sync(defaultSyncTarget)}
-                disabled={syncing}
+                onClick={() => setEditing(true)}
                 data-icon="inline-start"
               >
-                {syncing ? <Spinner /> : <Upload />}
-                {tab.syncStatus === "synced"
-                  ? `Sync ulang (${defaultSyncTarget})`
-                  : `Sync ke ${defaultSyncTarget}`}
+                <Pencil />
+                Edit
               </Button>
-              {syncTargets.length > 1 ? (
-                <Select
-                  value={defaultSyncTarget}
-                  onValueChange={(value) => {
-                    if (value) void sync(value as DocumentSource);
-                  }}
-                  disabled={syncing}
-                >
-                  <SelectTrigger size="sm" className="h-8 w-[8.5rem]">
-                    <SelectValue placeholder="Target" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectGroup>
-                      {syncTargets.map((target) => (
-                        <SelectItem key={target} value={target}>
-                          {target}
-                        </SelectItem>
-                      ))}
-                    </SelectGroup>
-                  </SelectContent>
-                </Select>
-              ) : null}
-            </div>
-          ) : null}
-          {canEdit && editing ? (
-            <>
-              <Button size="sm" variant="ghost" onClick={cancel} disabled={busy}>
-                Batal
-              </Button>
-              <Button size="sm" onClick={save} disabled={busy} data-icon="inline-start">
-                {busy ? <Spinner /> : <Save />}
-                Simpan
-              </Button>
-            </>
-          ) : null}
-          {canEdit && !editing ? (
-            <Button size="sm" variant="outline" onClick={() => setEditing(true)} data-icon="inline-start">
-              <Pencil />
-              Edit
-            </Button>
-          ) : null}
+            )
+            : null}
         </div>
       </div>
 
-      {generateError ? (
-        <p className="border-b px-4 py-2 text-xs text-destructive">{generateError}</p>
-      ) : null}
-      {generated ? (
-        <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2 text-xs">
-          {generated.length ? (
-            <>
-              <span className="text-muted-foreground">
-                {generated.length} tiket lokal dibuat:
-              </span>
-              {generated.map((ticket) => (
-                <Badge key={ticket.id} variant="outline">
-                  {ticket.key}
-                </Badge>
-              ))}
-            </>
-          ) : (
-            <span className="text-muted-foreground">AI tidak membuat tiket.</span>
-          )}
-          <Button size="sm" variant="ghost" onClick={onOpenTickets}>
-            Lihat board
-          </Button>
-        </div>
-      ) : null}
+      {generateError
+        ? (
+          <p className="border-b px-4 py-2 text-xs text-destructive">
+            {generateError}
+          </p>
+        )
+        : null}
+      {generated
+        ? (
+          <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2 text-xs">
+            {generated.length
+              ? (
+                <>
+                  <span className="text-muted-foreground">
+                    {generated.length} tiket lokal dibuat:
+                  </span>
+                  {generated.map((ticket) => (
+                    <Badge key={ticket.id} variant="outline">
+                      {ticket.key}
+                    </Badge>
+                  ))}
+                </>
+              )
+              : (
+                <span className="text-muted-foreground">
+                  AI tidak membuat tiket.
+                </span>
+              )}
+            <Button size="sm" variant="ghost" onClick={onOpenTickets}>
+              Lihat board
+            </Button>
+          </div>
+        )
+        : null}
 
       <div className="min-h-0 flex-1">
-        {editing ? (
-          <Suspense fallback={<Skeleton className="h-full w-full rounded-none" />}>
-            <MonacoViewer
-              path={isLocal ? docRef : `${docRef}.md`}
-              language="markdown"
-              content={draftContent}
-              theme={resolvedEditorTheme}
-              readOnly={false}
-              onChange={setDraftContent}
-            />
-          </Suspense>
-        ) : (
-          <Suspense
-            fallback={
-              <div className="flex flex-col gap-2 px-8 py-6">
-                <Skeleton className="h-4 w-2/3" />
-                <Skeleton className="h-4 w-full" />
-              </div>
-            }
-          >
-            <SearchableMarkdown content={tab.content || "_(kosong)_"} />
-          </Suspense>
-        )}
+        {editing
+          ? (
+            <Suspense
+              fallback={<Skeleton className="h-full w-full rounded-none" />}
+            >
+              <MonacoViewer
+                path={isLocal ? docRef : `${docRef}.md`}
+                language="markdown"
+                content={draftContent}
+                theme={resolvedEditorTheme}
+                readOnly={false}
+                onChange={setDraftContent}
+              />
+            </Suspense>
+          )
+          : (
+            <Suspense
+              fallback={
+                <div className="flex flex-col gap-2 px-8 py-6">
+                  <Skeleton className="h-4 w-2/3" />
+                  <Skeleton className="h-4 w-full" />
+                </div>
+              }
+            >
+              <SearchableMarkdown content={tab.content || "_(kosong)_"} />
+            </Suspense>
+          )}
       </div>
     </div>
   );
@@ -2086,36 +2362,50 @@ function TicketTab({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {error && tickets.length > 0 ? (
-        <p className="shrink-0 border-b px-4 py-2 text-xs text-destructive">Jira: {error}</p>
-      ) : null}
-      {loading && tickets.length > 0 ? (
-        <p className="text-muted-foreground flex shrink-0 items-center gap-2 border-b px-4 py-1.5 text-xs">
-          <Spinner className="size-3" />
-          Memuat ulang tiket…
-        </p>
-      ) : null}
+      {error && tickets.length > 0
+        ? (
+          <p className="shrink-0 border-b px-4 py-2 text-xs text-destructive">
+            Jira: {error}
+          </p>
+        )
+        : null}
+      {loading && tickets.length > 0
+        ? (
+          <p className="text-muted-foreground flex shrink-0 items-center gap-2 border-b px-4 py-1.5 text-xs">
+            <Spinner className="size-3" />
+            Memuat ulang tiket…
+          </p>
+        )
+        : null}
 
       <div className="min-h-0 flex-1 p-4">
-        {showInitialLoading ? (
-          <Empty text="Memuat tiket…" />
-        ) : error && tickets.length === 0 ? (
-          <Empty text={error} />
-        ) : tickets.length === 0 ? (
-          <Empty text="Belum ada tiket. Buat tiket lokal (bisa disync ke Jira nanti) atau periksa integrasi Jira." />
-        ) : visibleTickets.length === 0 ? (
-          <Empty
-            text={`Tidak ada tiket untuk "${assigneeFilter === "none" ? "tanpa assignee" : assigneeFilter}".`}
-          />
-        ) : showBoard ? (
-          <TicketKanban
-            key={boardKey}
-            tickets={visibleTickets}
-            onMove={onMove}
-            onOpenDetail={onOpenDetail}
-            onError={onError}
-          />
-        ) : null}
+        {showInitialLoading
+          ? <Empty text="Memuat tiket…" />
+          : error && tickets.length === 0
+          ? <Empty text={error} />
+          : tickets.length === 0
+          ? (
+            <Empty text="Belum ada tiket. Buat tiket lokal (bisa disync ke Jira nanti) atau periksa integrasi Jira." />
+          )
+          : visibleTickets.length === 0
+          ? (
+            <Empty
+              text={`Tidak ada tiket untuk "${
+                assigneeFilter === "none" ? "tanpa assignee" : assigneeFilter
+              }".`}
+            />
+          )
+          : showBoard
+          ? (
+            <TicketKanban
+              key={boardKey}
+              tickets={visibleTickets}
+              onMove={onMove}
+              onOpenDetail={onOpenDetail}
+              onError={onError}
+            />
+          )
+          : null}
       </div>
     </div>
   );

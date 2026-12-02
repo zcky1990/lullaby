@@ -1,75 +1,102 @@
-import { useEffect, useRef } from "react";
+import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from "react";
+import { Maximize2, MessageSquare, Minimize2, Minus, PanelLeft, Settings, X } from "lucide-react";
 import { syncWindowTitle } from "@/lib/bindings";
 import { CHAT_OPEN_REQUEST_EVENT } from "@/lib/chat-drag";
 import { publishChromeState, subscribeChromeCommand } from "@/lib/chrome";
-import { setLayoutMode } from "@/lib/layout-mode";
-import { documentTitle, titleText } from "@/lib/window-title";
+import { LAYOUT_SHORTCUT, setLayoutMode } from "@/lib/layout-mode";
+import { useI18n } from "@/lib/i18n";
+import {
+  NO_WINDOW_CAPABILITIES,
+  readWindowCapabilities,
+  runWindowAction,
+  toggleMaximizeWindow,
+  type WindowCapabilities,
+} from "@/lib/window-controls";
+import { endWindowDrag, hasWindowDrag, moveWindowDrag, startWindowDrag } from "@/lib/window-drag";
+import { compactPath, documentTitle, titleText } from "@/lib/window-title";
 import { useLayoutMode } from "@/hooks/useLayoutMode";
+import { cn } from "@/lib/utils";
 
 interface Props {
   chatOpen: boolean;
   onToggleChat: () => void;
   projectName?: string;
   workspace?: string | null;
+  asideCollapsed: boolean;
+  onToggleSidebar: () => void;
+  onOpenSettings: () => void;
 }
 
+const CHROME_BUTTON =
+  "flex size-6 items-center justify-center rounded-md border border-transparent transition-colors [&_svg]:size-3.5";
+const CHROME_ACTIVE = "border-primary/20 bg-primary/10 text-primary";
+const CHROME_IDLE = "text-muted-foreground hover:bg-accent hover:text-foreground";
+const CHROME_WINDOW = "text-muted-foreground hover:bg-accent hover:text-foreground";
+const CHROME_CLOSE = "text-muted-foreground hover:bg-destructive hover:text-destructive-foreground";
+
 /**
- * **Host chrome** tanpa DOM (LOCAL-C7E1A4 rev. 2).
+ * Dedicated Cursor-style title bar (full-width row above the shell).
  *
- * Riwayat: top bar 52 px (LOCAL-53944F) -> rail vertikal kanan 36 px
- * (LOCAL-8A470B) -> title bar 36 px (LOCAL-C7E1A4) -> sekarang **tab bar sebagai
- * title bar kustom**: tombolnya dirender `TabBarChrome` di ujung strip tab,
- * sehingga tidak ada baris tambahan di layar.
- *
- * Komponen ini tetap ada - dan tetap dirender shell sebagai `<RightRail ... />` -
- * karena ia satu-satunya pemilik hal-hal yang harus hidup terus:
- *
- * 1. `useLayoutMode()` - memasang `data-layout`, auto-membuka chat, dan
- *    memfokuskan tab Ticket saat masuk focus mode. Hook ini **wajib** ter-mount
- *    di komponen yang selalu ada; jangan dipindah ke panel conditional.
- * 2. listener `rnd:chat-open-request` - dipakai drag dokumen/tiket ke chat dan
- *    tombol "Kerjakan tiket".
- * 3. `document.title` + binding `setWindowTitle` - judul window native mengikuti
- *    nama project yang dipilih (perilaku yang diminta sejak LOCAL-C7E1A4).
- * 4. jembatan perintah: tombol di strip tab mengirim `ChromeCommand` lewat bus
- *    `web/src/lib/chrome.ts`; komponen ini yang mengeksekusinya karena ia yang
- *    memegang `onToggleChat` dan state layout.
- *
- * Konsekuensi: `App.tsx` **tidak perlu diubah** lagi. Hapus/tambah baris render
- * `<RightRail />` tidak memindahkan tombol, hanya memindahkan host-nya.
+ * Also owns host duties that must stay mounted: `useLayoutMode`, chat-open
+ * listener, native window title sync, and the chrome command bridge.
  */
-export function TitleBar({ chatOpen, onToggleChat, projectName, workspace }: Props) {
+export function TitleBar({
+  chatOpen,
+  onToggleChat,
+  projectName,
+  workspace,
+  asideCollapsed,
+  onToggleSidebar,
+  onOpenSettings,
+}: Props) {
+  const { t } = useI18n();
   const layout = useLayoutMode();
   const focusMode = layout === "focus";
+  const [caps, setCaps] = useState<WindowCapabilities>(NO_WINDOW_CAPABILITIES);
 
-  /** Ref supaya listener (dipasang sekali) selalu memakai nilai terbaru. */
   const chatOpenRef = useRef(chatOpen);
   chatOpenRef.current = chatOpen;
   const toggleChatRef = useRef(onToggleChat);
   toggleChatRef.current = onToggleChat;
   const focusModeRef = useRef(focusMode);
   focusModeRef.current = focusMode;
+  const toggleSidebarRef = useRef(onToggleSidebar);
+  toggleSidebarRef.current = onToggleSidebar;
+  const openSettingsRef = useRef(onOpenSettings);
+  openSettingsRef.current = onOpenSettings;
 
-  /**
-   * Publikasikan state ke tombol chrome di strip tab. Nama project ikut
-   * dipublikasikan karena tombol itu berada di subtree lain (`TabWorkspace`)
-   * yang tidak menerima props shell.
-   */
+  useEffect(() => {
+    let alive = true;
+    void readWindowCapabilities().then((next) => {
+      if (alive) setCaps(next);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.titlebar = caps.titlebar;
+    if (caps.frameless) root.dataset.frameless = "1";
+    else delete root.dataset.frameless;
+    return () => {
+      delete root.dataset.titlebar;
+      delete root.dataset.frameless;
+    };
+  }, [caps.frameless, caps.titlebar]);
+
   useEffect(() => {
     publishChromeState({
       chatOpen,
       focusMode,
+      asideCollapsed,
       projectName: projectName?.trim() ? projectName.trim() : null,
       workspacePath: workspace?.trim() ? workspace.trim() : null,
       title: titleText(projectName),
     });
-  }, [chatOpen, focusMode, projectName, workspace]);
+  }, [asideCollapsed, chatOpen, focusMode, projectName, workspace]);
 
-  /**
-   * Panel chat bisa diminta terbuka dari komponen mana pun (drag dokumen/tiket).
-   * Visibility tetap milik `App`, jadi request diteruskan lewat toggle yang sama
-   * dengan tombol chrome.
-   */
   useEffect(() => {
     const handler = () => {
       if (!chatOpenRef.current) toggleChatRef.current();
@@ -78,26 +105,169 @@ export function TitleBar({ chatOpen, onToggleChat, projectName, workspace }: Pro
     return () => window.removeEventListener(CHAT_OPEN_REQUEST_EVENT, handler);
   }, []);
 
-  /** Perintah dari `TabBarChrome` (toggle chat / toggle deep work). */
   useEffect(() => {
     return subscribeChromeCommand((command) => {
       if (command.type === "toggle-chat") toggleChatRef.current();
       else if (command.type === "toggle-layout") {
         setLayoutMode(focusModeRef.current ? "standard" : "focus");
+      } else if (command.type === "toggle-sidebar") {
+        toggleSidebarRef.current();
+      } else if (command.type === "open-settings") {
+        openSettingsRef.current();
       }
     });
   }, []);
 
-  /**
-   * Judul window: `document.title` (dipakai webview + `BrowserWindow` yang
-   * mengikuti judul dokumen) dan binding `setWindowTitle` bila runtime
-   * menyediakannya.
-   */
   const fullTitle = documentTitle(projectName);
   useEffect(() => {
     document.title = fullTitle;
     void syncWindowTitle(fullTitle);
   }, [fullTitle]);
 
-  return null;
+  const beginWindowDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || !hasWindowDrag()) return;
+    event.preventDefault();
+    startWindowDrag(event.screenX, event.screenY);
+    const onMove = (moveEvent: PointerEvent) => {
+      moveWindowDrag(moveEvent.screenX, moveEvent.screenY);
+    };
+    const onUp = () => {
+      endWindowDrag();
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  };
+
+  const label = titleText(projectName);
+  const pathLabel = compactPath(workspace);
+  const hasWindowControls = caps.minimize || caps.close;
+  const sidebarOpen = !asideCollapsed;
+
+  return (
+    <header
+      data-app-titlebar
+      data-titlebar-style={caps.titlebar}
+      role="toolbar"
+      aria-orientation="horizontal"
+      aria-label={t("toolbar.titlebar.label")}
+      className="app-titlebar"
+    >
+      <div className="app-titlebar__left">
+        <button
+          type="button"
+          onClick={onToggleSidebar}
+          className={cn(
+            CHROME_BUTTON,
+            sidebarOpen ? CHROME_ACTIVE : CHROME_IDLE,
+          )}
+          aria-label={sidebarOpen ? t("toolbar.sidebar.hide") : t("toolbar.sidebar.show")}
+          aria-pressed={sidebarOpen}
+          title={sidebarOpen ? t("toolbar.sidebar.hide") : t("toolbar.sidebar.show")}
+        >
+          <PanelLeft />
+        </button>
+        <div
+          data-titlebar-drag
+          aria-hidden="true"
+          onPointerDown={beginWindowDrag}
+          onDoubleClick={() => {
+            void toggleMaximizeWindow();
+          }}
+          className="app-titlebar__drag"
+        />
+      </div>
+
+      <div
+        data-titlebar-drag
+        className="app-titlebar__center"
+        onPointerDown={beginWindowDrag}
+        onDoubleClick={() => {
+          void toggleMaximizeWindow();
+        }}
+      >
+        <span
+          data-chrome-title
+          className="app-titlebar__title"
+          title={pathLabel ? `${label} — ${pathLabel}` : label}
+        >
+          {label}
+        </span>
+      </div>
+
+      <div className="app-titlebar__right">
+        <button
+          type="button"
+          onClick={() => setLayoutMode(focusMode ? "standard" : "focus")}
+          className={cn(CHROME_BUTTON, focusMode ? CHROME_ACTIVE : CHROME_IDLE)}
+          aria-label={focusMode ? t("toolbar.focus.off") : t("toolbar.focus.on")}
+          aria-pressed={focusMode}
+          title={`${
+            focusMode ? t("toolbar.focus.deactivate") : t("toolbar.focus.activate")
+          } - ${LAYOUT_SHORTCUT}`}
+        >
+          {focusMode ? <Minimize2 /> : <Maximize2 />}
+        </button>
+
+        <button
+          type="button"
+          onClick={onToggleChat}
+          className={cn(CHROME_BUTTON, chatOpen ? CHROME_ACTIVE : CHROME_IDLE)}
+          aria-label={t("toolbar.chat")}
+          aria-pressed={chatOpen}
+          title={chatOpen ? t("toolbar.chat.close") : t("toolbar.chat")}
+        >
+          <MessageSquare />
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenSettings}
+          className={cn(CHROME_BUTTON, CHROME_IDLE)}
+          aria-label={t("toolbar.settings")}
+          title={t("toolbar.settings")}
+        >
+          <Settings />
+        </button>
+
+        {hasWindowControls ? <span aria-hidden="true" className="app-titlebar__sep" /> : null}
+
+        {caps.minimize
+          ? (
+            <button
+              type="button"
+              data-window-control="minimize"
+              onClick={() => void runWindowAction("minimize")}
+              className={cn(CHROME_BUTTON, CHROME_WINDOW)}
+              aria-label={t("toolbar.window.minimize")}
+              title={t("toolbar.window.minimize")}
+            >
+              <Minus />
+            </button>
+          )
+          : null}
+
+        {caps.close
+          ? (
+            <button
+              type="button"
+              data-window-control="close"
+              onClick={() => {
+                // Deno workaround: never win.close() — hit /quit → Deno.exit(0).
+                void fetch("/quit", { method: "POST" }).catch(() => {
+                  void runWindowAction("close");
+                });
+              }}
+              className={cn(CHROME_BUTTON, CHROME_CLOSE)}
+              aria-label={t("toolbar.window.close")}
+              title={t("toolbar.window.close")}
+            >
+              <X />
+            </button>
+          )
+          : null}
+      </div>
+    </header>
+  );
 }

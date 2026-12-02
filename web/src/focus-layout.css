@@ -1,7 +1,7 @@
 /*
  * Deep-work ("focus") layout - lihat `web/src/lib/layout-mode.ts`.
  *
- * Yang tetap terlihat saat focus: area tab (Kanban/konten) + sidebar chat.
+ * Yang tetap terlihat saat focus: title bar + area tab (Kanban/konten) + sidebar chat.
  * Murni presentasional: begitu selector berhenti cocok, chrome muncul lagi.
  */
 html[data-layout="focus"] nav[class*="w-12"] {
@@ -17,8 +17,7 @@ html[data-layout="focus"] aside:not(:has([aria-label="Resize chat"])) {
  * Baris strip tab gaya lama (satu strip di atas konten) tetap disembunyikan bila
  * ada. Sejak split view, strip tinggal di dalam `TabWorkspace`
  * (`section[data-pane]`), jadi selector ini biasanya tidak mengenai apa pun -
- * dan itu memang yang diinginkan: strip tab adalah title bar kustom, ia harus
- * tetap ada di focus mode.
+ * dan itu memang yang diinginkan: strip tab tetap ada di focus mode.
  */
 html[data-layout="focus"] main > div.flex.items-stretch,
 html[data-layout="focus"] footer {
@@ -26,14 +25,10 @@ html[data-layout="focus"] footer {
 }
 
 /*
- * Fail-safe: chrome jendela WAJIB tetap terlihat di focus mode.
- *
- * `TabBarChrome` (nama project, Chat, Focus, minimize/close) adalah satu-satunya
- * jalan keluar focus mode dan satu-satunya kontrol jendela pada build
- * `frameless`. Ia hidup di slot `trailing` strip tab, jadi tidak tersapu
- * selector `nav`/`aside`/`footer` di atas; aturan ini mendokumentasikan
- * invariant tersebut dan dijaga `web/src/lib/title-bar.test.ts`.
+ * Fail-safe: dedicated title bar WAJIB tetap terlihat di focus mode.
+ * Keep `display: grid` (not flex) so title stays centered and focus/chat/settings
+ * stay on the right — flex collapses the 1fr | auto | 1fr columns.
  */
-html[data-layout="focus"] .tabbar-chrome {
-  display: flex;
+html[data-layout="focus"] .app-titlebar {
+  display: grid;
 }

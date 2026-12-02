@@ -10,10 +10,10 @@ import type { ChatTurn } from "../chat/types.ts";
 import {
   buildDocStudioFinalizePrompt,
   buildDocStudioSystemPrompt,
+  type DocStudioLanguage,
   stripMarkdownFence,
   stripReadySentinel,
   transcriptForPrompt,
-  type DocStudioLanguage,
 } from "./prompts.ts";
 import type { DocTemplate } from "./templates.ts";
 
@@ -74,8 +74,7 @@ export async function docStudioInterview(
   if (!next.length) {
     turns.push({
       role: "user",
-      content:
-        `Start the interview for a ${ctx.template.label}. Ask your first question now.`,
+      content: `Start the interview for a ${ctx.template.label}. Ask your first question now.`,
     });
   }
   const result = await complete(ctx.provider, turns, [], 0.4, 1_024);

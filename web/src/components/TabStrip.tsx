@@ -26,17 +26,13 @@ import {
 import { useScrollFade } from "@/hooks/useScrollFade";
 import { useI18n } from "@/lib/i18n";
 import { horizontalWheelDelta } from "@/lib/scroll-fade";
-import {
-  PRIMARY,
-  requestTabGroupMove,
-  type TabGroupId,
-} from "@/lib/tab-groups";
+import { PRIMARY, requestTabGroupMove, type TabGroupId } from "@/lib/tab-groups";
 import { requestTabMenuAction } from "@/lib/tab-menu";
 import { dropEdgeAt, requestTabReorder, type TabDropEdge } from "@/lib/tab-order";
 import { tabIcon } from "@/lib/tab-shell";
 import type { EditorTab } from "@/lib/tab-types";
+import { toggleMaximizeWindow } from "@/lib/window-controls";
 import { endWindowDrag, hasWindowDrag, moveWindowDrag, startWindowDrag } from "@/lib/window-drag";
-import { runWindowAction } from "@/lib/window-controls";
 import { cn } from "@/lib/utils";
 
 interface Props {
@@ -69,7 +65,7 @@ interface Props {
  * `useEditorTabs` yang menerapkan semuanya.
  *
  * Struktur: `div` pembungkus (border + latar tab bar) -> `role="tablist"`
- * (tab + area drag kosong) -> slot `trailing` di luar tablist. Slot dipisah dari
+ * (tab + area drag kosong) -> optional slot `trailing` di luar tablist. Slot dipisah dari
  * tablist supaya tombol non-tab tidak berada di dalam `tablist` (ARIA), dan
  * supaya area drag tidak menutupi tombol chrome.
  *
@@ -85,8 +81,7 @@ interface Props {
  * memindahkan window `frameless`: title bar OS tidak ada lagi, dan
  * `-webkit-app-region: drag` tidak terdokumentasi untuk webview Deno. Karena itu
  * drag dikerjakan lewat binding `windowDrag` (`web/src/lib/window-drag.ts`).
- * Klik dua kali di area itu = maximize (best-effort; no-op bila runtime tidak
- * punya `maximize()`).
+ * Klik dua kali di area itu = toggle maximize lewat `setSize` + screen.avail*.
  */
 export function TabStrip({
   groupId,
@@ -248,16 +243,18 @@ export function TabStrip({
           aria-hidden="true"
           onPointerDown={beginWindowDrag}
           onDoubleClick={() => {
-            void runWindowAction("maximize");
+            void toggleMaximizeWindow();
           }}
           className="min-w-6 flex-1 self-stretch"
         />
       </div>
-      {trailing ? (
-        <div data-tabbar-chrome-slot className="flex shrink-0 items-center pr-1">
-          {trailing}
-        </div>
-      ) : null}
+      {trailing
+        ? (
+          <div data-tabbar-chrome-slot className="flex shrink-0 items-center pr-1">
+            {trailing}
+          </div>
+        )
+        : null}
     </div>
   );
 }
@@ -342,15 +339,17 @@ function TabItem({
             onClose(tab.id);
           }}
         >
-          {dropEdge ? (
-            <span
-              aria-hidden="true"
-              className={cn(
-                "pointer-events-none absolute inset-y-0 w-0.5 rounded-full bg-primary",
-                dropEdge === "before" ? "left-0" : "right-0",
-              )}
-            />
-          ) : null}
+          {dropEdge
+            ? (
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "pointer-events-none absolute inset-y-0 w-0.5 rounded-full bg-primary",
+                  dropEdge === "before" ? "left-0" : "right-0",
+                )}
+              />
+            )
+            : null}
           <button
             type="button"
             role="tab"
@@ -415,12 +414,14 @@ function TabItem({
           <Columns2 />
           {target === "secondary" ? t("nav.tab.splitToRight") : t("nav.tab.splitToLeft")}
         </ContextMenuItem>
-        {splitOpen ? (
-          <ContextMenuItem onSelect={() => requestTabMenuAction("close-split")}>
-            <X />
-            {t("nav.tab.splitMerge")}
-          </ContextMenuItem>
-        ) : null}
+        {splitOpen
+          ? (
+            <ContextMenuItem onSelect={() => requestTabMenuAction("close-split")}>
+              <X />
+              {t("nav.tab.splitMerge")}
+            </ContextMenuItem>
+          )
+          : null}
         <ContextMenuSeparator />
         <ContextMenuItem
           disabled={!hasAfter}

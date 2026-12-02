@@ -17,15 +17,25 @@ interface AppBindings {
   /** Mirror `document.title` ke judul window native (desktop saja). */
   setWindowTitle?: (title: string) => Promise<boolean>;
   /** Kontrol jendela kustom untuk window `frameless` (close/minimize/maximize). */
-  windowControl?: (action: string) => Promise<boolean>;
-  /** Kemampuan window aktual; dipakai untuk menyembunyikan tombol yang tidak ada. */
+  windowControl?: (
+    action:
+      | string
+      | { action: string; width?: number; height?: number; x?: number; y?: number },
+  ) => Promise<boolean>;
+  /**
+   * Gaya title bar + kemampuan window aktual. Dipakai untuk memilih chrome mana
+   * yang dirender (`frameless` = tombol window milik webview, `overlay` =
+   * traffic light macOS, `native` = semuanya milik OS).
+   */
   windowCapabilities?: () => Promise<{
+    titlebar?: string;
     frameless?: boolean;
+    overlay?: boolean;
     minimize?: boolean;
     maximize?: boolean;
     close?: boolean;
   }>;
-  /** Pindahkan window frameless (pengganti title bar OS untuk drag). */
+  /** Pindahkan window tanpa title bar OS (pengganti drag title bar). */
   windowDrag?: (payload: {
     phase: "start" | "move" | "end";
     screenX?: number;

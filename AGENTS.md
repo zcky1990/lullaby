@@ -4,8 +4,8 @@ Product/engineering docs for humans: [`docs/README.md`](docs/README.md).
 
 ## Commands
 
-- **Verify all (single command): `deno task verify`** — `build` → `check` → `lint` → `fmt --check`
-  → `test:coverage` → `typecheck:web` → `test:web`. CI runs this same task.
+- **Verify all (single command): `deno task verify`** — `build` → `check` → `lint` → `fmt --check` →
+  `test:coverage` → `typecheck:web` → `test:web`. CI runs this same task.
 - Build client + assets: `deno task build` (`build:web` + `assets`)
 - Type check (backend): `deno task check` (`deno check --desktop main.ts`)
 - Type check (client): `deno task typecheck:web` (`cd web && npx tsc --noEmit`)
@@ -50,18 +50,18 @@ local run means a green PR.
   content embeds its own side panel (Workspace/Explorer/Document/Settings/Ticket use a two-pane
   layout; Ticket keeps create/filter/refresh in its sidebar; Global = one page). State lives in
   `App.tsx` (tab list, and file/doc selection). All activity-bar menus use the outer `<aside>`;
-  Global Settings keeps its section nav in that panel instead of inside the tab.
-  Right-clicking a tab opens a VS Code-style context menu (close / close others / close to the
-  right / close to the left / close all; middle click closes). `TabsBar` holds no tab state: it
-  dispatches `rnd:tab-menu` requests via `web/src/lib/tab-menu.ts`, handled in `useEditorTabs` by
-  `closeOtherTabs` / `closeTabsAfter` / `closeTabsBefore` / `closeAllTabs`.
+  Global Settings keeps its section nav in that panel instead of inside the tab. Right-clicking a
+  tab opens a VS Code-style context menu (close / close others / close to the right / close to the
+  left / close all; middle click closes). `TabsBar` holds no tab state: it dispatches `rnd:tab-menu`
+  requests via `web/src/lib/tab-menu.ts`, handled in `useEditorTabs` by `closeOtherTabs` /
+  `closeTabsAfter` / `closeTabsBefore` / `closeAllTabs`.
 - **Layout (deep work)**: `web/src/lib/layout-mode.ts` stores `standard` | `focus` in localStorage
   (`rnd.layout:v1`) and sets `data-layout` on `<html>`; `web/src/focus-layout.css` hides the
   activity bar, left panel, `TabsBar`, and status bar so only the tab area + chat remain. Read it
   through `web/src/hooks/useLayoutMode.ts` (mounted from `WindowToolbar`; also opens chat and
-  focuses the ticket board). Toggle: toolbar button or `Cmd/Ctrl+Shift+D`
-  (`installLayoutShortcut` in `web/src/main.tsx`). Settings UI: Global Settings → Appearance →
-  **Layout** (`LayoutSettings.tsx`).
+  focuses the ticket board). Toggle: toolbar button or `Cmd/Ctrl+Shift+D` (`installLayoutShortcut`
+  in `web/src/main.tsx`). Settings UI: Global Settings → Appearance → **Layout**
+  (`LayoutSettings.tsx`).
 - **Documents**: `DocumentPanel` switches between **Local** (`.md` files under
   `projects.document_path`), **Docmost**, **Notion**, and **Confluence Cloud**. Remote sources use
   `GET /documents?source=` / `GET /documents/:pageId?source=` (`docmost` default). Notion auth is
@@ -83,18 +83,19 @@ local run means a green PR.
   sidebar uses the grip in `TicketKanban` (`web/src/lib/chat-drag.ts`).
 - **Skills**: `src/server/skills.ts` discovers `SKILL.md` folders (frontmatter `name`/`description`)
   from `<workspace>/.agents/skills` (highest), `appDataDir()/<project-slug>/skills` (auto from Build
-  chats), `appDataDir()/skills` (global), and embedded builtins from `src/skills/builtin.generated.ts`
-  (built by `scripts/embed-builtin-skills.ts` from `src/skills/builtin/`, lowest priority — required
-  so packaged desktop binaries still expose `/create-workflow`, `/code-review`, etc.). On first
-  launch `installDefaultSkills()` copies `docmost-api`, `jira-api`, `confluence-api`, and
-  `clickup-api` into the global skills dir (guarded by `app_settings.skills_defaults_installed`).
-  Chat injects the skill list into the system prompt and exposes a read-only `use_skill` tool
-  (progressive disclosure; allowed in Plan mode). Interactive chat (non-Cursor) also exposes
-  `spawn_agent` for depth-1 child agents (`src/server/chat/subagent.ts`); child writes merge into
-  the parent Review queue; headless/workflow agents do not get this tool. After each successful Build run that used tools,
+  chats), `appDataDir()/skills` (global), and embedded builtins from
+  `src/skills/builtin.generated.ts` (built by `scripts/embed-builtin-skills.ts` from
+  `src/skills/builtin/`, lowest priority — required so packaged desktop binaries still expose
+  `/create-workflow`, `/code-review`, etc.). On first launch `installDefaultSkills()` copies
+  `docmost-api`, `jira-api`, `confluence-api`, and `clickup-api` into the global skills dir (guarded
+  by `app_settings.skills_defaults_installed`). Chat injects the skill list into the system prompt
+  and exposes a read-only `use_skill` tool (progressive disclosure; allowed in Plan mode).
+  Interactive chat (non-Cursor) also exposes `spawn_agent` for depth-1 child agents
+  (`src/server/chat/subagent.ts`); child writes merge into the parent Review queue;
+  headless/workflow agents do not get this tool. After each successful Build run that used tools,
   `src/server/chat/skill-learn.ts` writes a deterministic project skill. Chat composer supports
-  `/skill-name` (autocomplete + `skillName` on `POST .../chat`) which injects the skill body into the
-  system prompt. Builtin `/code-review` forces Plan mode and prepends git status/diff context
+  `/skill-name` (autocomplete + `skillName` on `POST .../chat`) which injects the skill body into
+  the system prompt. Builtin `/code-review` forces Plan mode and prepends git status/diff context
   (`src/server/code-review.ts`). Reserved slash `/autoskill` runs `npx autoskills -y -a cursor` in
   the project workspace (`POST /api/projects/:id/autoskills`) and installs into `.agents/skills`
   (needs Node >= 22.6, network, `--allow-run`). Enabled state lives in `app_settings`
@@ -153,16 +154,16 @@ local run means a green PR.
   - `WorkflowTab` (Monaco YAML + React Flow + logs); menu **Cron** (`CronPanel` + `CronTab`) lists
     schedules and toggles enable; wiki in-app `web/src/docs/wiki-cron.md` (`cron-docs` tab). Runs:
     manual UI, optional YAML `schedule.cron` (in-process ticker) and `on` event triggers
-    (`src/server/workflow/scheduler.ts`);   AI must not auto-run workflows. Failed/canceled runs can **Continue** from cached
-  step outputs under `.workflows/cache/<slug>/<runId>.json` (TTL:
-  `app_settings.workflow_cache_keep_hours`, Global Settings → Workflow, default 72h).
-  Docs: `docs/features/workflows.md`, `docs/features/workflow-cron.md`.
-- **MCP**: global server config (`McpSettings`) in `app_settings` (`mcp_servers` JSON;
-  stdio/http) plus `mcp_enabled`, `mcp_inject_chat` (default off = progressive), and
-  `mcp_disabled_tools`. Progressive chat exposes `list_mcp_tools` + `call_mcp_tool` and lists
-  server names in the system prompt; inject-on exposes every tool as `mcp_<server>_<tool>`
-  (`src/server/chat/mcp-tools.ts`). `POST /api/settings/mcp/tools` runs `initialize` +
-  `tools/list` (`src/server/mcp.ts`). Cursor SDK uses its own tools instead.
+    (`src/server/workflow/scheduler.ts`); AI must not auto-run workflows. Failed/canceled runs can
+    **Continue** from cached step outputs under `.workflows/cache/<slug>/<runId>.json` (TTL:
+    `app_settings.workflow_cache_keep_hours`, Global Settings → Workflow, default 72h). Docs:
+    `docs/features/workflows.md`, `docs/features/workflow-cron.md`.
+- **MCP**: global server config (`McpSettings`) in `app_settings` (`mcp_servers` JSON; stdio/http)
+  plus `mcp_enabled`, `mcp_inject_chat` (default off = progressive), and `mcp_disabled_tools`.
+  Progressive chat exposes `list_mcp_tools` + `call_mcp_tool` and lists server names in the system
+  prompt; inject-on exposes every tool as `mcp_<server>_<tool>` (`src/server/chat/mcp-tools.ts`).
+  `POST /api/settings/mcp/tools` runs `initialize` + `tools/list` (`src/server/mcp.ts`). Cursor SDK
+  uses its own tools instead.
 - **Automation**: global `auto_build_on_in_progress` in `app_settings` (GET/PUT
   `/api/settings/automation`). UI: Global Settings → Automation. When on, Kanban To Do → In Progress
   opens Chat Build with a ticket prompt (`docs/automation.md`).
@@ -200,19 +201,20 @@ local run means a green PR.
 - **Filesystem reads must go through `src/fs/workspace.ts`** (path-traversal guarded, capped size).
   Writes (chat `write_file`) are governed by Global Settings → Tools: `auto_approve_writes` on =
   apply immediately; off + `chat_write_review_mode: "end"` (default) = apply during the run and
-  review/revert everything at the end (no blocking, no per-tool permission prompt); off +
-  `"before"` = pause and accept/reject hunks before writing. Deferred-review runs stay in memory
-  for `chat_review_keep_hours` (1–168, default 24; Global Settings → Tools).
+  review/revert everything at the end (no blocking, no per-tool permission prompt); off + `"before"`
+  = pause and accept/reject hunks before writing. Deferred-review runs stay in memory for
+  `chat_review_keep_hours` (1–168, default 24; Global Settings → Tools).
   `src/server/chat/approval.ts` decides the per-call permission prompt and never prompts for
   `write_file` or read-only tools. Chat agent steps default to unlimited (OpenCode-style); optional
-  `chat_max_steps` in Global Settings → Tools forces a text-only summary on the final step. Chat/workflow agent also has document
-  tools (`src/server/chat/document-tools.ts`: local + Docmost/Notion/Confluence) and ticket tools
-  (`ticket-tools.ts`: local + Jira list/get/update/sync/transition); those mutations apply
-  immediately (no Review). Chat tools can be disabled via `chat_disabled_tools` (same Tools
-  section). Chat only shows a notice and dispatches events (`web/src/lib/review-events.ts`). Direct
-  editor saves use `PUT /api/projects/:id/files/content` (also `writeWorkspaceFile`, no approval;
-  user is editing). The Explorer Monaco editor is editable; tabs track a `dirty` flag and save via
-  button or `Cmd/Ctrl+S` (`web/src/lib/dirty-paths.ts` drives the bold file names in the Explorer).
+  `chat_max_steps` in Global Settings → Tools forces a text-only summary on the final step.
+  Chat/workflow agent also has document tools (`src/server/chat/document-tools.ts`: local +
+  Docmost/Notion/Confluence) and ticket tools (`ticket-tools.ts`: local + Jira
+  list/get/update/sync/transition); those mutations apply immediately (no Review). Chat tools can be
+  disabled via `chat_disabled_tools` (same Tools section). Chat only shows a notice and dispatches
+  events (`web/src/lib/review-events.ts`). Direct editor saves use
+  `PUT /api/projects/:id/files/content` (also `writeWorkspaceFile`, no approval; user is editing).
+  The Explorer Monaco editor is editable; tabs track a `dirty` flag and save via button or
+  `Cmd/Ctrl+S` (`web/src/lib/dirty-paths.ts` drives the bold file names in the Explorer).
 - Persistence uses `node:sqlite` (`src/db/db.ts`); keep queries parameterized and add columns via
   `ensureColumn` migrations.
 

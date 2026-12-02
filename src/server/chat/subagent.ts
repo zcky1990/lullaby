@@ -7,12 +7,7 @@ import {
 } from "../prompts.ts";
 import { loadEnabledSkills, projectSlug, readSkillBody, type SkillInfo } from "../skills.ts";
 import { complete, safeParse } from "./llm.ts";
-import {
-  isFinalMaxStep,
-  shouldContinueSteps,
-  toolsForStep,
-  turnsForStep,
-} from "./max-steps.ts";
+import { isFinalMaxStep, shouldContinueSteps, toolsForStep, turnsForStep } from "./max-steps.ts";
 import { loadMcpChatTools } from "./mcp-tools.ts";
 import { prepareWriteChange, recordAppliedWrite } from "./review.ts";
 import { describeToolCall, emitChatStep, summarizeToolResult } from "./steps.ts";
@@ -421,9 +416,7 @@ export async function runSpawnAgent(
 
       if (finalStep || response.toolCalls.length === 0) {
         const message = response.text ||
-          (mode === "plan"
-            ? "(Mode plan: tidak ada tool yang dijalankan.)"
-            : "(selesai)");
+          (mode === "plan" ? "(Mode plan: tidak ada tool yang dijalankan.)" : "(selesai)");
         child.turns.push({ role: "assistant", content: message });
         for (const ticket of child.createdTickets) {
           if (!parent.createdTickets.some((item) => item.id === ticket.id)) {

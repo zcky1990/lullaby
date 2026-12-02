@@ -1,4 +1,5 @@
 import type { MessageDict } from "../../types";
+import { api } from "./api";
 import { app } from "./app";
 import { chat } from "./chat";
 import { common } from "./common";
@@ -33,4 +34,5 @@ export const en: MessageDict = {
   ...terminal,
   ...tickets,
   ...workflow,
+  ...api,
 };

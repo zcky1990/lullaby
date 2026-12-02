@@ -181,3 +181,28 @@ Response chat: `done` | `approval_required` | `error` | `cancelled`.
 ## Static
 
 `GET /*` → aset embedded; SPA fallback `index.html`. Cookie sesi diset pada respons HTML.
+
+## Menu API (api-collections)
+
+Semua endpoint di belakang gate auth `/api/*`, didaftarkan lewat
+`matchApiClientRoute()` di `src/server/router.ts` (sebelum fallthrough
+`not_found`).
+
+| Method | Path |
+|---|---|
+| GET/POST | `/api/projects/:id/api-collections` |
+| POST | `/api/projects/:id/api-collections/import` |
+| GET/PUT/DELETE | `/api/projects/:id/api-collections/:cid` |
+| GET | `…/:cid/preflight?branch=&worktreePath=` |
+| POST | `…/:cid/setup-git` · `…/:cid/migrate` |
+| GET/POST/PUT | `…/:cid/requests` (PUT = reorder) |
+| GET/PUT/DELETE | `…/:cid/requests/:slug` |
+| GET/PUT | `…/:cid/environments` |
+| POST | `…/:cid/send` |
+| GET | `…/:cid/git-status` |
+| POST | `…/:cid/git-commit` · `…/:cid/git-push` · `…/:cid/git-repair` |
+| POST | `…/:cid/import/postman` (`mode: "preview" \| "apply"`) |
+
+Error: `{ error, message, details? }` — `not_found`, `invalid_input`,
+`conflict` (mode git: `rev` beda), `git_error`, `url_not_allowed`,
+`timeout` (504), `send_failed`, `storage_mismatch`.

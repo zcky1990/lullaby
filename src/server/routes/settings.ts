@@ -1,7 +1,6 @@
 import {
   AutomationSettingsInput,
   ChatToolsSettingsInput,
-  WorkflowSettingsInput,
   LspProbeInput,
   LspSettingsInput,
   McpServerInput,
@@ -11,6 +10,7 @@ import {
   SkillsSettingsInput,
   TerminalSettingsInput,
   UiPreferencesInput,
+  WorkflowSettingsInput,
 } from "../../config/schema.ts";
 import { PromptsSettingsPatchInput } from "../../config/schema_prompts_patch.ts";
 import { log } from "../../core/logger.ts";

@@ -1,4 +1,5 @@
-import { dirname, resolve, sep } from "node:path";
+import { dirname, sep } from "node:path";
+import { resolveWithinRoot } from "./paths-root.ts";
 
 const IGNORED = new Set([".git", "node_modules", ".DS_Store"]);
 const IGNORED_DIRS = new Set([
@@ -46,29 +47,9 @@ export interface FileReadResult {
 }
 
 export function resolveWithin(root: string, rel: string): string | null {
-  const rootAbs = resolve(root);
-  let realRoot: string;
-  try {
-    realRoot = Deno.realPathSync(rootAbs);
-  } catch {
-    return null;
-  }
-
-  const target = resolve(rootAbs, rel && rel.length > 0 ? rel : ".");
-  if (target !== rootAbs && !target.startsWith(rootAbs + sep)) return null;
-
-  let probe = target;
-  while (true) {
-    try {
-      const realProbe = Deno.realPathSync(probe);
-      if (realProbe === realRoot || realProbe.startsWith(realRoot + sep)) return target;
-      return null;
-    } catch {
-      const parent = dirname(probe);
-      if (parent === probe) return null;
-      probe = parent;
-    }
-  }
+  // Perilaku lama dipertahankan; implementasi generik ada di `paths-root.ts`
+  // supaya worktree Menu API (root di luar workspace) bisa memakainya juga.
+  return resolveWithinRoot(root, rel);
 }
 
 function joinChild(dir: string, name: string): string {

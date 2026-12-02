@@ -14,18 +14,23 @@ import { equal, ok } from "node:assert/strict";
  * 2. `TS2345` - handler `win.bind()` mengembalikan `boolean`, padahal signature
  *    runtime menuntut `Promise<unknown>`.
  *
- * Tambahan (kontrol jendela `frameless`): `close`/`minimize`/`maximize` dan drag
- * window harus dijaga kapabilitas, karena `minimize()`/`maximize()` tidak ada di
- * API terdokumentasi - lihat `docs/features/desktop-window.md`.
+ * Tambahan (title bar kustom): gaya title bar dipilih `resolveWindowChrome`
+ * (`src/desktop/window-chrome.ts`), bukan boolean `frameless` yang ditulis di
+ * berkas ini, dan kontrol window yang dirender webview hanya untuk gaya
+ * `frameless` - lihat `docs/features/desktop-window.md`.
  */
 
 function readWindowSource(): string {
   return Deno.readTextFileSync(new URL("../src/desktop/window.ts", import.meta.url));
 }
 
+function readChromeSource(): string {
+  return Deno.readTextFileSync(new URL("../src/desktop/window-chrome.ts", import.meta.url));
+}
+
 /** Potongan sumber setelah `win.bind(`, satu entri per binding. */
 function bindBlocks(source: string): string[] {
-  return source.split("win.bind(").slice(1).map((part) => part.slice(0, 400));
+  return source.split("win.bind(").slice(1).map((part) => part.slice(0, 500));
 }
 
 Deno.test("window.ts: handle timer diturunkan dari setTimeout, bukan number", () => {
@@ -54,22 +59,35 @@ Deno.test("window.ts: tidak ada handler bind yang mengembalikan boolean literal"
   }
 });
 
-Deno.test("window.ts: binding setWindowTitle async dan memvalidasi input", () => {
+Deno.test("window.ts: binding setWindowTitle mengembalikan Promise dan memvalidasi input", () => {
   const block = bindBlocks(readWindowSource()).find((part) => part.startsWith('"setWindowTitle"'));
   ok(block, "binding setWindowTitle harus ada");
-  ok(block.includes("async"), "handler harus async agar mengembalikan Promise");
+  // Handler dibungkus `resolved()` (Promise.resolve) - bukan `async` tanpa await,
+  // karena `deno lint` rule `require-await` menolak bentuk itu.
+  ok(
+    block.includes("resolved(") || block.includes("Promise.resolve"),
+    "handler harus mengembalikan Promise (bind menuntut Promise<unknown>)",
+  );
   ok(block.includes('typeof title !== "string"'), "input non-string harus ditolak");
   ok(block.includes("applyNativeTitle"), "penulisan judul lewat helper yang dijaga try/catch");
 });
 
-Deno.test("window.ts: window dibuat tepat sekali (adopsi window startup)", () => {
+Deno.test("window.ts: creation-only chrome memakai bootstrap bury + window kedua", () => {
   const source = readWindowSource();
   const constructions = source.match(/new Deno\.BrowserWindow\(/g) ?? [];
   equal(
     constructions.length,
-    1,
-    "window kedua membuat jendela baru, bukan mengadopsi window startup (docs: windows/create)",
+    2,
+    "adopsi startup lalu window baru: frameless/transparentTitlebar diabaikan pada window pertama",
   );
+  ok(source.includes("adoptStartupWindow"), "harus mengadopsi window startup ber-frame");
+  ok(source.includes("hideBootstrapWindow"), "bootstrap di-hide (bukan close)");
+  ok(source.includes("keepBootstrapHidden"), "bootstrap ditekan saat serve start");
+  ok(source.includes("needsCreationOnlyChrome"), "hanya saat frameless/overlay");
+  ok(source.includes("scheduleAppNavigation"), "window kedua wajib di-navigate manual");
+  ok(source.includes("exitWhenWindowCloses"), "OS close → Deno.exit");
+  ok(source.includes("about:blank"), "bootstrap dinavigasi menjauh dari app UI");
+  ok(source.includes("export function forceProcessExit"), "quit diekspos untuk /quit");
 });
 
 Deno.test("window.ts: fitur opsional dijaga typeof sebelum dipanggil", () => {
@@ -90,38 +108,71 @@ Deno.test("window.ts: judul dan geometri tidak boleh menggagalkan start aplikasi
   ok(source.includes("trackGeometry"), "geometri dilacak lewat event resize/move/close");
 });
 
-Deno.test("window.ts: window frameless dengan jalan keluar ke frame OS", () => {
+Deno.test("window.ts: gaya title bar dari kebijakan platform (title bar kustom)", () => {
   const source = readWindowSource();
+  const chrome = readChromeSource();
+  ok(source.includes("resolveWindowChrome("), "keputusan chrome lewat modul kebijakan murni");
+  ok(source.includes("frameless: chrome.frameless"), "frameless dikirim ke konstruktor");
   ok(
-    source.includes("const frameless = !framedWindowRequested();"),
-    "frameless harus jadi default, dihitung dari env escape hatch",
+    source.includes("chrome.transparentTitlebar ? { transparentTitlebar: true } : {}"),
+    "transparentTitlebar (creation-only) hanya dikirim saat gaya overlay",
   );
   ok(source.includes("LULLABY_FRAMED_WINDOW"), "harus ada env untuk kembali ke frame OS");
-  ok(source.includes("frameless,"), "opsi frameless harus dikirim ke konstruktor");
+  ok(source.includes("LULLABY_FRAMELESS_WINDOW"), "harus ada env untuk memaksa frameless");
   // Creation-only: opsi ini tidak boleh diubah setelah window dibuat.
   equal(
     /win\.(setFrameless|frameless)\s*\(/.test(source),
     false,
     "frameless hanya bisa diset saat konstruksi",
   );
+  equal(
+    /win\.(setTransparentTitlebar|transparentTitlebar)\s*\(/.test(source),
+    false,
+    "transparentTitlebar hanya bisa diset saat konstruksi",
+  );
+  // Default platform: Windows/Linux frameless, macOS title bar transparan.
+  ok(chrome.includes('options.os === "darwin"'), "macOS punya perlakuan sendiri");
+  ok(chrome.includes('style: "overlay"'), "macOS memakai title bar transparan");
+  ok(chrome.includes('style: "frameless"'), "Windows/Linux memakai frameless");
 });
 
 Deno.test("window.ts: kontrol jendela & drag dijaga kapabilitas", () => {
   const source = readWindowSource();
   ok(source.includes('win.bind("windowCapabilities"'), "webview harus bisa menanyakan kapabilitas");
   ok(source.includes('win.bind("windowControl"'), "binding windowControl harus ada");
-  ok(source.includes('win.bind("windowDrag"'), "binding windowDrag harus ada (frameless butuh drag)");
-  ok(source.includes('typeof action !== "string"'), "aksi non-string harus ditolak");
-  ok(source.includes("isWindowAction(action)"), "aksi harus ada di daftar putih");
+  ok(
+    source.includes('win.bind("windowDrag"'),
+    "binding windowDrag harus ada (drag butuh setPosition)",
+  );
+  ok(source.includes("parseControlRequest"), "payload string/objek harus divalidasi");
+  ok(source.includes("isWindowAction"), "aksi harus ada di daftar putih");
   ok(source.includes("runWindowAction"), "eksekusi aksi lewat helper yang dijaga try/catch");
-  ok(source.includes("typeof api.minimize !== \"function\""), "minimize() tidak terdokumentasi: guard");
-  ok(source.includes("typeof api.maximize !== \"function\""), "maximize() tidak terdokumentasi: guard");
+  ok(
+    source.includes('typeof api.minimize !== "function"'),
+    "minimize() tidak terdokumentasi: guard",
+  );
+  ok(source.includes("toggleMaximize"), "maximize lewat setSize + hint layar");
+  ok(source.includes("quitApplication"), "tombol X memakai quitApplication");
+  ok(source.includes("forceProcessExit"), "close = Deno.exit, tanpa win.close/hide");
+  ok(
+    !/^[^/\n]*\bwin\.close\s*\(/m.test(
+      source.split("\n").filter((l) => !l.trim().startsWith("*") && !l.trim().startsWith("//"))
+        .join("\n"),
+    ),
+    "jangan panggil win.close() di kode aktif (segfault macOS webview)",
+  );
+  // Tombol window milik webview hanya pada gaya frameless (lainnya digambar OS).
+  ok(
+    source.includes('const custom = chrome.style === "frameless";'),
+    "kontrol window kustom hanya untuk gaya frameless",
+  );
+  ok(source.includes("titlebar: chrome.style"), "gaya title bar dilaporkan ke webview");
 });
 
 Deno.test("window.ts: drag window memakai setPosition dan membatasi delta", () => {
   const source = readWindowSource();
   ok(source.includes("api.setPosition("), "drag harus memindahkan window lewat setPosition");
   ok(source.includes("MAX_DRAG_DELTA"), "delta per event harus dibatasi");
-  ok(source.includes("phase === \"end\""), "fase end harus mereset state drag");
+  ok(source.includes('phase === "end"'), "fase end harus mereset state drag");
   ok(source.includes("Number.isFinite"), "koordinat non-finite harus ditolak");
 });

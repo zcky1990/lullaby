@@ -227,8 +227,8 @@ export function resolveDocTemplate(
   if (!key) return null;
   return (
     custom.find((template) => template.id.toLowerCase() === key) ??
-    BUILTIN_DOC_TEMPLATES.find((template) => template.id === key) ??
-    null
+      BUILTIN_DOC_TEMPLATES.find((template) => template.id === key) ??
+      null
   );
 }
 

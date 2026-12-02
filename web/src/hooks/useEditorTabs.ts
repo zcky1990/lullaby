@@ -36,6 +36,7 @@ export const PANEL_FOR_KIND: Record<TabKind, Menu> = {
   "workflow-docs": "workflow",
   cron: "cron",
   "cron-docs": "cron",
+  api: "api",
 };
 
 /**

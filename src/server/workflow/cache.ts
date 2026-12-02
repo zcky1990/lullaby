@@ -1,6 +1,6 @@
 import { join, resolve } from "node:path";
 import { getAppSetting, setAppSetting } from "../../db/db.ts";
-import { workflowRoot, type WorkflowProject } from "./store.ts";
+import { type WorkflowProject, workflowRoot } from "./store.ts";
 
 export const WORKFLOW_CACHE_KEEP_HOURS_KEY = "workflow_cache_keep_hours";
 export const DEFAULT_WORKFLOW_CACHE_KEEP_HOURS = 72;
@@ -174,7 +174,11 @@ function parseCache(raw: unknown): WorkflowRunCache | null {
   };
 }
 
-export function isCacheExpired(cache: WorkflowRunCache, keepHours: number, now = Date.now()): boolean {
+export function isCacheExpired(
+  cache: WorkflowRunCache,
+  keepHours: number,
+  now = Date.now(),
+): boolean {
   const saved = Date.parse(cache.savedAt);
   if (!Number.isFinite(saved)) return true;
   return now - saved > workflowCacheKeepHoursToMs(keepHours);

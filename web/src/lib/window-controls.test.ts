@@ -5,15 +5,23 @@ import {
   readWindowCapabilities,
   resetWindowCapabilities,
   runWindowAction,
+  toggleMaximizeWindow,
 } from "@/lib/window-controls";
-import { endWindowDrag, hasWindowDrag, moveWindowDrag, startWindowDrag } from "@/lib/window-drag";
+import {
+  endWindowDrag,
+  hasWindowDrag,
+  moveWindowDrag,
+  startWindowDrag,
+} from "@/lib/window-drag";
 
 /**
- * Kontrol jendela `frameless` (LOCAL-C7E1A4 rev. 2).
+ * Kontrol jendela (dedicated TitleBar + frameless/overlay).
  *
- * Sisi Deno-nya diuji lewat pembacaan sumber (`test/desktop-window.test.ts`),
- * karena `Deno.BrowserWindow` tidak ada di runtime test. Berkas ini menguji sisi
- * webview: normalisasi kapabilitas, cache probe, dan pemanggilan binding.
+ * Sisi Deno-nya diuji lewat pembacaan sumber (`test/desktop-window.test.ts`) dan
+ * modul kebijakan murni (`test/window-chrome.test.ts`), karena
+ * `Deno.BrowserWindow` tidak ada di runtime test. Berkas ini menguji sisi
+ * webview: normalisasi kapabilitas (termasuk gaya title bar), cache probe, dan
+ * pemanggilan binding.
  */
 
 interface BindingsHost {
@@ -38,13 +46,40 @@ describe("kapabilitas jendela", () => {
 
   it("hanya boolean true yang dianggap didukung", () => {
     expect(normalizeCapabilities({ frameless: true, minimize: "yes", close: 1 })).toEqual({
+      titlebar: "frameless",
       frameless: true,
+      overlay: false,
       minimize: false,
       maximize: false,
       close: false,
     });
     expect(normalizeCapabilities({ frameless: true, minimize: true, maximize: true, close: true }))
-      .toEqual({ frameless: true, minimize: true, maximize: true, close: true });
+      .toEqual({
+        titlebar: "frameless",
+        frameless: true,
+        overlay: false,
+        minimize: true,
+        maximize: true,
+        close: true,
+      });
+  });
+
+  it("gaya title bar dibaca dari payload dan divalidasi", () => {
+    expect(normalizeCapabilities({ titlebar: "overlay", overlay: true }).titlebar).toBe("overlay");
+    expect(normalizeCapabilities({ titlebar: "native" }).titlebar).toBe("native");
+    // Nilai asing diabaikan, diturunkan dari boolean yang ada.
+    expect(normalizeCapabilities({ titlebar: "frameless-wannabe", frameless: true }).titlebar).toBe(
+      "frameless",
+    );
+    expect(normalizeCapabilities({ titlebar: 42, overlay: true }).titlebar).toBe("overlay");
+    expect(normalizeCapabilities({ titlebar: "overlay", frameless: false, overlay: true })).toEqual({
+      titlebar: "overlay",
+      frameless: false,
+      overlay: true,
+      minimize: false,
+      maximize: false,
+      close: false,
+    });
   });
 
   it("tanpa binding (browser biasa) tidak ada tombol window", async () => {
@@ -56,14 +91,21 @@ describe("kapabilitas jendela", () => {
     setBindings({
       windowCapabilities: async () => {
         calls++;
-        return { frameless: true, minimize: true, close: true };
+        return { titlebar: "frameless", frameless: true, minimize: true, close: true };
       },
     });
 
     const first = await readWindowCapabilities();
     const second = await readWindowCapabilities();
 
-    expect(first).toEqual({ frameless: true, minimize: true, maximize: false, close: true });
+    expect(first).toEqual({
+      titlebar: "frameless",
+      frameless: true,
+      overlay: false,
+      minimize: true,
+      maximize: false,
+      close: true,
+    });
     expect(second).toEqual(first);
     expect(calls).toBe(1);
   });
@@ -110,9 +152,31 @@ describe("aksi jendela", () => {
     });
     await expect(runWindowAction("minimize")).resolves.toBe(false);
   });
+
+  it("toggleMaximizeWindow mengirim screen.avail* ke binding", async () => {
+    const seen: unknown[] = [];
+    setBindings({
+      windowControl: async (payload) => {
+        seen.push(payload);
+        return true;
+      },
+    });
+    await expect(toggleMaximizeWindow()).resolves.toBe(true);
+    expect(seen).toHaveLength(1);
+    const payload = seen[0] as {
+      action: string;
+      width: number;
+      height: number;
+      x: number;
+      y: number;
+    };
+    expect(payload.action).toBe("maximize");
+    expect(payload.width).toBe(globalThis.screen.availWidth);
+    expect(payload.height).toBe(globalThis.screen.availHeight);
+  });
 });
 
-describe("drag jendela frameless", () => {
+describe("drag jendela", () => {
   it("tanpa binding, drag tidak aktif", () => {
     expect(hasWindowDrag()).toBe(false);
     expect(() => startWindowDrag(10, 20)).not.toThrow();

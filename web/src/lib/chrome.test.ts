@@ -1,15 +1,15 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
-  EMPTY_CHROME_STATE,
+  type ChromeCommand,
+  type ChromeState,
   chromeStateEqual,
+  EMPTY_CHROME_STATE,
   publishChromeState,
   readChromeState,
   requestChromeCommand,
   resetChromeBus,
   subscribeChromeCommand,
   subscribeChromeState,
-  type ChromeCommand,
-  type ChromeState,
 } from "@/lib/chrome";
 
 function state(patch: Partial<ChromeState> = {}): ChromeState {
@@ -28,7 +28,9 @@ describe("bus chrome: state", () => {
     const seen: ChromeState[] = [];
     subscribeChromeState((next) => seen.push(next));
 
-    publishChromeState(state({ chatOpen: true, focusMode: true, title: "deno-app" }));
+    publishChromeState(
+      state({ chatOpen: true, focusMode: true, title: "deno-app" }),
+    );
 
     expect(readChromeState().chatOpen).toBe(true);
     expect(readChromeState().title).toBe("deno-app");
@@ -59,8 +61,13 @@ describe("bus chrome: state", () => {
     expect(chromeStateEqual(state(), state())).toBe(true);
     expect(chromeStateEqual(state(), state({ chatOpen: true }))).toBe(false);
     expect(chromeStateEqual(state(), state({ focusMode: true }))).toBe(false);
+    expect(chromeStateEqual(state(), state({ asideCollapsed: true }))).toBe(
+      false,
+    );
     expect(chromeStateEqual(state(), state({ projectName: "x" }))).toBe(false);
-    expect(chromeStateEqual(state(), state({ workspacePath: "/tmp" }))).toBe(false);
+    expect(chromeStateEqual(state(), state({ workspacePath: "/tmp" }))).toBe(
+      false,
+    );
     expect(chromeStateEqual(state(), state({ title: "x" }))).toBe(false);
   });
 });
@@ -75,12 +82,18 @@ describe("bus chrome: perintah", () => {
 
     requestChromeCommand({ type: "toggle-chat" });
     requestChromeCommand({ type: "toggle-layout" });
+    requestChromeCommand({ type: "toggle-sidebar" });
+    requestChromeCommand({ type: "open-settings" });
 
     expect(seen).toEqual([
       { type: "toggle-chat" },
       { type: "toggle-chat" },
       { type: "toggle-layout" },
       { type: "toggle-layout" },
+      { type: "toggle-sidebar" },
+      { type: "toggle-sidebar" },
+      { type: "open-settings" },
+      { type: "open-settings" },
     ]);
   });
 

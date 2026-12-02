@@ -1,5 +1,6 @@
 import { appDataDir, windowStatePath } from "../core/paths.ts";
 import { directoryExists, pickDirectory } from "./dialogs.ts";
+import { envFlagEnabled, resolveWindowChrome, type WindowChrome } from "./window-chrome.ts";
 import {
   parseGeometry,
   sameGeometry,
@@ -17,8 +18,11 @@ const MAX_TITLE = 200;
 /** Jeda penulisan geometri: `resize`/`move` memicu puluhan event per detik. */
 const SAVE_DEBOUNCE_MS = 400;
 
-/** Lingkungan untuk kembali ke frame OS (mis. saat butuh tombol window bawaan). */
+/** Lingkungan untuk kembali ke frame OS penuh (mis. saat butuh tombol window bawaan). */
 const FRAMED_WINDOW_ENV = "LULLABY_FRAMED_WINDOW";
+
+/** Lingkungan untuk memaksa `frameless` di semua platform (lihat window-chrome.ts). */
+const FRAMELESS_WINDOW_ENV = "LULLABY_FRAMELESS_WINDOW";
 
 /** Batas pergeseran drag per event; nilai aneh dari webview tidak boleh merusak posisi. */
 const MAX_DRAG_DELTA = 20000;
@@ -41,7 +45,12 @@ const WINDOW_ACTIONS: readonly WindowAction[] = ["close", "minimize", "maximize"
 
 /** Kapabilitas window yang dilaporkan ke webview (dipakai menyembunyikan tombol). */
 export interface WindowCapabilities {
+  /** `frameless` / `overlay` / `native` - menentukan chrome mana yang dirender. */
+  titlebar: WindowChrome["style"];
+  /** Tidak ada frame OS: webview wajib menggambar minimize/close sendiri. */
   frameless: boolean;
+  /** Title bar OS transparan (macOS): traffic light native menimpa konten. */
+  overlay: boolean;
   minimize: boolean;
   maximize: boolean;
   close: boolean;
@@ -70,11 +79,30 @@ interface DragState {
 type WindowApi = {
   setTitle?: (value: string) => void;
   getSize?: () => [number, number];
+  setSize?: (width: number, height: number) => void;
   getPosition?: () => [number, number];
   setPosition?: (x: number, y: number) => void;
   minimize?: () => void;
   maximize?: () => void;
+  navigate?: (url: string) => void;
+  hide?: () => void;
+  close?: () => void;
+  focus?: () => void;
 };
+
+/** Payload `windowControl` dari webview (string lama atau objek dengan hint layar). */
+type WindowControlRequest =
+  | WindowAction
+  | {
+    action: WindowAction;
+    width?: unknown;
+    height?: unknown;
+    x?: unknown;
+    y?: unknown;
+  };
+
+/** Geometri sebelum maximize, untuk toggle double-click. */
+let maximizeRestore: WindowGeometry | null = null;
 
 /** Jendela yang belum ada project-nya tetap butuh judul yang masuk akal. */
 const APP_NAME = "Lullaby";
@@ -83,22 +111,146 @@ function windowApi(win: Deno.BrowserWindow): WindowApi {
   return win as unknown as WindowApi;
 }
 
-/**
- * Apakah user minta frame OS kembali (`LULLABY_FRAMED_WINDOW=1`).
- *
- * `frameless` hanya bisa diset saat window dibuat, jadi keputusan ini harus
- * diambil sebelum konstruksi. Default: frameless (title bar kustom di tab bar).
- */
-function framedWindowRequested(): boolean {
+/** Baca flag env dengan aman (tanpa izin env, anggap tidak aktif). */
+function envFlag(name: string): boolean {
   try {
-    const value = Deno.env.get(FRAMED_WINDOW_ENV);
-    if (!value) return false;
-    const normalized = value.trim().toLowerCase();
-    return normalized === "1" || normalized === "true" || normalized === "yes";
+    return envFlagEnabled(Deno.env.get(name));
   } catch {
-    // Tidak ada izin env: anggap default (frameless).
     return false;
   }
+}
+
+/**
+ * Kebijakan title bar untuk proses ini.
+ *
+ * `frameless`/`transparentTitlebar` hanya bisa diset saat window dibuat, jadi
+ * keputusan diambil sekali di sini: Windows/Linux `frameless` (frame OS + bar
+ * HTML = dua baris judul), macOS `transparentTitlebar` (satu baris, traffic
+ * light tetap native). Detail + escape hatch ada di
+ * `src/desktop/window-chrome.ts`.
+ */
+function resolveChrome(): WindowChrome {
+  return resolveWindowChrome({
+    os: Deno.build.os,
+    forceFramed: envFlag(FRAMED_WINDOW_ENV),
+    forceFrameless: envFlag(FRAMELESS_WINDOW_ENV),
+  });
+}
+
+/**
+ * Hide the adopted startup window (never `close()` it — that can SIGSEGV).
+ *
+ * `Deno.serve` may re-show/navigate that window when the listener comes up, so
+ * we also blank + park it off-screen and re-hide briefly after startup.
+ */
+function hideBootstrapWindow(win: Deno.BrowserWindow): void {
+  const api = windowApi(win);
+  try {
+    if (typeof api.navigate === "function") api.navigate("about:blank");
+  } catch {
+    // ignore
+  }
+  try {
+    if (typeof api.setSize === "function") api.setSize(1, 1);
+  } catch {
+    // ignore
+  }
+  try {
+    if (typeof api.setPosition === "function") api.setPosition(-10000, -10000);
+  } catch {
+    // ignore
+  }
+  try {
+    if (typeof api.hide === "function") api.hide();
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * Adopt the framed startup window and hide it, then the caller opens the real
+ * frameless/overlay window (denoland/deno#35635 / #35911 / #36119).
+ */
+function adoptStartupWindow(): Deno.BrowserWindow | null {
+  try {
+    const bootstrap = new Deno.BrowserWindow();
+    hideBootstrapWindow(bootstrap);
+    return bootstrap;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Keep the hidden bootstrap suppressed while serve settles. Never `close()` it.
+ */
+function keepBootstrapHidden(
+  bootstrap: Deno.BrowserWindow,
+  main: Deno.BrowserWindow,
+): void {
+  hideBootstrapWindow(bootstrap);
+
+  let ticks = 0;
+  const timer = setInterval(() => {
+    ticks += 1;
+    hideBootstrapWindow(bootstrap);
+    if (ticks >= 40) clearInterval(timer);
+  }, 100);
+
+  try {
+    const api = windowApi(main);
+    if (typeof api.focus === "function") api.focus();
+  } catch {
+    // ignore
+  }
+}
+
+/** Loopback URL for the desktop-served app (`DENO_SERVE_ADDRESS=tcp:127.0.0.1:port`). */
+function serveAppUrl(): string | null {
+  try {
+    const raw = Deno.env.get("DENO_SERVE_ADDRESS")?.trim();
+    if (!raw) return null;
+    const port = raw.split(":").pop();
+    if (!port || !/^\d+$/.test(port)) return null;
+    return `http://127.0.0.1:${port}/`;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Second windows are not auto-navigated when `Deno.serve` comes up — only the
+ * adopted startup window is. Retry briefly until the address is live.
+ */
+function scheduleAppNavigation(win: Deno.BrowserWindow): void {
+  const api = windowApi(win);
+  if (typeof api.navigate !== "function") return;
+
+  const go = (): boolean => {
+    const url = serveAppUrl();
+    if (!url) return false;
+    try {
+      api.navigate!(url);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  if (go()) return;
+
+  let attempts = 0;
+  const timer = setInterval(() => {
+    attempts += 1;
+    if (go() || attempts >= 50) clearInterval(timer);
+  }, 100);
+}
+
+/** OS close on the real window → exit the process (bootstrap stays hidden). */
+function exitWhenWindowCloses(win: Deno.BrowserWindow): void {
+  win.addEventListener("close", () => {
+    forceProcessExit();
+  });
 }
 
 function isWindowAction(value: string): value is WindowAction {
@@ -210,53 +362,185 @@ function applyNativeTitle(win: Deno.BrowserWindow, title: string): boolean {
   }
 }
 
-/** Kapabilitas nyata window ini (frameless + API yang tersedia). */
-function readCapabilities(win: Deno.BrowserWindow, frameless: boolean): WindowCapabilities {
+/**
+ * Kapabilitas nyata window ini.
+ *
+ * `minimize`/`maximize`/`close` di sini berarti **webview yang menggambar
+ * tombolnya**, jadi hanya masuk akal pada gaya `frameless`. Pada `overlay`
+ * (macOS) dan `native`, tombol window digambar OS - merender tombol kedua di
+ * dalam aplikasi akan menghasilkan kontrol ganda.
+ *
+ * Maximize dilaporkan true bila `setSize` ada (Deno tidak mendokumentasikan
+ * `maximize()`; double-click memakai setSize ke `screen.avail*`).
+ */
+function readCapabilities(win: Deno.BrowserWindow, chrome: WindowChrome): WindowCapabilities {
   const api = windowApi(win);
+  const custom = chrome.style === "frameless";
+  const canResize = typeof api.setSize === "function" && typeof api.getSize === "function";
   return {
-    frameless,
-    minimize: typeof api.minimize === "function",
-    maximize: typeof api.maximize === "function",
-    close: typeof win.close === "function",
+    titlebar: chrome.style,
+    frameless: chrome.frameless,
+    overlay: chrome.style === "overlay",
+    minimize: custom && typeof api.minimize === "function",
+    maximize: custom && (canResize || typeof api.maximize === "function"),
+    close: custom,
   };
 }
 
+/** Guard: only exit once (title-bar X, /quit, and native close can all fire). */
+let processExiting = false;
+
 /**
- * Jalankan aksi kontrol jendela dari webview.
- *
- * `close` selalu tersedia (terdokumentasi). `minimize`/`maximize` **tidak** ada
- * di dokumentasi, jadi hanya dijalankan bila runtime memang menyediakannya;
- * kalau tidak, kembalikan `false` dan tombolnya tidak pernah dirender
- * (`windowCapabilities`). Tidak pernah melempar: window yang sudah ditutup bukan
- * error yang perlu sampai ke UI.
+ * Terminate via `Deno.exit(0)` — never `win.close()` (denoland/deno#36119).
+ * Defer a tick so the current HTTP/binding response can finish.
  */
-function runWindowAction(win: Deno.BrowserWindow, action: WindowAction): boolean {
+export function forceProcessExit(delayMs = 20): void {
+  if (processExiting) return;
+  processExiting = true;
+  setTimeout(() => {
+    try {
+      Deno.exit(0);
+    } catch {
+      // ignore
+    }
+  }, delayMs);
+}
+
+/** Title-bar / IPC close: same as `/quit` — exit the process, do not close the window. */
+function quitApplication(_win: Deno.BrowserWindow): boolean {
+  forceProcessExit();
+  return true;
+}
+
+/**
+ * Toggle maximize lewat `setSize`/`setPosition` (fallback bila tidak ada
+ * `maximize()`). Hint ukuran/posisi datang dari `window.screen.avail*` di webview.
+ */
+function toggleMaximize(
+  win: Deno.BrowserWindow,
+  hint: { width?: number; height?: number; x?: number; y?: number },
+): boolean {
+  const api = windowApi(win);
+  if (typeof api.maximize === "function" && hint.width === undefined) {
+    try {
+      api.maximize();
+      return true;
+    } catch {
+      // fall through to setSize path
+    }
+  }
+  if (typeof api.setSize !== "function" || typeof api.getSize !== "function") return false;
+
   try {
-    const api = windowApi(win);
-    if (action === "close") {
-      win.close();
+    const size = api.getSize();
+    const pos = typeof api.getPosition === "function" ? api.getPosition() : [0, 0];
+    const current: WindowGeometry = {
+      width: size[0],
+      height: size[1],
+      x: pos[0],
+      y: pos[1],
+    };
+
+    const targetW = hint.width !== undefined
+      ? Math.round(hint.width)
+      : Math.max(current.width, DEFAULT_MAXIMIZED_WIDTH);
+    const targetH = hint.height !== undefined
+      ? Math.round(hint.height)
+      : Math.max(current.height, DEFAULT_MAXIMIZED_HEIGHT);
+    const targetX = hint.x !== undefined ? Math.round(hint.x) : 0;
+    const targetY = hint.y !== undefined ? Math.round(hint.y) : 0;
+
+    const nearMax = Math.abs(current.width - targetW) < 48 &&
+      Math.abs(current.height - targetH) < 48;
+
+    if (maximizeRestore && nearMax) {
+      api.setSize(maximizeRestore.width, maximizeRestore.height);
+      if (
+        typeof api.setPosition === "function" &&
+        maximizeRestore.x !== undefined &&
+        maximizeRestore.y !== undefined
+      ) {
+        api.setPosition(maximizeRestore.x, maximizeRestore.y);
+      }
+      maximizeRestore = null;
       return true;
     }
-    if (action === "minimize") {
-      if (typeof api.minimize !== "function") return false;
-      api.minimize();
-      return true;
-    }
-    if (typeof api.maximize !== "function") return false;
-    api.maximize();
+
+    maximizeRestore = current;
+    if (typeof api.setPosition === "function") api.setPosition(targetX, targetY);
+    api.setSize(targetW, targetH);
     return true;
   } catch {
     return false;
   }
 }
 
+function parseControlRequest(
+  raw: unknown,
+): { action: WindowAction; width?: number; height?: number; x?: number; y?: number } | null {
+  if (typeof raw === "string") {
+    if (!isWindowAction(raw)) return null;
+    return { action: raw };
+  }
+  if (!raw || typeof raw !== "object") return null;
+  const record = raw as Record<string, unknown>;
+  if (typeof record.action !== "string" || !isWindowAction(record.action)) return null;
+  const out: {
+    action: WindowAction;
+    width?: number;
+    height?: number;
+    x?: number;
+    y?: number;
+  } = { action: record.action };
+  const width = finiteNumber(record.width);
+  const height = finiteNumber(record.height);
+  const x = finiteNumber(record.x);
+  const y = finiteNumber(record.y);
+  if (width !== null) out.width = width;
+  if (height !== null) out.height = height;
+  if (x !== null) out.x = x;
+  if (y !== null) out.y = y;
+  return out;
+}
+
+/**
+ * Jalankan aksi kontrol jendela dari webview.
+ *
+ * `close` memakai `Deno.exit` saja (hindari segfault programmatic close).
+ * `maximize` memakai setSize ke hint layar dari webview. Tidak pernah melempar.
+ */
+function runWindowAction(
+  win: Deno.BrowserWindow,
+  request: WindowControlRequest,
+): boolean {
+  try {
+    const parsed = parseControlRequest(request);
+    if (!parsed) return false;
+    const api = windowApi(win);
+    if (parsed.action === "close") return quitApplication(win);
+    if (parsed.action === "minimize") {
+      if (typeof api.minimize !== "function") return false;
+      api.minimize();
+      return true;
+    }
+    return toggleMaximize(win, parsed);
+  } catch {
+    return false;
+  }
+}
+
+/** Fallback bila webview tidak mengirim screen.avail*. */
+const DEFAULT_MAXIMIZED_WIDTH = 1440;
+const DEFAULT_MAXIMIZED_HEIGHT = 900;
+
 /**
  * Pindahkan window saat user men-drag area kosong tab bar.
  *
- * Window `frameless` tidak punya title bar OS, dan `-webkit-app-region: drag`
- * tidak terdokumentasi untuk webview Deno. Jadi webview mengirim tiga fase
- * (start/move/end) berisi koordinat kursor layar, dan Deno memindahkan window
- * dengan `setPosition()`: posisi akhir = posisi awal + delta kursor.
+ * Window tanpa title bar OS tidak punya pegangan drag, dan
+ * `-webkit-app-region: drag` tidak terdokumentasi untuk webview Deno. Jadi
+ * webview mengirim tiga fase (start/move/end) berisi koordinat kursor layar, dan
+ * Deno memindahkan window dengan `setPosition()`: posisi akhir = posisi awal +
+ * delta kursor.
  *
  * Delta dibatasi `MAX_DRAG_DELTA` per event supaya payload aneh (NaN, angka
  * raksasa dari webview yang dibajak) tidak melempar window keluar layar.
@@ -299,6 +583,19 @@ function dragWindow(
   }
 }
 
+/**
+ * Bungkus nilai primitif jadi `Promise` untuk handler `bind()`.
+ *
+ * Signature runtime `win.bind()` adalah
+ * `(...args: any[]) => Promise<unknown>`, jadi handler **wajib** mengembalikan
+ * Promise. Menulis `async` saja (tanpa `await`) juga lolos type-check tetapi
+ * memicu `deno lint` rule `require-await`, jadi pembungkusan eksplisit lebih
+ * disukai di sini.
+ */
+function resolved(value: boolean): Promise<boolean> {
+  return Promise.resolve(value);
+}
+
 export function createMainWindow(options: { title: string }): Deno.BrowserWindow | null {
   if (!isDesktopRuntime()) return null;
 
@@ -306,16 +603,23 @@ export function createMainWindow(options: { title: string }): Deno.BrowserWindow
   const saved = readSavedGeometry(statePath);
 
   /**
-   * `frameless: true` (default) = title bar OS dihapus dan digantikan chrome di
-   * tab bar: `web/src/components/TabBarChrome.tsx` (chat, focus, minimize,
-   * close) + area drag di `TabStrip` yang memanggil binding `windowDrag`.
+   * Dedicated title bar (`TitleBar`) + tab strip. Supaya tidak ada bar judul
+   * kedua dari OS:
    *
-   * Konsekuensinya jujur dicatat di `docs/features/desktop-window.md`:
-   * `minimize()`/`maximize()` tidak ada di API terdokumentasi, jadi tombolnya
-   * hanya muncul bila runtime menyediakannya. Untuk kembali ke frame OS:
-   * `LULLABY_FRAMED_WINDOW=1 deno task dev`.
+   * - Windows/Linux: `frameless: true` -> kontrol window dirender webview,
+   * - macOS: `transparentTitlebar: true` -> traffic light native di atas title
+   *   bar kustom (lihat `src/desktop/window-chrome.ts`).
+   *
+   * Creation-only options are ignored on the adopted startup window, so when
+   * chrome needs `frameless` / `transparentTitlebar` we hide that window first
+   * and open a second one (see `discardAdoptedStartupWindow`).
+   *
+   * Escape hatch: `LULLABY_FRAMED_WINDOW=1` (frame OS penuh) dan
+   * `LULLABY_FRAMELESS_WINDOW=1` (paksa frameless di semua platform).
    */
-  const frameless = !framedWindowRequested();
+  const chrome = resolveChrome();
+  const needsCreationOnlyChrome = chrome.frameless || chrome.transparentTitlebar;
+  const bootstrap = needsCreationOnlyChrome ? adoptStartupWindow() : null;
 
   const win = new Deno.BrowserWindow({
     title: options.title,
@@ -323,14 +627,19 @@ export function createMainWindow(options: { title: string }): Deno.BrowserWindow
     height: saved.height,
     x: saved.x,
     y: saved.y,
-    frameless,
+    frameless: chrome.frameless,
     /**
-     * `transparentTitlebar` hanya relevan untuk window ber-frame macOS
-     * (creation-only). Pada mode frameless tidak ada title bar untuk dibuat
-     * transparan, jadi opsi ini tidak dikirim.
+     * Creation-only. Hanya dikirim saat memang dipakai (`overlay`): pada
+     * `frameless` tidak ada title bar OS untuk dibuat transparan.
      */
-    ...(frameless ? {} : { transparentTitlebar: Deno.build.os === "darwin" }),
+    ...(chrome.transparentTitlebar ? { transparentTitlebar: true } : {}),
   });
+
+  if (needsCreationOnlyChrome) {
+    if (bootstrap) keepBootstrapHidden(bootstrap, win);
+    scheduleAppNavigation(win);
+    exitWhenWindowCloses(win);
+  }
 
   trackGeometry(win, statePath, saved);
 
@@ -348,35 +657,30 @@ export function createMainWindow(options: { title: string }): Deno.BrowserWindow
 
   win.bind(
     "checkDirectory",
-    async (path: unknown) => typeof path === "string" ? await directoryExists(path) : false,
+    (path: unknown) => typeof path === "string" ? directoryExists(path) : resolved(false),
   );
 
-  /**
-   * Handler `bind()` **wajib** mengembalikan `Promise`, karena signature runtime
-   * adalah `(...args: any[]) => Promise<unknown>`. Mengembalikan `boolean` gagal
-   * type-check dengan `TS2345: Type 'boolean' is not assignable to type
-   * 'Promise<unknown>'`, jadi fungsinya `async` dan `false` otomatis dibungkus.
-   */
-  win.bind("setWindowTitle", async (title: unknown) => {
-    if (typeof title !== "string") return false;
+  win.bind("setWindowTitle", (title: unknown) => {
+    if (typeof title !== "string") return resolved(false);
     const next = title.trim().slice(0, MAX_TITLE);
-    if (next.length === 0) return false;
-    return applyNativeTitle(win, next);
+    if (next.length === 0) return resolved(false);
+    return resolved(applyNativeTitle(win, next));
   });
 
-  /** Webview menanyakan tombol window mana yang boleh dirender. */
-  win.bind("windowCapabilities", async () => readCapabilities(win, frameless));
+  /** Webview menanyakan chrome mana yang dirender + tombol window mana yang ada. */
+  win.bind("windowCapabilities", () => Promise.resolve(readCapabilities(win, chrome)));
 
-  /** Tombol minimize/close di chrome tab bar. */
-  win.bind("windowControl", async (action: unknown) => {
-    if (typeof action !== "string" || !isWindowAction(action)) return false;
-    return runWindowAction(win, action);
+  /** Tombol minimize/close / double-click maximize di title bar (`frameless`). */
+  win.bind("windowControl", (request: unknown) => {
+    return resolved(runWindowAction(win, request as WindowControlRequest));
   });
 
-  /** Drag window frameless dari area kosong tab bar. */
-  win.bind("windowDrag", async (payload: unknown) => {
-    if (!payload || typeof payload !== "object") return false;
-    return dragWindow(win, drag, payload as { phase?: unknown; screenX?: unknown; screenY?: unknown });
+  /** Drag window dari area kosong tab bar (semua gaya chrome). */
+  win.bind("windowDrag", (payload: unknown) => {
+    if (!payload || typeof payload !== "object") return resolved(false);
+    return resolved(
+      dragWindow(win, drag, payload as { phase?: unknown; screenX?: unknown; screenY?: unknown }),
+    );
   });
 
   return win;

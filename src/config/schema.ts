@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+export * from "./schema-api.ts";
+
 export const IntegrationKind = z.enum([
   "llm",
   "docmost",

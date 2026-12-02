@@ -12,12 +12,12 @@ import {
   getRole,
   listLlmProviders,
   listRoles,
-  setAppSetting,
   type LlmProviderRow,
   type RoleRow,
+  setAppSetting,
 } from "../../db/db.ts";
 import type { DocStudioLanguage } from "./prompts.ts";
-import { listDocTemplates, resolveDocTemplate, type DocTemplate } from "./templates.ts";
+import { type DocTemplate, listDocTemplates, resolveDocTemplate } from "./templates.ts";
 
 export const DOC_STUDIO_KEY = "doc_studio";
 

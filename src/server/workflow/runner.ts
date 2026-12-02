@@ -17,19 +17,14 @@ import { complete } from "../chat/llm.ts";
 import type { ChatTurn } from "../chat/types.ts";
 import { record } from "../http.ts";
 import { sendNotificationByChannelRef } from "../notifications/send.ts";
-import {
-  buildRunCache,
-  deleteRunCache,
-  type WorkflowRunCache,
-  writeRunCache,
-} from "./cache.ts";
+import { buildRunCache, deleteRunCache, type WorkflowRunCache, writeRunCache } from "./cache.ts";
 import {
   collectAgentParamAttachments,
   isAllowedParamOverrideKey,
   resolveWorkflowLlmSelection,
 } from "./params.ts";
 import { resolveWorkflowDir, type WorkflowProject } from "./store.ts";
-import { WorkflowError, type WorkflowDefinition, type WorkflowStep } from "./types.ts";
+import { type WorkflowDefinition, WorkflowError, type WorkflowStep } from "./types.ts";
 
 const MAX_LOG = 200_000;
 const MAX_PARALLEL = 8;
@@ -72,9 +67,7 @@ export async function startWorkflowRun(input: {
   const existing = await findActiveWorkflowRun(input.projectId, input.slug);
   if (existing) throw new Error("Workflow sedang berjalan. Tunggu atau batalkan run aktif.");
 
-  const trigger = input.continueFrom
-    ? (input.trigger ?? "continue")
-    : (input.trigger ?? "manual");
+  const trigger = input.continueFrom ? (input.trigger ?? "continue") : (input.trigger ?? "manual");
   const params = input.continueFrom?.params ?? input.params;
 
   const run = await createWorkflowRun({

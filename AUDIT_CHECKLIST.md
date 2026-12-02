@@ -4,7 +4,7 @@ _Generated via rails-audit-thoughtbot skill methodology (adapted for Deno deskto
 
 **Generated**: 2026-10-24\
 **Application**: deno-app (rnd-workflow)\
-**Runtime**: Deno 2.9.7 · TypeScript 6.0.3 · React 19 (web/)\
+**Runtime**: Deno 2.9.8 · TypeScript 6.0.3 · React 19 (web/)\
 **Audit Scope**: Full application (`src/`, `web/`, `test/`, `main.ts`)\
 **Prior audit**: See also `feature/AUDIT.md` (2026-10-16 tooling/UI pass — many items closed)
 

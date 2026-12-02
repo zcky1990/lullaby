@@ -32,8 +32,8 @@ import { describeToolCall, emitChatStep, summarizeToolResult } from "./steps.ts"
 import { deleteRun, pruneRuns, setRun } from "./state.ts";
 import {
   loadMcpChatTools,
-  mcpPrompt,
   type McpChatMode,
+  mcpPrompt,
   type McpServerSummary,
 } from "./mcp-tools.ts";
 import { persistChatRun } from "./persist.ts";

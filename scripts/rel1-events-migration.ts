@@ -150,8 +150,9 @@ const APP_RULES: Rule[] = [
 
 // --- main.tsx --------------------------------------------------------------
 
-const MAIN_BRIDGE_CALL = "// REL-1: satu koneksi `GET /api/events` untuk seluruh aplikasi. Bridge dipasang\n" +
-  "// sebelum render supaya `new EventSource(\"/api/events\")` milik konsumen lama\n" +
+const MAIN_BRIDGE_CALL =
+  "// REL-1: satu koneksi `GET /api/events` untuk seluruh aplikasi. Bridge dipasang\n" +
+  '// sebelum render supaya `new EventSource("/api/events")` milik konsumen lama\n' +
   "// menempel ke hub (tidak membuka socket kedua).\n" +
   "installSharedEventSourceBridge();\n\n";
 
@@ -180,7 +181,8 @@ const STREAM_HEADER_REPLACE =
   " * di `events-provider.tsx`, jadi tidak ada modul UI yang membuat `EventSource`\n" +
   " * sendiri.";
 
-const STREAM_LEGACY_MESSAGE = `/** Pesan mentah yang dikirim ke klien legacy (masih mem-parse sendiri). */
+const STREAM_LEGACY_MESSAGE =
+  `/** Pesan mentah yang dikirim ke klien legacy (masih mem-parse sendiri). */
 export type LegacyStreamMessage =
   | { type: "open" }
   | { type: "message"; data: string }
@@ -298,7 +300,8 @@ const TEST_ACQUIRE_REPLACE = `    hub.acquire();
 
 `;
 
-const TEST_PARSE_FIND = `  it("mem-parse event sekali untuk registry dan meneruskan data mentah ke klien legacy", () => {
+const TEST_PARSE_FIND =
+  `  it("mem-parse event sekali untuk registry dan meneruskan data mentah ke klien legacy", () => {
     const { hub, sources } = createHarness();
     const received: StreamEvent[] = [];
     const legacy: string[] = [];
@@ -355,14 +358,16 @@ const TEST_RULES: Rule[] = [
 
 // --- events-provider.test.ts ----------------------------------------------
 
-const PROVIDER_LEGACY_TEST_FIND = `  it("konsumen legacy (App.tsx) tetap satu koneksi lewat bridge", () => {
+const PROVIDER_LEGACY_TEST_FIND =
+  `  it("konsumen legacy (App.tsx) tetap satu koneksi lewat bridge", () => {
     // App.tsx belum dimigrasikan ke hook; bridge di main.tsx mengalihkan
     // \`new EventSource("/api/events")\` ke hub supaya tidak ada socket kedua.
     expect(app).toContain('new EventSource("/api/events")');
     expect(main).toContain("installSharedEventSourceBridge()");
   });`;
 
-const PROVIDER_LEGACY_TEST_REPLACE = `  it("App.tsx berlangganan lewat hook, bukan EventSource sendiri", () => {
+const PROVIDER_LEGACY_TEST_REPLACE =
+  `  it("App.tsx berlangganan lewat hook, bukan EventSource sendiri", () => {
     expect(app).not.toContain("new EventSource(");
     expect(app).toContain('useEventSubscription("*"');
     expect(main).not.toContain("installSharedEventSourceBridge");
@@ -485,7 +490,9 @@ function applyImportRules(source: string, rules: ImportRule[], report: ApplyRepo
     }
     const next = insertAfterLastImport(out, rule.snippet);
     if (next === null) {
-      report.problems.push(`${rule.label}: tidak menemukan statement import untuk dijadikan anchor`);
+      report.problems.push(
+        `${rule.label}: tidak menemukan statement import untuk dijadikan anchor`,
+      );
       continue;
     }
     out = next;

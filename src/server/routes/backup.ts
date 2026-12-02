@@ -3,9 +3,9 @@ import {
   applyGlobalBackup,
   applyProjectBackup,
   backupFilename,
+  type BackupMode,
   buildGlobalBackup,
   buildProjectBackup,
-  type BackupMode,
   validateBackupBundle,
 } from "../backup.ts";
 import { appDataDir, ensureAppDataDir } from "../../core/paths.ts";

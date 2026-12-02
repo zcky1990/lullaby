@@ -225,6 +225,7 @@ import { APP_TOKEN_COOKIE, appToken } from "./session.ts";
 import { sse } from "./sse.ts";
 import { serveAsset } from "./static.ts";
 import { handleTerminal, readTerminalShellSetting } from "./terminal.ts";
+import { matchApiClientRoute } from "./routes/api-client.ts";
 
 export { SECRET_MASK } from "./http.ts";
 
@@ -2261,6 +2262,10 @@ export async function handleRequest(req: Request): Promise<Response> {
     if (pathname === "/api/integrations/test" && method === "POST") {
       return await testIntegrationHandler(req);
     }
+
+    // Menu API (LOCAL-5EC259): satu matcher, tetap di belakang gate auth /api/*.
+    const apiClientResponse = await matchApiClientRoute(pathname, req, url);
+    if (apiClientResponse) return apiClientResponse;
 
     if (pathname.startsWith("/api/")) {
       return json({ error: "not_found", path: pathname }, 404);

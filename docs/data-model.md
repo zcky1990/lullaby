@@ -154,3 +154,27 @@ Setiap skill = folder berisi `SKILL.md` + frontmatter `name` / `description`.
 Kolom baru ditambahkan dengan `ensureColumn` di `db.ts` (idempotent). Jangan drop kolom secara
 destruktif tanpa rencana migrasi eksplisit. Enkripsi secret at-rest: flag
 `app_settings.secrets_encrypted_v1`.
+
+## Tabel Menu API
+
+Dibuat oleh installer `src/db/api-client.ts` (`ensureApiClientTables`,
+idempotent, dipanggil dari bootstrap). Tidak ada tabel riwayat/response.
+
+```sql
+api_collections(id PK, project_id, name, slug, storage CHECK IN ('local','git'),
+                repo_root, worktree_path, branch, base_ref, last_commit, remote_url,
+                allow_localhost INT, created_at, updated_at, UNIQUE(project_id, slug))
+api_requests(id PK, collection_id, folder_path, slug, name, method, url,
+             headers TEXT, query TEXT, body TEXT, auth TEXT, docs TEXT,
+             sort_order INT, rev TEXT, UNIQUE(collection_id, slug))
+api_environments(id PK, collection_id, name, variables TEXT, is_default INT,
+                 UNIQUE(collection_id, name))
+```
+
+- Nilai variabel `secret` disimpan sebagai `enc:v1:` (`src/secrets/fields.ts`);
+  read ke klien dimask.
+- Isi collection mode `git` **tidak** ada di SQLite (hanya metadata di
+  `api_collections`); filenya di `{appDataDir}/worktrees/<projectId>/<slug>`
+  (di luar repo project).
+- Backup: ketiga tabel ikut `TABLE_SPECS` dan daftar wipe
+  (`src/server/backup.ts`).

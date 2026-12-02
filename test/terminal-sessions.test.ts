@@ -17,8 +17,8 @@ import {
   stripAnsi,
   subscribeTerminalOutput,
   sweepTerminalSessions,
-  TerminalRingBuffer,
   terminalPreview,
+  TerminalRingBuffer,
   waitForTerminalIdle,
   writeTerminalInput,
 } from "../src/server/terminal-sessions.ts";

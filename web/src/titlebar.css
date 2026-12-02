@@ -1,18 +1,6 @@
 /*
- * BERKAS INI SUDAH TIDAK DIPAKAI (LOCAL-C7E1A4 rev. 2).
+ * BERKAS INI SUDAH TIDAK DIPAKAI.
  *
- * Isinya dulu: bar judul 36 px yang dipasang `position` fixed di atas shell,
- * padding kompensasi lewat `:has(.app-titlebar)`, dan inset 78 px untuk traffic
- * light macOS.
- *
- * Sejak chrome dipindah ke **tab bar** (`web/src/chrome.css`,
- * `web/src/components/TabBarChrome.tsx`), tidak ada bar terpisah lagi, sehingga
- * semua aturan di atas justru merusak layout:
- *
- * - bar fixed 36 px menutupi strip tab,
- * - ruang kompensasi di shell kolom menyisakan area kosong permanen,
- * - inset traffic light tidak relevan pada window frameless.
- *
- * Berkas dibiarkan (bukan dihapus) karena tool chat tidak punya operasi hapus;
- * `web/src/main.tsx` tidak mengimpornya lagi. Aman dihapus manual kapan saja.
+ * Style title bar aktif ada di `web/src/chrome.css` (`.app-titlebar`).
+ * `web/src/main.tsx` mengimpor `chrome.css`, bukan berkas ini.
  */

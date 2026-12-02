@@ -66,12 +66,7 @@ import {
 import type { Run } from "../src/server/chat/types.ts";
 import { runAutoskills } from "../src/server/autoskills.ts";
 import { defaultCodeReviewUserMessage } from "../src/server/code-review.ts";
-import {
-  listSkills,
-  parseSkillFile,
-  projectSkillsDir,
-  projectSlug,
-} from "../src/server/skills.ts";
+import { listSkills, parseSkillFile, projectSkillsDir, projectSlug } from "../src/server/skills.ts";
 
 const dataDir = await Deno.makeTempDir();
 Deno.env.set("RND_APP_DATA_DIR", dataDir);
@@ -868,8 +863,9 @@ Deno.test("ChatToolsSettingsInput defaults and accepts disabled tools", () => {
 });
 
 Deno.test("normalizeReviewKeepHours clamps to 1–168 with default 24", async () => {
-  const { DEFAULT_REVIEW_KEEP_HOURS, normalizeReviewKeepHours, reviewKeepHoursToMs } =
-    await import("../src/server/chat/settings.ts");
+  const { DEFAULT_REVIEW_KEEP_HOURS, normalizeReviewKeepHours, reviewKeepHoursToMs } = await import(
+    "../src/server/chat/settings.ts"
+  );
   equal(normalizeReviewKeepHours(undefined), DEFAULT_REVIEW_KEEP_HOURS);
   equal(normalizeReviewKeepHours("nope"), DEFAULT_REVIEW_KEEP_HOURS);
   equal(normalizeReviewKeepHours(0), 1);

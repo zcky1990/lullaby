@@ -34,7 +34,7 @@ import {
   parseTerminalSize,
 } from "./terminal-size.ts";
 
-export { clampTerminalSize, parseTerminalSize, parseTerminalShell } from "./terminal-size.ts";
+export { clampTerminalSize, parseTerminalShell, parseTerminalSize } from "./terminal-size.ts";
 
 const POLL_IDLE_MS = 8;
 const PING_INTERVAL_MS = 20_000;

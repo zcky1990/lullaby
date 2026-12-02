@@ -1,29 +1,25 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 /**
- * Guard sisa chrome lama (LOCAL-8A470B).
+ * Guard sisa chrome lama (rail vertikal).
  *
- * Rail vertikal 36 px sudah dihapus dua iterasi lalu; tombol Chat/Focus kini
- * hidup di `TabBarChrome` di dalam strip tab (kontraknya dijaga
- * `web/src/lib/title-bar.test.ts`). Berkas ini memastikan sisa-sisanya tidak
- * "hidup lagi" tanpa sadar:
+ * Rail vertikal 36 px sudah dihapus; chrome kini di dedicated `TitleBar`
+ * (kontraknya dijaga `web/src/lib/title-bar.test.ts`). Berkas ini memastikan
+ * sisa-sisanya tidak "hidup lagi" tanpa sadar:
  *
  * 1. tidak ada komponen yang memakai class `chrome-rail`,
- * 2. `RightRail.tsx` / `WindowToolbar.tsx` tetap alias tipis (bukan
- *    implementasi kedua),
- * 3. blok CSS rail lama di `index.css` memang tidak terpakai (dan tidak
- *    dihidupkan kembali oleh `chrome.css`),
- * 4. script patch `App.tsx` tetap tidak destruktif: dry-run default + wajib
- *    cocok 1x.
+ * 2. `RightRail.tsx` / `WindowToolbar.tsx` tetap alias tipis,
+ * 3. blok CSS rail lama di `index.css` memang tidak terpakai,
+ * 4. script patch `App.tsx` tetap tidak destruktif.
  */
-const COMPONENTS_DIR = fileURLToPath(new URL("../components/", import.meta.url));
-const indexCss = readFileSync(new URL("../index.css", import.meta.url), "utf8");
-const chromeCss = readFileSync(new URL("../chrome.css", import.meta.url), "utf8");
+const SRC = join(process.cwd(), "src");
+const COMPONENTS_DIR = join(SRC, "components");
+const indexCss = readFileSync(join(SRC, "index.css"), "utf8");
+const chromeCss = readFileSync(join(SRC, "chrome.css"), "utf8");
 const railScript = readFileSync(
-  new URL("../../../scripts/apply-right-rail.ts", import.meta.url),
+  join(process.cwd(), "..", "scripts", "apply-right-rail.ts"),
   "utf8",
 );
 
@@ -39,10 +35,6 @@ function componentSources(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-/**
- * Pemakaian class, bukan penyebutan di komentar. Cek per baris supaya komentar
- * JSDoc yang menceritakan sejarah rail tidak dianggap pelanggaran.
- */
 function usesRailClass(source: string): boolean {
   return source.split("\n").some((line) => {
     const text = line.trim();
@@ -60,11 +52,8 @@ describe("chrome lama: tidak ada sisa pemakaian", () => {
   });
 
   it("alias tetap tipis dan berujung di TitleBar", () => {
-    const rightRail = readFileSync(new URL("../components/RightRail.tsx", import.meta.url), "utf8");
-    const windowToolbar = readFileSync(
-      new URL("../components/WindowToolbar.tsx", import.meta.url),
-      "utf8",
-    );
+    const rightRail = readFileSync(join(COMPONENTS_DIR, "RightRail.tsx"), "utf8");
+    const windowToolbar = readFileSync(join(COMPONENTS_DIR, "WindowToolbar.tsx"), "utf8");
     expect(rightRail).toContain('export { TitleBar as RightRail } from "@/components/TitleBar";');
     expect(windowToolbar).toContain(
       'export { RightRail as WindowToolbar } from "@/components/RightRail";',
@@ -74,11 +63,8 @@ describe("chrome lama: tidak ada sisa pemakaian", () => {
   });
 
   it("blok CSS rail lama tetap ada tapi tidak dipakai elemen mana pun", () => {
-    // Blok ini sengaja dibiarkan agar `index.css` (13,9 KB berisi semua tema)
-    // tidak perlu ditulis ulang utuh lewat tool chat.
     expect(indexCss).toContain("--chrome-rail-w: 36px");
     expect(indexCss).toContain(".chrome-rail {");
-    // Rule transisi lama hanya cocok bila elemen `.chrome-rail` ada; tidak ada.
     expect(indexCss).toContain(".flex.h-full.flex-col > .chrome-rail {");
   });
 

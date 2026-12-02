@@ -166,7 +166,7 @@ const APP_RULES: Rule[] = [
   { find: 'return "Off";', replace: 'return t("app.lsp.off");' },
   {
     find: "LSP {lspBadgeLabel(lspStatus.status)}",
-    replace: 'LSP {lspBadgeLabel(t, lspStatus.status)}',
+    replace: "LSP {lspBadgeLabel(t, lspStatus.status)}",
   },
   {
     find: '<p className="p-6 text-xs text-muted-foreground">File biner (tidak ditampilkan).</p>',
@@ -223,11 +223,11 @@ const CHAT_RULES: Rule[] = [
   },
   {
     find: "async function readAttachment(file: File): Promise<AttachmentDraft> {",
-    replace:
-      "async function readAttachment(file: File, t: Translator): Promise<AttachmentDraft> {",
+    replace: "async function readAttachment(file: File, t: Translator): Promise<AttachmentDraft> {",
   },
   {
-    find: "      throw new Error(`Tipe gambar tidak didukung (pakai PNG/JPEG/GIF/WebP): ${file.name}`);",
+    find:
+      "      throw new Error(`Tipe gambar tidak didukung (pakai PNG/JPEG/GIF/WebP): ${file.name}`);",
     replace: '      throw new Error(t("chat.attachment.unsupportedImage", { name: file.name }));',
   },
   {
@@ -533,7 +533,9 @@ function applyRules(source: string, rules: Rule[], report: Report): string {
   for (const rule of rules) {
     const expected = rule.expect ?? 1;
     const count = occurrences(out, rule);
-    const label = rule.re ? String(rule.re).slice(0, 70) : JSON.stringify((rule.find ?? "").slice(0, 70));
+    const label = rule.re
+      ? String(rule.re).slice(0, 70)
+      : JSON.stringify((rule.find ?? "").slice(0, 70));
     if (count === 0) {
       report.missing += 1;
       continue;
@@ -542,7 +544,9 @@ function applyRules(source: string, rules: Rule[], report: Report): string {
       report.mismatch.push(`diharapkan ${expected}x, ditemukan ${count}x: ${label}`);
       continue;
     }
-    out = rule.re ? out.replace(rule.re, rule.replace) : out.split(rule.find ?? "").join(rule.replace);
+    out = rule.re
+      ? out.replace(rule.re, rule.replace)
+      : out.split(rule.find ?? "").join(rule.replace);
     report.applied += 1;
   }
   return out;

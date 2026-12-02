@@ -444,11 +444,11 @@ html[data-icon-weight="bold"] svg.lucide {
 }
 
 /*
- * macOS memakai titlebar transparan (`transparentTitlebar` di
- * `src/desktop/window.ts`), jadi traffic light menimpa sudut kiri-atas. Dulu
- * inset ditambahkan ke top bar (`padding-left: 78px`); sekarang rail kiri
- * (activity bar) yang ada di posisi itu, jadi inset dipindah ke atasnya.
+ * macOS overlay used to inset the activity bar for traffic lights. With a
+ * dedicated title bar owning `--titlebar-native-inset`, that top padding is
+ * no longer needed; `chrome.css` clears it when titlebar attrs are set.
+ * Keep a conservative default only until TitleBar mounts capabilities.
  */
 html[data-platform="macos"] nav[class*="w-12"] {
-  padding-top: 2.25rem;
+  padding-top: 0;
 }

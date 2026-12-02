@@ -18,10 +18,7 @@ import {
   listDocTemplates,
   resolveDocTemplate,
 } from "../src/server/docstudio/templates.ts";
-import {
-  handleDocStudioRequest,
-  matchDocStudioRoute,
-} from "../src/server/routes/doc-studio.ts";
+import { handleDocStudioRequest, matchDocStudioRoute } from "../src/server/routes/doc-studio.ts";
 
 const PRD = BUILTIN_DOC_TEMPLATES.find((template) => template.id === "prd")!;
 

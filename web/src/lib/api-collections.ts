@@ -1,0 +1,437 @@
+/**
+ * Klien HTTP Menu API (LOCAL-CE1CE6).
+ *
+ * Sengaja modul terpisah dari `web/src/lib/api.ts` (37 KB) dan **tanpa import
+ * React/komponen berat**, supaya bisa dipakai panel/tab yang di-`lazy()` dan
+ * tidak menambah chunk utama. Tipe di sini adalah cermin manual skema Zod di
+ * `src/config/schema-api.ts` (satu sumber kebenaran: server).
+ */
+import { ApiError } from "@/lib/api-error";
+
+export const API_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] as const;
+export type ApiMethod = (typeof API_METHODS)[number];
+
+export type ApiStorage = "local" | "git";
+export type ApiAuthType = "none" | "bearer" | "basic" | "apiKey";
+export type ApiBodyMode = "none" | "json" | "raw" | "urlencoded";
+
+export interface ApiKeyValue {
+  key: string;
+  value: string;
+  enabled: boolean;
+  secret?: boolean;
+}
+
+export interface ApiAuth {
+  type: ApiAuthType;
+  token?: string;
+  username?: string;
+  password?: string;
+  key?: string;
+  value?: string;
+  in: "header" | "query";
+}
+
+export interface ApiBody {
+  mode: ApiBodyMode;
+  raw: string;
+}
+
+export interface ApiCollection {
+  id: string;
+  projectId: string;
+  name: string;
+  slug: string;
+  storage: ApiStorage;
+  repoRoot: string | null;
+  worktreePath: string | null;
+  branch: string | null;
+  baseRef: string | null;
+  lastCommit: string | null;
+  remoteUrl: string | null;
+  allowLocalhost: boolean;
+  createdAt: string;
+  updatedAt: string;
+  gitHealth?: "ok" | "missing" | "detached" | "not_setup";
+}
+
+export interface ApiRequestRecord {
+  slug: string;
+  name: string;
+  folder: string;
+  method: string;
+  url: string;
+  headers: ApiKeyValue[];
+  query: ApiKeyValue[];
+  body: ApiBody;
+  auth: ApiAuth;
+  docs: string;
+  sortOrder: number;
+  rev?: string;
+  invalid?: boolean;
+  error?: string;
+}
+
+export interface ApiVariable {
+  key: string;
+  value: string;
+  enabled: boolean;
+  secret: boolean;
+  hasValue?: boolean;
+}
+
+export interface ApiEnvironment {
+  id?: string;
+  name: string;
+  variables: ApiVariable[];
+  isDefault: boolean;
+}
+
+export interface ApiSendResult {
+  ok: boolean;
+  status: number;
+  statusText: string;
+  headers: Record<string, string>;
+  body: string;
+  truncated: boolean;
+  durationMs: number;
+  size: number;
+  url: string;
+  redirects: number;
+}
+
+export interface ApiGitStatus {
+  branch: string;
+  ahead: number;
+  behind: number;
+  clean: boolean;
+  dirtyCount: number;
+  files: string[];
+  worktreePath: string;
+  health: "ok" | "missing" | "detached";
+}
+
+export interface ApiPreflight {
+  ok: boolean;
+  workspace: string | null;
+  isRepo: boolean;
+  worktreeExists: boolean;
+  adoptable: boolean;
+  worktreePath: string;
+  branch: string;
+  branchTakenBy: string | null;
+  suggestedBranch: string | null;
+  errors: string[];
+}
+
+export interface ApiSetupResult {
+  collection: ApiCollection;
+  worktreePath: string;
+  branch: string;
+  baseRef: string;
+  commit: string | null;
+  adopted: boolean;
+  files: string[];
+}
+
+export interface ApiImportPreviewReport {
+  collections: Array<{
+    name: string;
+    requests: number;
+    folders: string[];
+    unsupported: Array<{ path: string; reason: string }>;
+  }>;
+  environments: Array<{ name: string; variables: number }>;
+  requestCount: number;
+  folderCount: number;
+  environmentCount: number;
+  unsupported: Array<{ path: string; reason: string }>;
+  errors: string[];
+}
+
+export interface ApiRequestInput {
+  name: string;
+  slug?: string;
+  folder?: string;
+  method?: ApiMethod;
+  url?: string;
+  headers?: ApiKeyValue[];
+  query?: ApiKeyValue[];
+  body?: ApiBody;
+  auth?: ApiAuth;
+  docs?: string;
+}
+
+const BASE = (projectId: string) => `/api/projects/${projectId}/api-collections`;
+
+async function call<T>(path: string, init: RequestInit = {}, timeoutMs = 30_000): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(path, {
+      ...init,
+      signal: controller.signal,
+      headers: { "content-type": "application/json", ...(init.headers ?? {}) },
+    });
+    let data: unknown = null;
+    try {
+      data = await res.json();
+    } catch {
+      data = null;
+    }
+    if (!res.ok) {
+      const payload = (data ?? {}) as { error?: string; message?: string; details?: unknown };
+      throw new ApiError(
+        res.status,
+        payload.message ?? payload.error ?? `HTTP ${res.status}`,
+        data,
+      );
+    }
+    return data as T;
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    if ((error as Error).name === "AbortError") throw new ApiError(408, "Request timeout");
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export const apiClientApi = {
+  async listCollections(projectId: string): Promise<ApiCollection[]> {
+    const data = await call<{ collections: ApiCollection[] }>(BASE(projectId));
+    return data.collections;
+  },
+
+  async createCollection(
+    projectId: string,
+    input: { name: string; storage?: ApiStorage; allowLocalhost?: boolean },
+  ): Promise<ApiCollection> {
+    const data = await call<{ collection: ApiCollection }>(BASE(projectId), {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+    return data.collection;
+  },
+
+  async getCollection(
+    projectId: string,
+    collectionId: string,
+  ): Promise<{
+    collection: ApiCollection;
+    requests: ApiRequestRecord[];
+    environments: ApiEnvironment[];
+  }> {
+    return await call(`${BASE(projectId)}/${collectionId}`);
+  },
+
+  async updateCollection(
+    projectId: string,
+    collectionId: string,
+    input: { name?: string; allowLocalhost?: boolean },
+  ): Promise<ApiCollection> {
+    const data = await call<{ collection: ApiCollection }>(
+      `${BASE(projectId)}/${collectionId}`,
+      { method: "PUT", body: JSON.stringify(input) },
+    );
+    return data.collection;
+  },
+
+  async deleteCollection(projectId: string, collectionId: string): Promise<void> {
+    await call(`${BASE(projectId)}/${collectionId}`, { method: "DELETE" });
+  },
+
+  async preflight(
+    projectId: string,
+    collectionId: string,
+    options: { branch?: string; worktreePath?: string } = {},
+  ): Promise<{ preflight: ApiPreflight; workspace?: { ok: boolean; error?: string } }> {
+    const params = new URLSearchParams();
+    if (options.branch) params.set("branch", options.branch);
+    if (options.worktreePath) params.set("worktreePath", options.worktreePath);
+    const query = params.toString();
+    return await call(
+      `${BASE(projectId)}/${collectionId}/preflight${query ? `?${query}` : ""}`,
+    );
+  },
+
+  async setupGit(
+    projectId: string,
+    collectionId: string,
+    input: Record<string, unknown>,
+  ): Promise<ApiSetupResult> {
+    return await call(`${BASE(projectId)}/${collectionId}/setup-git`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }, 120_000);
+  },
+
+  async migrate(
+    projectId: string,
+    collectionId: string,
+    to: ApiStorage,
+    setup: Record<string, unknown> = {},
+  ): Promise<{ collection: ApiCollection }> {
+    return await call(`${BASE(projectId)}/${collectionId}/migrate`, {
+      method: "POST",
+      body: JSON.stringify({ to, setup }),
+    }, 120_000);
+  },
+
+  async gitStatus(projectId: string, collectionId: string): Promise<ApiGitStatus> {
+    const data = await call<{ status: ApiGitStatus }>(
+      `${BASE(projectId)}/${collectionId}/git-status`,
+    );
+    return data.status;
+  },
+
+  async gitCommit(projectId: string, collectionId: string, message: string) {
+    return await call<{ result: { commit: string; branch: string; files: string[] } }>(
+      `${BASE(projectId)}/${collectionId}/git-commit`,
+      { method: "POST", body: JSON.stringify({ message }) },
+    );
+  },
+
+  async gitPush(projectId: string, collectionId: string) {
+    return await call<{ result: { branch: string; output: string } }>(
+      `${BASE(projectId)}/${collectionId}/git-push`,
+      { method: "POST", body: JSON.stringify({}) },
+      120_000,
+    );
+  },
+
+  async gitRepair(projectId: string, collectionId: string) {
+    return await call<{ result: { repaired: boolean; worktreePath: string | null } }>(
+      `${BASE(projectId)}/${collectionId}/git-repair`,
+      { method: "POST", body: JSON.stringify({}) },
+      120_000,
+    );
+  },
+
+  async listRequests(projectId: string, collectionId: string): Promise<ApiRequestRecord[]> {
+    const data = await call<{ requests: ApiRequestRecord[] }>(
+      `${BASE(projectId)}/${collectionId}/requests`,
+    );
+    return data.requests;
+  },
+
+  async createRequest(
+    projectId: string,
+    collectionId: string,
+    input: ApiRequestInput,
+  ): Promise<ApiRequestRecord> {
+    const data = await call<{ request: ApiRequestRecord }>(
+      `${BASE(projectId)}/${collectionId}/requests`,
+      { method: "POST", body: JSON.stringify(input) },
+    );
+    return data.request;
+  },
+
+  async getRequest(
+    projectId: string,
+    collectionId: string,
+    slug: string,
+  ): Promise<ApiRequestRecord> {
+    const data = await call<{ request: ApiRequestRecord }>(
+      `${BASE(projectId)}/${collectionId}/requests/${encodeURIComponent(slug)}`,
+    );
+    return data.request;
+  },
+
+  async updateRequest(
+    projectId: string,
+    collectionId: string,
+    slug: string,
+    patch: Partial<ApiRequestInput> & { rev?: string; sortOrder?: number },
+  ): Promise<ApiRequestRecord> {
+    const data = await call<{ request: ApiRequestRecord }>(
+      `${BASE(projectId)}/${collectionId}/requests/${encodeURIComponent(slug)}`,
+      { method: "PUT", body: JSON.stringify(patch) },
+    );
+    return data.request;
+  },
+
+  async deleteRequest(projectId: string, collectionId: string, slug: string): Promise<void> {
+    await call(`${BASE(projectId)}/${collectionId}/requests/${encodeURIComponent(slug)}`, {
+      method: "DELETE",
+    });
+  },
+
+  async reorderRequests(
+    projectId: string,
+    collectionId: string,
+    order: string[],
+  ): Promise<void> {
+    await call(`${BASE(projectId)}/${collectionId}/requests`, {
+      method: "PUT",
+      body: JSON.stringify({ order }),
+    });
+  },
+
+  async listEnvironments(
+    projectId: string,
+    collectionId: string,
+  ): Promise<ApiEnvironment[]> {
+    const data = await call<{ environments: ApiEnvironment[] }>(
+      `${BASE(projectId)}/${collectionId}/environments`,
+    );
+    return data.environments;
+  },
+
+  async saveEnvironments(
+    projectId: string,
+    collectionId: string,
+    environments: ApiEnvironment[],
+  ): Promise<ApiEnvironment[]> {
+    const data = await call<{ environments: ApiEnvironment[] }>(
+      `${BASE(projectId)}/${collectionId}/environments`,
+      { method: "PUT", body: JSON.stringify({ environments }) },
+    );
+    return data.environments;
+  },
+
+  async send(
+    projectId: string,
+    collectionId: string,
+    input: {
+      method: string;
+      url: string;
+      headers: ApiKeyValue[];
+      query: ApiKeyValue[];
+      body: ApiBody;
+      auth: ApiAuth;
+      environmentId?: string;
+      timeoutMs?: number;
+    },
+  ): Promise<ApiSendResult> {
+    const data = await call<{ response: ApiSendResult }>(
+      `${BASE(projectId)}/${collectionId}/send`,
+      { method: "POST", body: JSON.stringify(input) },
+      70_000,
+    );
+    return data.response;
+  },
+
+  async previewImport(
+    projectId: string,
+    collectionId: string,
+    payloads: string[],
+  ): Promise<ApiImportPreviewReport> {
+    const data = await call<{ preview: ApiImportPreviewReport }>(
+      `${BASE(projectId)}/${collectionId}/import/postman`,
+      { method: "POST", body: JSON.stringify({ payloads, mode: "preview" }) },
+    );
+    return data.preview;
+  },
+
+  async applyImport(
+    projectId: string,
+    collectionId: string,
+    payloads: string[],
+  ): Promise<{ requests: number; environments: number }> {
+    return await call(`${BASE(projectId)}/${collectionId}/import/postman`, {
+      method: "POST",
+      body: JSON.stringify({ payloads, mode: "apply" }),
+    });
+  },
+};

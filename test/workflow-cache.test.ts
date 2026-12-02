@@ -1,4 +1,4 @@
-import { equal, deepEqual } from "node:assert/strict";
+import { deepEqual, equal } from "node:assert/strict";
 import { join } from "node:path";
 import {
   buildRunCache,

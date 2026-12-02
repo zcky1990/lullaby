@@ -14,7 +14,7 @@
  */
 
 import { log } from "../../core/logger.ts";
-import { configureSdkRipgrep, RIPGREP_INSTALL_HINT, resolveRipgrepPath } from "./ripgrep.ts";
+import { configureSdkRipgrep, resolveRipgrepPath, RIPGREP_INSTALL_HINT } from "./ripgrep.ts";
 
 type CursorSdk = typeof import("@cursor/sdk");
 

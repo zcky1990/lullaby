@@ -11,7 +11,7 @@ import {
   upsertChatRun,
 } from "../../db/db.ts";
 import type { ChatChange, LlmProviderRow } from "../../db/db.ts";
-import { diffLines, type DiffHunk } from "../diff.ts";
+import { type DiffHunk, diffLines } from "../diff.ts";
 import { findRunByProject, getPendingReviewTtlMs, getRun, setRun } from "./state.ts";
 import type { PendingChange, Run } from "./types.ts";
 
@@ -158,9 +158,7 @@ export async function persistChatRun(
       sessionId: run.sessionId,
       status,
       pendingChanges: JSON.stringify(changes),
-      finishedAt: status === "running"
-        ? null
-        : sqliteFromMs(run.finishedAt ?? Date.now()),
+      finishedAt: status === "running" ? null : sqliteFromMs(run.finishedAt ?? Date.now()),
     });
   } catch (error) {
     log.warn("chat run persistence skipped", { runId: run.id, error: String(error) });

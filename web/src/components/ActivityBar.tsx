@@ -4,14 +4,15 @@ import {
   FolderTree,
   GitBranch,
   LayoutGrid,
+  type LucideIcon,
   ScrollText,
   Search,
+  Server,
   Settings,
   SlidersHorizontal,
   SquareTerminal,
   Ticket,
   Workflow,
-  type LucideIcon,
 } from "lucide-react";
 import { DocStudioPanel } from "@/components/DocStudioPanel";
 import { Button } from "@/components/ui/button";
@@ -28,6 +29,7 @@ export type Menu =
   | "docstudio"
   | "ticket"
   | "workflow"
+  | "api"
   | "cron"
   | "settings"
   | "global";
@@ -73,6 +75,16 @@ const ITEMS: {
     id: "workflow",
     labelKey: "nav.workflow",
     icon: Workflow,
+    requiresProject: true,
+    requiresWorkspace: true,
+    group: "main",
+  },
+  {
+    // Menu API: HTTP client ala Bruno/Postman. Butuh project + workspace karena
+    // collection mode git memakai worktree dari repo project.
+    id: "api",
+    labelKey: "nav.api",
+    icon: Server,
     requiresProject: true,
     requiresWorkspace: true,
     group: "main",
@@ -160,8 +172,7 @@ export function ActivityBar({
   onChange,
 }: Props) {
   const visible = ITEMS.filter(
-    (item) =>
-      (!item.requiresProject || hasProject) && (!item.requiresWorkspace || hasWorkspace),
+    (item) => (!item.requiresProject || hasProject) && (!item.requiresWorkspace || hasWorkspace),
   );
   const main = visible.filter((item) => item.group === "main");
   const tools = visible.filter((item) => item.group === "tools");
@@ -181,34 +192,40 @@ export function ActivityBar({
           ))}
         </div>
 
-        {tools.length > 0 ? (
-          <div className="mt-auto flex w-full flex-col items-center gap-0.5 border-t border-border/60 pt-2">
-            {tools.map((item) => (
-              <MenuButton
-                key={item.id}
-                item={item}
-                active={active}
-                terminalOpen={terminalOpen}
-                onChange={onChange}
-              />
-            ))}
-          </div>
-        ) : null}
+        {tools.length > 0
+          ? (
+            <div className="mt-auto flex w-full flex-col items-center gap-0.5 border-t border-border/60 pt-2">
+              {tools.map((item) => (
+                <MenuButton
+                  key={item.id}
+                  item={item}
+                  active={active}
+                  terminalOpen={terminalOpen}
+                  onChange={onChange}
+                />
+              ))}
+            </div>
+          )
+          : null}
       </nav>
 
-      {/*
+      {
+        /*
         Panel Doc Studio dirender di sini (bukan di `App.tsx`) supaya menu baru
         tidak butuh perubahan shell: sibling `<aside>` ikut jadi flex item di
         antara rail dan `<main>`, sama seperti panel menu lain.
-      */}
-      {active === "docstudio" && hasProject ? (
-        <aside
-          style={{ width: DOC_STUDIO_WIDTH }}
-          className="flex min-h-0 shrink-0 flex-col overflow-hidden border-r border-border/50 bg-[var(--sidebar)]/70 backdrop-blur-xl"
-        >
-          <DocStudioPanel />
-        </aside>
-      ) : null}
+      */
+      }
+      {active === "docstudio" && hasProject
+        ? (
+          <aside
+            style={{ width: DOC_STUDIO_WIDTH }}
+            className="flex min-h-0 shrink-0 flex-col overflow-hidden border-r border-border/50 bg-[var(--sidebar)]/70 backdrop-blur-xl"
+          >
+            <DocStudioPanel />
+          </aside>
+        )
+        : null}
     </>
   );
 }

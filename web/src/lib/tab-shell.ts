@@ -14,6 +14,7 @@ import {
   GitBranch,
   GitCompare,
   LayoutGrid,
+  Server,
   Settings,
   SlidersHorizontal,
   Ticket,
@@ -32,6 +33,7 @@ const FRAMED_KINDS: readonly TabKind[] = [
   "git",
   "workflow",
   "workflow-docs",
+  "api",
   "cron",
   "cron-docs",
 ];
@@ -62,6 +64,7 @@ const TAB_ICONS: Record<TabKind, typeof FileIcon> = {
   git: GitBranch,
   workflow: Workflow,
   "workflow-docs": BookOpen,
+  api: Server,
   cron: Clock,
   "cron-docs": BookOpen,
 };

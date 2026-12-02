@@ -23,6 +23,7 @@ export type TabKind =
   | "git"
   | "workflow"
   | "workflow-docs"
+  | "api"
   | "cron"
   | "cron-docs";
 
@@ -43,4 +44,7 @@ export interface EditorTab {
   preview?: boolean;
   dirty?: boolean;
   line?: number;
+  /** Menu API: collection & request yang dibuka tab ini (LOCAL-CE1CE6). */
+  apiCollectionId?: string;
+  apiSlug?: string;
 }

@@ -18,8 +18,12 @@ export const MAX_TERMINAL_ROWS = 200;
 export const DEFAULT_TERMINAL_SIZE: TerminalSize = { cols: 80, rows: 24 };
 
 export function clampTerminalSize(cols: number, rows: number): TerminalSize {
-  const nextCols = Number.isFinite(cols) && cols > 0 ? Math.floor(cols) : DEFAULT_TERMINAL_SIZE.cols;
-  const nextRows = Number.isFinite(rows) && rows > 0 ? Math.floor(rows) : DEFAULT_TERMINAL_SIZE.rows;
+  const nextCols = Number.isFinite(cols) && cols > 0
+    ? Math.floor(cols)
+    : DEFAULT_TERMINAL_SIZE.cols;
+  const nextRows = Number.isFinite(rows) && rows > 0
+    ? Math.floor(rows)
+    : DEFAULT_TERMINAL_SIZE.rows;
   return {
     cols: Math.min(Math.max(nextCols, MIN_TERMINAL_COLS), MAX_TERMINAL_COLS),
     rows: Math.min(Math.max(nextRows, MIN_TERMINAL_ROWS), MAX_TERMINAL_ROWS),

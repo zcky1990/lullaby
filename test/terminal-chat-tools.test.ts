@@ -1,11 +1,6 @@
 import { equal, ok } from "node:assert/strict";
 import { APPROVAL_REQUIRED_TOOLS, needsToolPermission } from "../src/server/chat/approval.ts";
-import {
-  CHAT_TOOL_CATALOG,
-  executeTool,
-  toolsFor,
-  WRITE_TOOLS,
-} from "../src/server/chat/tools.ts";
+import { CHAT_TOOL_CATALOG, executeTool, toolsFor, WRITE_TOOLS } from "../src/server/chat/tools.ts";
 import {
   closeAllTerminalSessions,
   createTerminalSession,
