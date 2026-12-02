@@ -21,34 +21,39 @@ import { cn } from "@/lib/utils";
 
 export type { TerminalStatus } from "@/lib/terminal-attach";
 
+/** Palet xterm mendekati Cursor/VS Code dark (bg menyatu dengan panel). */
 const DARK_THEME = {
-  background: "#1e1e1e",
-  foreground: "#cccccc",
-  cursor: "#aeafad",
+  background: "#141414",
+  foreground: "#d6d6d6",
+  cursor: "#e5e5e5",
+  cursorAccent: "#141414",
   selectionBackground: "#264f78",
-  black: "#000000",
-  red: "#cd3131",
-  green: "#0dbc79",
-  yellow: "#e5e510",
-  blue: "#2472c8",
-  magenta: "#bc3fbc",
-  cyan: "#11a8cd",
-  white: "#e5e5e5",
-  brightBlack: "#666666",
-  brightRed: "#f14c4c",
-  brightGreen: "#23d18b",
-  brightYellow: "#f5f543",
-  brightBlue: "#3b8eea",
-  brightMagenta: "#d670d6",
-  brightCyan: "#29b8db",
-  brightWhite: "#e5e5e5",
+  selectionInactiveBackground: "#3a3d41",
+  black: "#1e1e1e",
+  red: "#f44747",
+  green: "#6a9955",
+  yellow: "#d7ba7d",
+  blue: "#569cd6",
+  magenta: "#c586c0",
+  cyan: "#4ec9b0",
+  white: "#d4d4d4",
+  brightBlack: "#808080",
+  brightRed: "#f44747",
+  brightGreen: "#b5cea8",
+  brightYellow: "#dcdcaa",
+  brightBlue: "#9cdcfe",
+  brightMagenta: "#c586c0",
+  brightCyan: "#4ec9b0",
+  brightWhite: "#ffffff",
 };
 
 const LIGHT_THEME = {
   background: "#ffffff",
-  foreground: "#333333",
-  cursor: "#333333",
+  foreground: "#1e1e1e",
+  cursor: "#1e1e1e",
+  cursorAccent: "#ffffff",
   selectionBackground: "#add6ff",
+  selectionInactiveBackground: "#e5ebf1",
   black: "#000000",
   red: "#cd3131",
   green: "#00bc00",
@@ -366,18 +371,18 @@ export function TerminalSession({
   }, [active]);
 
   return (
-    <div className="terminal-host relative h-full w-full overflow-hidden">
+    <div className="terminal-host relative h-full w-full overflow-hidden bg-[var(--terminal,var(--background))]">
       <div
         ref={hostRef}
         className={cn(
-          "h-full w-full px-2 pt-1 pb-2",
-          resolved === "dark" ? "bg-[#1e1e1e]" : "bg-white",
+          "h-full w-full px-3 pt-2 pb-2",
+          resolved === "dark" ? "bg-[#141414]" : "bg-white",
         )}
       />
       {findOpen ? (
         <div
           data-terminal-find
-          className="absolute top-2 right-2 z-10 flex w-72 items-center gap-1 rounded-md border bg-popover/95 p-1.5 shadow-md backdrop-blur-sm"
+          className="absolute top-2 right-2 z-10 flex w-72 items-center gap-1 rounded-md border border-border/60 bg-popover/95 p-1 shadow-md backdrop-blur-sm"
         >
           <Search className="ml-1 size-3.5 shrink-0 text-muted-foreground" />
           <input

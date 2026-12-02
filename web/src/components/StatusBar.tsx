@@ -1,6 +1,7 @@
-import { GitBranch } from "lucide-react";
+import { Braces, GitBranch } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import type { LspStatusEvent } from "@/lib/lsp";
+import { cn } from "@/lib/utils";
 
 interface Props {
   projectName?: string;
@@ -37,6 +38,7 @@ export function StatusBar({
 }: Props) {
   const { t } = useI18n();
   const lspText = lspStatus ? lspLabel(lspStatus.status, t) : null;
+  const lspTitle = [lspText, lspLanguage, lspStatus?.message].filter(Boolean).join(" · ");
 
   return (
     <footer className="flex h-7 shrink-0 items-center justify-between gap-4 border-t border-border/50 bg-[var(--activitybar)]/70 px-3 text-[11px] text-muted-foreground backdrop-blur-xl">
@@ -51,9 +53,17 @@ export function StatusBar({
       <div className="flex shrink-0 items-center gap-3 opacity-90">
         {activeTitle ? <span className="max-w-48 truncate">{activeTitle}</span> : null}
         {lspText ? (
-          <span title={lspStatus?.message} className={lspStatus?.status === "error" ? "opacity-100" : undefined}>
-            {lspText}
-            {lspLanguage ? ` · ${lspLanguage}` : ""}
+          <span
+            title={lspTitle}
+            aria-label={lspTitle}
+            className={cn(
+              "inline-flex items-center",
+              lspStatus?.status === "ready" && "text-emerald-600 dark:text-emerald-400",
+              lspStatus?.status === "connecting" && "text-amber-600 dark:text-amber-400",
+              lspStatus?.status === "error" && "text-destructive",
+            )}
+          >
+            <Braces className="size-3.5" aria-hidden />
           </span>
         ) : null}
         <span>UTF-8</span>

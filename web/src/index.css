@@ -32,6 +32,7 @@
   --activitybar: var(--card);
   --sidebar: var(--card);
   --tabbar: var(--card);
+  --terminal: #ffffff;
   --statusbar: var(--primary);
   --statusbar-foreground: var(--primary-foreground);
 }
@@ -60,6 +61,7 @@
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
   --ring: oklch(0.552 0.016 285.938);
+  --terminal: #141414;
 }
 
 [data-theme="claude"] {
@@ -165,6 +167,7 @@ html.dark[data-theme="supabase"] {
   --activitybar: #f8f8f8;
   --sidebar: #f8f8f8;
   --tabbar: #f3f3f3;
+  --terminal: #ffffff;
   --statusbar: #007acc;
   --statusbar-foreground: #ffffff;
 }
@@ -192,6 +195,7 @@ html.dark[data-theme="vscode"] {
   --activitybar: #333333;
   --sidebar: #252526;
   --tabbar: #252526;
+  --terminal: #141414;
   --statusbar: #007acc;
   --statusbar-foreground: #ffffff;
 }
@@ -225,6 +229,7 @@ html.dark[data-theme="vscode"] {
   --activitybar: oklch(0.95 0.025 290);
   --sidebar: oklch(0.96 0.02 288);
   --tabbar: oklch(0.97 0.015 285);
+  --terminal: #ffffff;
   --statusbar: oklch(0.35 0.08 280);
   --statusbar-foreground: oklch(0.95 0.04 95);
 }
@@ -257,6 +262,7 @@ html.dark[data-theme="lullaby"] {
   --activitybar: oklch(0.2 0.05 278);
   --sidebar: oklch(0.25 0.055 280);
   --tabbar: oklch(0.26 0.055 280);
+  --terminal: #141414;
   --statusbar: oklch(0.18 0.05 275);
   --statusbar-foreground: oklch(0.9 0.1 95);
 }
@@ -347,10 +353,12 @@ html[data-icon-weight="bold"] svg.lucide {
 
 .terminal-host .xterm-viewport {
   overflow-y: auto !important;
+  background-color: transparent !important;
 }
 
 .terminal-host .xterm-screen {
   height: 100%;
+  background-color: transparent !important;
 }
 
 .terminal-host .xterm-helpers {

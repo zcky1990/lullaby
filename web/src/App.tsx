@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import {
+  Braces,
   Code2,
   Eye,
   Inbox,
@@ -1887,13 +1888,14 @@ function FileTab({
                   : lspStatus.status === "error"
                   ? "destructive"
                   : "outline"}
-                className="h-5 max-w-56 truncate px-1.5 text-[10px]"
-                title={lspStatus.message}
+                className="size-5 justify-center p-0"
+                title={[
+                  `LSP ${lspBadgeLabel(lspStatus.status)}`,
+                  lspStatus.status === "error" ? lspStatus.message : undefined,
+                ].filter(Boolean).join(": ")}
+                aria-label={`LSP ${lspBadgeLabel(lspStatus.status)}`}
               >
-                LSP {lspBadgeLabel(lspStatus.status)}
-                {lspStatus.status === "error" && lspStatus.message
-                  ? `: ${lspStatus.message}`
-                  : ""}
+                <Braces className="size-3" aria-hidden />
               </Badge>
             )
             : null}

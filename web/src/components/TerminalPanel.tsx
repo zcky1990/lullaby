@@ -2,7 +2,6 @@ import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react"
 import {
   ChevronDown,
   Eraser,
-  FolderOpen,
   Plus,
   SquareTerminal,
   Trash2,
@@ -11,20 +10,20 @@ import {
 import type { TerminalHandle, TerminalStatus } from "@/components/TerminalSession";
 import { Button } from "@/components/ui/button";
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
   Empty,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { api, type TerminalShell } from "@/lib/api";
 import { useI18n, type Translator } from "@/lib/i18n";
@@ -40,6 +39,7 @@ const TerminalSession = lazy(() =>
 
 const HEIGHT_KEY = "rnd.terminalHeight:v1";
 const MIN_HEIGHT = 140;
+const SHELLS: TerminalShell[] = ["zsh", "bash"];
 
 interface Instance {
   /** Sekaligus menjadi id sesi server (dipakai untuk reattach/kill). */
@@ -81,13 +81,6 @@ function statusLabel(status: TerminalStatus | undefined, t: Translator): string 
   }
 }
 
-function shortenPath(path: string | undefined): string {
-  if (!path) return "";
-  const home = path.match(/^\/Users\/[^/]+\/?(.*)$/);
-  if (home) return `~${home[1] ? `/${home[1]}` : ""}`;
-  return path;
-}
-
 export function TerminalPanel({ projectId, open, onClose }: Props) {
   const { t } = useI18n();
   const [instances, setInstances] = useState<Instance[]>([]);
@@ -99,15 +92,18 @@ export function TerminalPanel({ projectId, open, onClose }: Props) {
   const [resizing, setResizing] = useState(false);
   const [shell, setShell] = useState<TerminalShell>("zsh");
   const [defaultReady, setDefaultReady] = useState(false);
-  const counterRef = useRef(1);
   const handlesRef = useRef<Map<string, TerminalHandle>>(new Map());
+  const tabRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
 
   const addInstance = useCallback((nextShell: TerminalShell = shell) => {
     const id = crypto.randomUUID();
-    const n = counterRef.current++;
-    const title = `${nextShell} ${n}`;
-    setInstances((current) => [...current, { id, title, shell: nextShell }]);
+    setInstances((current) => {
+      const sameShell = current.filter((item) => item.shell === nextShell).length;
+      const title = sameShell === 0 ? nextShell : `${nextShell} ${sameShell + 1}`;
+      return [...current, { id, title, shell: nextShell }];
+    });
     setActiveId(id);
+    setShell(nextShell);
   }, [shell]);
 
   /**
@@ -141,7 +137,6 @@ export function TerminalPanel({ projectId, open, onClose }: Props) {
     setActiveId(null);
     setStatuses({});
     handlesRef.current.clear();
-    counterRef.current = 1;
     setDefaultReady(false);
     let cancelled = false;
     api
@@ -174,6 +169,14 @@ export function TerminalPanel({ projectId, open, onClose }: Props) {
     }
   }, [height]);
 
+  useEffect(() => {
+    if (!activeId) return;
+    tabRefs.current.get(activeId)?.scrollIntoView({
+      block: "nearest",
+      inline: "nearest",
+    });
+  }, [activeId]);
+
   const startResize = (event: React.PointerEvent<HTMLDivElement>) => {
     event.preventDefault();
     const startY = event.clientY;
@@ -196,14 +199,12 @@ export function TerminalPanel({ projectId, open, onClose }: Props) {
     window.addEventListener("pointerup", onUp);
   };
 
-  const active = instances.find((item) => item.id === activeId);
   const activeStatus = activeId ? statuses[activeId] : undefined;
-  const cwd = shortenPath(activeStatus?.detail);
 
   return (
     <div
       className={cn(
-        "flex shrink-0 flex-col border-t bg-background",
+        "flex shrink-0 flex-col border-t border-border/60 bg-[var(--terminal,var(--background))]",
         !open && "hidden",
         resizing && "select-none",
       )}
@@ -214,41 +215,68 @@ export function TerminalPanel({ projectId, open, onClose }: Props) {
         role="separator"
         aria-orientation="horizontal"
         aria-label={t("terminal.panel.resize")}
-        className="group relative flex h-1.5 shrink-0 cursor-row-resize items-center justify-center"
+        className="group relative z-10 -mb-px flex h-1.5 shrink-0 cursor-row-resize items-center justify-center"
       >
         <span
           className={cn(
-            "h-0.5 w-10 rounded-full bg-border transition-colors group-hover:bg-primary/60",
+            "absolute inset-x-0 top-0 h-px bg-border/80 transition-colors group-hover:bg-primary/50",
             resizing && "bg-primary",
           )}
         />
       </div>
 
-      <div className="flex h-9 shrink-0 items-stretch justify-between gap-2 border-b bg-[var(--tabbar)] px-1">
-        <div className="flex min-w-0 items-stretch gap-1">
-          <div className="flex items-center gap-1.5 px-2 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-            <SquareTerminal className="size-3.5 shrink-0" />
-            <span>{t("terminal.panel.title")}</span>
+      <div className="flex h-[35px] shrink-0 items-stretch gap-1 border-b border-border/50 bg-[var(--tabbar)] px-1">
+        <div className="flex min-w-0 flex-1 items-stretch">
+          <div
+            className="flex shrink-0 items-center px-1.5 text-muted-foreground"
+            title={t("terminal.panel.title")}
+          >
+            <SquareTerminal className="size-3.5 shrink-0 opacity-80" aria-hidden />
+            <span className="sr-only">{t("terminal.panel.title")}</span>
           </div>
 
-          <div className="flex min-w-0 items-stretch overflow-x-auto">
+          <div
+            role="tablist"
+            aria-label={t("terminal.panel.title")}
+            className="flex min-w-0 flex-1 items-stretch overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          >
             {instances.map((instance) => {
               const status = statuses[instance.id]?.status;
               const selected = instance.id === activeId;
+              const label = statusLabel(status, t);
               return (
                 <div
                   key={instance.id}
-                  className={cn(
-                    "group flex h-full shrink-0 items-center gap-1.5 border-t-2 px-2.5 text-xs",
-                    selected
-                      ? "border-t-primary bg-background text-foreground"
-                      : "border-t-transparent text-muted-foreground hover:bg-accent/70",
-                  )}
+                  className="group relative flex h-full shrink-0 items-center gap-1 px-2.5 text-xs"
                 >
                   <button
                     type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    tabIndex={selected ? 0 : -1}
+                    ref={(node) => {
+                      if (node) tabRefs.current.set(instance.id, node);
+                      else tabRefs.current.delete(instance.id);
+                    }}
                     onClick={() => setActiveId(instance.id)}
-                    className="flex max-w-40 items-center gap-1.5"
+                    onKeyDown={(event) => {
+                      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+                      event.preventDefault();
+                      const index = instances.findIndex((item) => item.id === instance.id);
+                      if (index < 0) return;
+                      const delta = event.key === "ArrowRight" ? 1 : -1;
+                      const next = instances[(index + delta + instances.length) % instances.length];
+                      if (!next) return;
+                      setActiveId(next.id);
+                      requestAnimationFrame(() => tabRefs.current.get(next.id)?.focus());
+                    }}
+                    className={cn(
+                      "relative flex h-full max-w-44 items-center gap-1.5 outline-none",
+                      "after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:border-b-2 after:border-transparent",
+                      selected
+                        ? "text-foreground after:border-primary"
+                        : "text-muted-foreground hover:text-foreground/90",
+                    )}
                     title={t("terminal.panel.sessionTitle", {
                       title: instance.title,
                       id: shortSessionId(instance.id),
@@ -259,20 +287,26 @@ export function TerminalPanel({ projectId, open, onClose }: Props) {
                         "size-1.5 shrink-0 rounded-full",
                         status === "ready" && "bg-emerald-500",
                         status === "error" && "bg-destructive",
-                        status === "closed" && "bg-muted-foreground",
+                        status === "closed" && "bg-muted-foreground/70",
                         (!status || status === "connecting" || status === "reconnecting") &&
                           "animate-pulse bg-amber-500",
                       )}
+                      title={label || undefined}
                     />
-                    <span className="truncate font-mono text-[12px]">{instance.title}</span>
+                    <span className="truncate font-mono text-[12px] leading-none">
+                      {instance.title}
+                    </span>
                   </button>
                   <button
                     type="button"
+                    tabIndex={-1}
                     onClick={() => removeInstance(instance.id)}
                     aria-label={t("terminal.panel.closeTab", { title: instance.title })}
                     className={cn(
-                      "rounded p-0.5 hover:bg-accent",
-                      selected ? "opacity-60" : "opacity-0 group-hover:opacity-60",
+                      "rounded-sm p-0.5 text-muted-foreground transition-opacity hover:bg-accent hover:text-foreground",
+                      selected
+                        ? "opacity-70"
+                        : "opacity-0 group-hover:opacity-70 focus-visible:opacity-70",
                     )}
                   >
                     <X className="size-3" />
@@ -282,100 +316,97 @@ export function TerminalPanel({ projectId, open, onClose }: Props) {
             })}
           </div>
 
-          <Select
-            value={shell}
-            onValueChange={(value) => setShell(value as TerminalShell)}
-            disabled={!projectId}
-          >
-            <SelectTrigger
-              className="my-auto h-7 w-[4.75rem] shrink-0 border-0 bg-transparent px-1.5 text-[11px] shadow-none"
-              aria-label={t("terminal.panel.shellLabel")}
-              title={t("terminal.panel.shellLabel")}
+          <div className="flex shrink-0 items-center pr-0.5">
+            <Button
+              size="icon"
+              variant="ghost"
+              className="size-7 text-muted-foreground hover:text-foreground"
+              onClick={() => addInstance(shell)}
+              aria-label={t("terminal.panel.newSession")}
+              title={t("terminal.panel.newSessionTitle", { shell })}
+              disabled={!projectId}
             >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                <SelectItem value="zsh">zsh</SelectItem>
-                <SelectItem value="bash">bash</SelectItem>
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-          <Button
-            size="icon"
-            variant="ghost"
-            className="my-auto size-7 shrink-0"
-            onClick={() => addInstance(shell)}
-            aria-label={t("terminal.panel.newSession")}
-            title={t("terminal.panel.newSessionTitle", { shell })}
-            disabled={!projectId}
-          >
-            <Plus />
-          </Button>
+              <Plus className="size-3.5" />
+            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className="size-7 text-muted-foreground hover:text-foreground"
+                  aria-label={t("terminal.panel.shellLabel")}
+                  title={t("terminal.panel.shellLabel")}
+                  disabled={!projectId}
+                >
+                  <ChevronDown className="size-3.5" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="min-w-40">
+                <DropdownMenuLabel className="text-[11px] text-muted-foreground">
+                  {t("terminal.panel.shellLabel")}
+                </DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                {SHELLS.map((item) => (
+                  <DropdownMenuItem
+                    key={item}
+                    className="font-mono text-xs"
+                    onSelect={() => addInstance(item)}
+                  >
+                    {t("terminal.panel.newWithShell", { shell: item })}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
         </div>
 
-        <div className="flex min-w-0 shrink-0 items-center gap-1 px-1">
-          {cwd ? (
-            <span
-              className="mr-1 hidden max-w-64 items-center gap-1 truncate font-mono text-[11px] text-muted-foreground sm:inline-flex"
-              title={activeStatus?.detail}
-            >
-              <FolderOpen className="size-3 shrink-0 opacity-70" />
-              {cwd}
-            </span>
-          ) : null}
-          {activeStatus?.status ? (
-            <span
-              className={cn(
-                "mr-1 hidden rounded px-1.5 py-0.5 text-[10px] font-medium tracking-wide uppercase sm:inline",
-                activeStatus.status === "ready" &&
-                  "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400",
-                (activeStatus.status === "connecting" ||
-                  activeStatus.status === "reconnecting") &&
-                  "bg-amber-500/15 text-amber-700 dark:text-amber-400",
-                activeStatus.status === "error" && "bg-destructive/15 text-destructive",
-                activeStatus.status === "closed" && "bg-muted text-muted-foreground",
-              )}
-            >
-              {statusLabel(activeStatus.status, t)}
-            </span>
-          ) : null}
+        <div className="flex shrink-0 items-center gap-0.5 px-0.5">
+          {activeStatus?.detail
+            ? (
+              <span
+                className="mr-1 hidden max-w-56 truncate font-mono text-[11px] text-muted-foreground/80 md:inline"
+                title={activeStatus.detail}
+              >
+                {activeStatus.detail.replace(/^\/Users\/[^/]+/, "~")}
+              </span>
+            )
+            : null}
           <Button
             size="icon"
             variant="ghost"
-            className="size-7"
+            className="size-7 text-muted-foreground hover:text-foreground"
             disabled={!activeId}
             onClick={() => activeId && handlesRef.current.get(activeId)?.clear()}
             aria-label={t("terminal.panel.clearSession")}
             title={t("terminal.panel.clear")}
           >
-            <Eraser />
+            <Eraser className="size-3.5" />
           </Button>
           <Button
             size="icon"
             variant="ghost"
-            className="size-7"
+            className="size-7 text-muted-foreground hover:text-foreground"
             disabled={!activeId}
             onClick={() => activeId && removeInstance(activeId)}
             aria-label={t("terminal.panel.killSession")}
             title={t("terminal.panel.killSession")}
           >
-            <Trash2 />
+            <Trash2 className="size-3.5" />
           </Button>
           <Button
             size="icon"
             variant="ghost"
-            className="size-7"
+            className="size-7 text-muted-foreground hover:text-foreground"
             onClick={onClose}
             aria-label={t("terminal.panel.hideSession")}
             title={t("terminal.panel.hide")}
           >
-            <ChevronDown />
+            <ChevronDown className="size-3.5" />
           </Button>
         </div>
       </div>
 
-      <div className="relative min-h-0 flex-1 bg-background">
+      <div className="relative min-h-0 flex-1 bg-[var(--terminal,var(--background))]">
         {!projectId ? (
           <Empty className="h-full border-0 p-6">
             <EmptyHeader>
@@ -412,7 +443,7 @@ export function TerminalPanel({ projectId, open, onClose }: Props) {
                 >
                   {status === "connecting" && selected ? (
                     <div className="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center">
-                      <span className="inline-flex items-center gap-1.5 rounded-md border bg-popover/95 px-2 py-1 text-[11px] text-muted-foreground shadow-sm backdrop-blur-sm">
+                      <span className="inline-flex items-center gap-1.5 rounded-md border border-border/60 bg-popover/95 px-2.5 py-1 text-[11px] text-muted-foreground shadow-sm backdrop-blur-sm">
                         <Spinner className="size-3" />
                         {t("terminal.panel.connecting")}
                       </span>
@@ -420,7 +451,7 @@ export function TerminalPanel({ projectId, open, onClose }: Props) {
                   ) : null}
                   {status === "reconnecting" && selected ? (
                     <div className="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center">
-                      <span className="inline-flex items-center gap-1.5 rounded-md border bg-popover/95 px-2 py-1 text-[11px] text-muted-foreground shadow-sm backdrop-blur-sm">
+                      <span className="inline-flex items-center gap-1.5 rounded-md border border-border/60 bg-popover/95 px-2.5 py-1 text-[11px] text-muted-foreground shadow-sm backdrop-blur-sm">
                         <Spinner className="size-3" />
                         {t("terminal.panel.reconnecting")}
                       </span>
@@ -428,7 +459,7 @@ export function TerminalPanel({ projectId, open, onClose }: Props) {
                   ) : null}
                   {status === "error" && selected ? (
                     <div className="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center">
-                      <span className="inline-flex max-w-[90%] items-center truncate rounded-md border border-destructive/30 bg-destructive/10 px-2 py-1 text-[11px] text-destructive shadow-sm">
+                      <span className="inline-flex max-w-[90%] items-center truncate rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-1 text-[11px] text-destructive shadow-sm">
                         {statuses[instance.id]?.detail || t("terminal.panel.error")}
                       </span>
                     </div>

@@ -10,6 +10,7 @@ export const terminal: MessageDict = {
   "terminal.panel.shellLabel": "Shell for new terminal",
   "terminal.panel.newSession": "New terminal",
   "terminal.panel.newSessionTitle": "New terminal ({shell})",
+  "terminal.panel.newWithShell": "New {shell}",
   "terminal.panel.clear": "Clear",
   "terminal.panel.clearSession": "Clear terminal",
   "terminal.panel.killSession": "Kill terminal",
