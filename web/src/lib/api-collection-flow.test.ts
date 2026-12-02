@@ -7,11 +7,15 @@ import {
   canSaveEnvironments,
   collectionHealth,
   initialGitScope,
+  isInsideWorkspacePath,
   needsGitSetup,
   needsSetupWizard,
+  normalizePickedPath,
   requiresSetupAfterCreate,
+  toWorkspaceRelativePath,
   usesProjectGit,
   validEnvironmentName,
+  worktreePathFromPick,
 } from "./api-collection-flow";
 
 /**
@@ -19,6 +23,10 @@ import {
  * sumber (`collectionHealth`) + scope git (`gitScope`), supaya collection git
  * tanpa worktree tidak menawarkan aksi yang pasti gagal di server, dan
  * collection yang memakai git project tidak menampilkan tombol Commit/Push.
+ *
+ * Bagian kedua menguji helper **pemilih folder** (dialog Setup Git): path dari
+ * dialog native dinormalisasi, folder dipetakan ke path relatif workspace, dan
+ * folder induk yang tidak kosong diubah jadi `<folder>/<slug>`.
  */
 const worktreeCollection = { storage: "git" as const, gitScope: "worktree" as const };
 const sharedCollection = { storage: "git" as const, gitScope: "workspace" as const };
@@ -124,5 +132,62 @@ describe("alur collection Menu API", () => {
     expect(canSaveEnvironments([{ name: "dev" }])).toBe(true);
     expect(canSaveEnvironments([{ name: "dev" }, { name: "bad name" }])).toBe(false);
     expect(canSaveEnvironments([])).toBe(false);
+  });
+});
+
+describe("pemilih folder di dialog Setup Git", () => {
+  it("menormalkan path dari dialog native", () => {
+    expect(normalizePickedPath("  /Users/me/wt/  ")).toBe("/Users/me/wt");
+    expect(normalizePickedPath("C:\\Users\\me\\wt\\")).toBe("C:/Users/me/wt");
+    expect(normalizePickedPath("")).toBe("");
+  });
+
+  it("mengenali path di dalam workspace (termasuk root itu sendiri)", () => {
+    expect(isInsideWorkspacePath("/repo", "/repo")).toBe(true);
+    expect(isInsideWorkspacePath("/repo", "/repo/api-collections/demo")).toBe(true);
+    expect(isInsideWorkspacePath("/repo/", "/repo/api")).toBe(true);
+    // Prefix yang mirip bukan berarti di dalam.
+    expect(isInsideWorkspacePath("/repo", "/repo2/api")).toBe(false);
+    expect(isInsideWorkspacePath("/repo", "/tmp/wt")).toBe(false);
+    expect(isInsideWorkspacePath(null, "/tmp/wt")).toBe(false);
+    expect(isInsideWorkspacePath("/repo", "")).toBe(false);
+  });
+
+  it("mengubah path pilihan menjadi folder relatif workspace", () => {
+    expect(toWorkspaceRelativePath("/repo", "/repo/api-collections/demo"))
+      .toEqual({ folder: "api-collections/demo", outside: false });
+    expect(toWorkspaceRelativePath("/repo/", "/repo/api-collections/demo/"))
+      .toEqual({ folder: "api-collections/demo", outside: false });
+    // Root workspace sendiri tidak boleh jadi folder collection.
+    expect(toWorkspaceRelativePath("/repo", "/repo")).toEqual({ folder: "", outside: false });
+    // Di luar workspace ditandai supaya dialog bisa menolak tanpa round-trip.
+    expect(toWorkspaceRelativePath("/repo", "/tmp/api")).toEqual({
+      folder: "/tmp/api",
+      outside: true,
+    });
+    // Workspace belum diketahui → teruskan apa adanya, server yang menilai.
+    expect(toWorkspaceRelativePath(null, "/tmp/api")).toEqual({
+      folder: "/tmp/api",
+      outside: false,
+    });
+    // Drive Windows dibandingkan case-insensitive.
+    expect(toWorkspaceRelativePath("C:/Repo", "c:/repo/api/x")).toEqual({
+      folder: "api/x",
+      outside: false,
+    });
+    expect(toWorkspaceRelativePath("/repo", "")).toEqual({ folder: "", outside: false });
+  });
+
+  it("mengusulkan <folder>/<slug> untuk folder induk yang tidak kosong", () => {
+    expect(worktreePathFromPick("/Users/me/worktrees", "demo"))
+      .toBe("/Users/me/worktrees/demo");
+    // Sudah berakhiran slug → dipakai apa adanya (memilih ulang worktree).
+    expect(worktreePathFromPick("/Users/me/worktrees/demo", "demo"))
+      .toBe("/Users/me/worktrees/demo");
+    expect(worktreePathFromPick("/Users/me/worktrees/Demo/", "demo"))
+      .toBe("/Users/me/worktrees/Demo");
+    expect(worktreePathFromPick("C:\\wt", "demo")).toBe("C:/wt/demo");
+    expect(worktreePathFromPick("", "demo")).toBe("");
+    expect(worktreePathFromPick("/wt", "")).toBe("/wt");
   });
 });

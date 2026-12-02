@@ -14,6 +14,9 @@ import { describe, expect, it } from "vitest";
  *    untuk collection git yang baru dibuat.
  * 3. **Scope git** — wizard wajib menawarkan "pakai git project" vs "worktree
  *    terpisah"; tombol Commit/Push/Repair panel API hanya untuk scope worktree.
+ * 4. **Pemilih folder** — input path worktree dan folder repo project punya
+ *    tombol browse ke dialog folder native, dan hasil pilihan langsung
+ *    divalidasi ulang (preflight) tanpa menutup dialog.
  *
  * Path dicari dari cwd (`web/` atau root repo) seperti test guard lain supaya
  * tidak bergantung pada `import.meta.url` di jsdom.
@@ -137,5 +140,48 @@ describe("Menu API: scope git (sama vs beda dengan project)", () => {
     expect(panel).toContain("usesProjectGit(collection)");
     expect(panel).toContain("api.panel.gitProject");
     expect(panel).toContain("api.panel.commitViaProject");
+  });
+});
+
+describe("Menu API: browse folder di wizard setup", () => {
+  const setupDialog = read("components/api/ApiGitSetupDialog.tsx");
+
+  it("input worktree dan folder repo project punya tombol browse native", () => {
+    expect(setupDialog).toContain("canPickDirectory()");
+    expect(setupDialog).toContain("chooseDirectory(");
+    expect(setupDialog).toContain('t("api.setup.browse")');
+    // Di browser biasa (tanpa binding) tombolnya disabled + dijelaskan.
+    expect(setupDialog).toContain('t("api.setup.browseUnsupported")');
+    expect(setupDialog).toContain("disabled={!pickable || picking}");
+    // Satu tombol untuk path worktree, satu untuk folder di repo project.
+    expect((setupDialog.match(/<FolderOpen/g) ?? []).length).toBe(2);
+    expect(setupDialog).toContain("pickWorktreePath");
+    expect(setupDialog).toContain("pickSharedFolder");
+  });
+
+  it("judul dialog menyebut apa yang dipilih + folder awal dikirim", () => {
+    expect(setupDialog).toContain('t("api.setup.pickWorktreeTitle")');
+    expect(setupDialog).toContain('t("api.setup.pickFolderTitle")');
+    expect(setupDialog).toContain("worktreePath || preflight?.worktreePath");
+    expect(setupDialog).toContain("preflight?.workspace ?? preflight?.worktreePath");
+  });
+
+  it("hasil pilihan langsung divalidasi ulang tanpa skeleton", () => {
+    expect(setupDialog).toContain("void pickWorktreePath()");
+    expect(setupDialog).toContain("void pickSharedFolder()");
+    expect(setupDialog).toContain("await runPreflight({ worktreePath: next, silent: true })");
+    expect(setupDialog).toContain("await runPreflight({ folder: picked.folder, silent: true })");
+    expect(setupDialog).toContain("preflightFresh");
+  });
+
+  it("folder induk yang tidak kosong menawarkan <folder>/<slug>", () => {
+    expect(setupDialog).toContain("worktreePathFromPick(");
+    expect(setupDialog).toContain("api.setup.useSuggestedPath");
+    expect(setupDialog).toContain("api.setup.pathNotEmpty");
+  });
+
+  it("folder di luar workspace ditolak sebelum dikirim ke server", () => {
+    expect(setupDialog).toContain("toWorkspaceRelativePath(");
+    expect(setupDialog).toContain("api.setup.folderOutsideWorkspace");
   });
 });

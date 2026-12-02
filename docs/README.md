@@ -22,6 +22,8 @@ pengguna maupun developer.
 | [features/documents.md](features/documents.md)       | Dokumen lokal, Docmost, Notion, Confluence                |
 | [features/doc-studio.md](features/doc-studio.md)     | Doc Studio: PRD/BRD/RFC/RCA terpandu AI + role             |
 | [features/tickets.md](features/tickets.md)           | Tiket lokal, Jira/ClickUp, Kanban (tampilan board), sync   |
+| [features/api-client.md](features/api-client.md)     | Menu API: HTTP client lokal + collection git (worktree/repo project) |
+| [features/api-collection-folder-picker.md](features/api-collection-folder-picker.md) | Pemilih folder native di wizard Setup Git Menu API |
 | [features/chat-agent.md](features/chat-agent.md)     | Chat Plan/Build, tools, Review, skills, roles             |
 | [features/chat-thinking.md](features/chat-thinking.md) | Proses berpikir chat (collapsible) + aturan buka/tutup   |
 | [features/tab-layout.md](features/tab-layout.md)     | Urutan tab (drag & drop, `Alt+←/→`) + split view dua editor group (ala VS Code) |

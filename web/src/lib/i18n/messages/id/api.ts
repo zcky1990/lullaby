@@ -103,6 +103,18 @@ export const api: MessageDict = {
   "api.setup.branch": "Nama branch",
   "api.setup.baseRef": "Base ref",
   "api.setup.worktreePath": "Lokasi worktree",
+  "api.setup.browse": "Pilih folder…",
+  "api.setup.browseUnsupported":
+    "Pemilih folder native hanya ada di aplikasi desktop — tempel path-nya manual.",
+  "api.setup.pickWorktreeTitle": "Pilih folder worktree API",
+  "api.setup.pickFolderTitle": "Pilih folder collection di dalam repo project",
+  "api.setup.folderOutsideWorkspace":
+    "Folder itu di luar workspace project. Pilih folder di dalam repo, atau pakai scope worktree terpisah.",
+  "api.setup.pathNotEmpty":
+    "Folder itu tidak kosong dan tidak berisi api-collection.json — pakai subfolder ini:",
+  "api.setup.pathAdoptable":
+    "Folder ini sudah berisi api-collection.json — akan diadopsi.",
+  "api.setup.useSuggestedPath": "Pakai {path}",
   "api.setup.adopt": "Adopsi worktree/branch yang sudah ada",
   "api.setup.initRepo": "Workspace belum repo git — jalankan git init + commit awal",
   "api.setup.initialCommit": "Buat commit awal setelah setup",

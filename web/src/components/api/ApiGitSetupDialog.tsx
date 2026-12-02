@@ -8,7 +8,12 @@
  *    bila folder/worktree collection memang sudah ada.
  * 2. **Lokasi** — scope `worktree`: branch `api/<slug>`, base ref, path worktree;
  *    scope `workspace`: folder di dalam repo project (`api-collections/<slug>`).
- *    "Lanjut" me-refresh preflight dengan nilai yang diketik.
+ *    Path/folder bisa diketik **atau** dipilih lewat dialog folder native
+ *    (binding `chooseDirectory`; di browser biasa tombolnya disabled dan path
+ *    tetap bisa ditempel manual). Setiap pemilihan langsung me-refresh preflight
+ *    (silent, tanpa skeleton) supaya error "di dalam workspace" / "folder tidak
+ *    kosong" muncul saat itu juga, plus tawaran `<folder>/<slug>` sebagai
+ *    alternatif satu klik. "Lanjut" me-refresh preflight dengan nilai yang diketik.
  * 3. **Pratinjau** — daftar file + opsi commit awal (**hanya** scope `worktree`;
  *    scope `workspace` commit-nya milik panel Git project).
  * 4. **Terapkan** — hasil (scope, branch/folder, path, commit); dialog **tidak**
@@ -23,7 +28,14 @@
  * `break-all` supaya tidak menembus tepi dialog.
  */
 import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, CircleAlert, FolderGit2, GitBranch, XCircle } from "lucide-react";
+import {
+  CheckCircle2,
+  CircleAlert,
+  FolderGit2,
+  FolderOpen,
+  GitBranch,
+  XCircle,
+} from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -46,7 +58,13 @@ import {
   type ApiSetupResult,
   type ApiStorage,
 } from "@/lib/api-collections";
-import { initialGitScope } from "@/lib/api-collection-flow";
+import {
+  initialGitScope,
+  normalizePickedPath,
+  toWorkspaceRelativePath,
+  worktreePathFromPick,
+} from "@/lib/api-collection-flow";
+import { canPickDirectory, chooseDirectory } from "@/lib/bindings";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
@@ -83,9 +101,11 @@ export function ApiGitSetupDialog({ projectId, collectionId, onClose, onDone }: 
   const [step, setStep] = useState(1);
   const [storage, setStorage] = useState<ApiStorage>("local");
   const [hasWorktree, setHasWorktree] = useState(true);
+  const [slug, setSlug] = useState("");
   const [gitScope, setGitScope] = useState<ApiGitScope>("worktree");
   const [preflight, setPreflight] = useState<ApiPreflight | null>(null);
   const [loading, setLoading] = useState(true);
+  const [picking, setPicking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [branch, setBranch] = useState("");
   const [baseRef, setBaseRef] = useState("HEAD");
@@ -99,6 +119,7 @@ export function ApiGitSetupDialog({ projectId, collectionId, onClose, onDone }: 
   const [result, setResult] = useState<ApiSetupResult | null>(null);
 
   const shared = gitScope === "workspace";
+  const pickable = canPickDirectory();
 
   /**
    * Preflight untuk scope/lokasi tertentu. `scope` diteruskan eksplisit supaya
@@ -149,6 +170,7 @@ export function ApiGitSetupDialog({ projectId, collectionId, onClose, onDone }: 
       setStorage(data.collection.storage);
       setHasWorktree(!!data.collection.worktreePath);
       setAllowLocalhost(data.collection.allowLocalhost);
+      setSlug(data.collection.slug);
       const scope = initialGitScope(data.collection.gitScope);
       setGitScope(scope);
       await runPreflight({ gitScope: scope, silent: true });
@@ -177,6 +199,64 @@ export function ApiGitSetupDialog({ projectId, collectionId, onClose, onDone }: 
   const goPreview = async () => {
     const next = await runPreflight();
     if (next) setStep(3);
+  };
+
+  /**
+   * Pilih folder worktree lewat dialog native. Nilai yang dipilih dipakai apa
+   * adanya (path itu = lokasi worktree) lalu langsung divalidasi preflight.
+   */
+  const pickWorktreePath = async () => {
+    if (picking || !pickable) return;
+    setPicking(true);
+    try {
+      const chosen = await chooseDirectory(
+        t("api.setup.pickWorktreeTitle"),
+        worktreePath || preflight?.worktreePath,
+      );
+      if (!chosen) return;
+      const next = normalizePickedPath(chosen);
+      if (!next) return;
+      setWorktreePath(next);
+      setResult(null);
+      await runPreflight({ worktreePath: next, silent: true });
+    } finally {
+      setPicking(false);
+    }
+  };
+
+  /** Folder induk yang tidak kosong → tawarkan `<folder yang dipilih>/<slug>`. */
+  const useSuggestedWorktreePath = async () => {
+    const next = worktreePathFromPick(worktreePath, slug);
+    if (!next || next === worktreePath) return;
+    setWorktreePath(next);
+    await runPreflight({ worktreePath: next, silent: true });
+  };
+
+  /**
+   * Pilih folder collection di dalam repo project (scope `workspace`). Path
+   * absolut dari dialog native diubah jadi relatif terhadap workspace; folder di
+   * luar workspace ditolak di sini supaya user tidak menunggu round-trip.
+   */
+  const pickSharedFolder = async () => {
+    if (picking || !pickable) return;
+    setPicking(true);
+    try {
+      const chosen = await chooseDirectory(
+        t("api.setup.pickFolderTitle"),
+        preflight?.workspace ?? preflight?.worktreePath,
+      );
+      if (!chosen) return;
+      const picked = toWorkspaceRelativePath(preflight?.workspace ?? null, chosen);
+      if (picked.outside || !picked.folder) {
+        setError(t("api.setup.folderOutsideWorkspace"));
+        return;
+      }
+      setFolder(picked.folder);
+      setResult(null);
+      await runPreflight({ folder: picked.folder, silent: true });
+    } finally {
+      setPicking(false);
+    }
   };
 
   const setupInput = (): ApiSetupGitInput => ({
@@ -243,6 +323,19 @@ export function ApiGitSetupDialog({ projectId, collectionId, onClose, onDone }: 
     (shared || !preflight.branchTakenBy);
 
   const blockedByBranch = !shared && !!preflight?.branchTakenBy && !adoptExisting;
+
+  /** Preflight yang benar-benar menggambarkan nilai input saat ini (bukan hasil lama). */
+  const preflightFresh = !!preflight && (shared
+    ? normalizePickedPath(preflight.folder) === normalizePickedPath(folder)
+    : normalizePickedPath(preflight.worktreePath) === normalizePickedPath(worktreePath));
+
+  /** Folder sudah ada tapi bukan collection → `git worktree add` akan menolak. */
+  const worktreeTargetBlocked = !shared && preflightFresh && !!preflight?.worktreeExists &&
+    !preflight.adoptable;
+
+  const suggestedWorktreePath = worktreePath ? worktreePathFromPick(worktreePath, slug) : "";
+
+  const browseTitle = pickable ? t("api.setup.browse") : t("api.setup.browseUnsupported");
 
   return (
     <Dialog open onOpenChange={(open) => (!open ? onClose() : undefined)}>
@@ -375,11 +468,26 @@ export function ApiGitSetupDialog({ projectId, collectionId, onClose, onDone }: 
                         <>
                           <div className="grid gap-1">
                             <Label className="text-xs">{t("api.setup.folder")}</Label>
-                            <Input
-                              value={folder}
-                              onChange={(event) => setFolder(event.target.value)}
-                              className="h-8 font-mono text-xs"
-                            />
+                            <div className="flex min-w-0 items-center gap-1.5">
+                              <Input
+                                value={folder}
+                                onChange={(event) => setFolder(event.target.value)}
+                                className="h-8 min-w-0 flex-1 font-mono text-xs"
+                                spellCheck={false}
+                              />
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                className="h-8 shrink-0 gap-1 px-2 text-[11px]"
+                                onClick={() => void pickSharedFolder()}
+                                disabled={!pickable || picking}
+                                title={browseTitle}
+                              >
+                                <FolderOpen className="size-3.5" />
+                                <span className="hidden sm:inline">{t("api.setup.browse")}</span>
+                              </Button>
+                            </div>
                             <p className="text-[10px] break-all text-muted-foreground">
                               {preflight?.worktreePath ?? ""}
                             </p>
@@ -409,11 +517,64 @@ export function ApiGitSetupDialog({ projectId, collectionId, onClose, onDone }: 
                           </div>
                           <div className="grid gap-1">
                             <Label className="text-xs">{t("api.setup.worktreePath")}</Label>
-                            <Input
-                              value={worktreePath}
-                              onChange={(event) => setWorktreePath(event.target.value)}
-                              className="h-8 font-mono text-xs"
-                            />
+                            <div className="flex min-w-0 items-center gap-1.5">
+                              <Input
+                                value={worktreePath}
+                                onChange={(event) => setWorktreePath(event.target.value)}
+                                className="h-8 min-w-0 flex-1 font-mono text-xs"
+                                spellCheck={false}
+                              />
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                className="h-8 shrink-0 gap-1 px-2 text-[11px]"
+                                onClick={() => void pickWorktreePath()}
+                                disabled={!pickable || picking}
+                                title={browseTitle}
+                              >
+                                <FolderOpen className="size-3.5" />
+                                <span className="hidden sm:inline">{t("api.setup.browse")}</span>
+                              </Button>
+                            </div>
+                            {!pickable
+                              ? (
+                                <p className="text-[10px] break-words text-muted-foreground">
+                                  {t("api.setup.browseUnsupported")}
+                                </p>
+                              )
+                              : null}
+                            {worktreeTargetBlocked && suggestedWorktreePath &&
+                                suggestedWorktreePath !== worktreePath
+                              ? (
+                                <div className="flex min-w-0 flex-col items-start gap-1">
+                                  <p className="text-[10px] break-words text-destructive">
+                                    {t("api.setup.pathNotEmpty")}
+                                  </p>
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-6 max-w-full px-2 text-[10px]"
+                                    disabled={picking}
+                                    onClick={() => void useSuggestedWorktreePath()}
+                                  >
+                                    <span className="truncate">
+                                      {t("api.setup.useSuggestedPath", {
+                                        path: suggestedWorktreePath,
+                                      })}
+                                    </span>
+                                  </Button>
+                                </div>
+                              )
+                              : null}
+                            {preflightFresh && preflight?.adoptable
+                              ? (
+                                <p className="text-[10px] break-words text-muted-foreground">
+                                  {t("api.setup.pathAdoptable")}
+                                </p>
+                              )
+                              : null}
                           </div>
                           <label className="flex items-center gap-2 text-xs">
                             <Switch checked={adoptExisting} onCheckedChange={setAdoptExisting} />
@@ -421,6 +582,18 @@ export function ApiGitSetupDialog({ projectId, collectionId, onClose, onDone }: 
                           </label>
                         </>
                       )}
+                    {preflightFresh && preflight && preflight.errors.length > 0
+                      ? (
+                        <div className="flex items-start gap-1.5 rounded bg-amber-500/10 px-2 py-1.5 text-[11px] text-amber-600 dark:text-amber-400">
+                          <CircleAlert className="mt-0.5 size-3 shrink-0" />
+                          <div className="min-w-0 flex-1 break-words">
+                            {preflight.errors.map((message) => (
+                              <p key={message}>{message}</p>
+                            ))}
+                          </div>
+                        </div>
+                      )
+                      : null}
                     <label className="flex items-center gap-2 text-xs">
                       <Switch checked={allowLocalhost} onCheckedChange={setAllowLocalhost} />
                       {t("api.setup.allowLocalhost")}
@@ -563,7 +736,7 @@ export function ApiGitSetupDialog({ projectId, collectionId, onClose, onDone }: 
             ? (
               <Button
                 size="sm"
-                disabled={loading ||
+                disabled={loading || picking ||
                   (shared ? !folder.trim() : !branch.trim() || !worktreePath.trim())}
                 onClick={() => void goPreview()}
               >

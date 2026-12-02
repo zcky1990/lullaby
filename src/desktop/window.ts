@@ -664,7 +664,13 @@ export function createMainWindow(options: { title: string }): Deno.BrowserWindow
       platform: Deno.build.os,
     }));
 
-  win.bind("chooseDirectory", () => pickDirectory());
+  /**
+   * Pemilih folder native. Webview boleh mengirim judul + folder awal; keduanya
+   * divalidasi/normalisasi di `dialogs.ts` (judul dipotong, folder awal hanya
+   * dipakai bila ada).
+   */
+  win.bind("chooseDirectory", (title: unknown, defaultPath: unknown) =>
+    pickDirectory(title, defaultPath));
 
   win.bind(
     "checkDirectory",

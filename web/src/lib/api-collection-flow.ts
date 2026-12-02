@@ -13,6 +13,11 @@
  *     ditampilkan** (commit & push lewat panel Git project),
  * - `missing` / `detached` → hanya Repair worktree yang masuk akal (scope
  *   `worktree`); scope `workspace` cukup Setup ulang.
+ *
+ * Bagian bawah berkas ini berisi helper **pemilih folder** (dialog Setup Git):
+ * path dari dialog native dinormalisasi, dibandingkan dengan workspace, dan
+ * diubah menjadi folder relatif / usulan path worktree — semuanya tanpa React
+ * supaya bisa diuji langsung.
  */
 
 export type ApiCollectionHealth = "local" | "not_setup" | "ok" | "missing" | "detached";
@@ -117,4 +122,81 @@ export function canSaveEnvironments(environments: Array<{ name: string }>): bool
 /** Scope git default saat wizard dibuka (collection lama = `worktree`). */
 export function initialGitScope(gitScope?: ApiGitScope): ApiGitScope {
   return gitScope === "workspace" ? "workspace" : "worktree";
+}
+
+// ---------------------------------------------------------------------------
+// Pemilih folder (dialog Setup Git)
+// ---------------------------------------------------------------------------
+
+/**
+ * Normalisasi path absolut dari pemilih folder native: trim, backslash Windows
+ * jadi `/`, tanpa trailing slash. Server tetap memvalidasi ulang — ini hanya
+ * supaya input, preflight, dan perbandingan path memakai bentuk yang sama.
+ */
+export function normalizePickedPath(value: string): string {
+  return value.trim().replace(/\\/g, "/").replace(/\/+$/, "");
+}
+
+function isDrivePath(value: string): boolean {
+  return /^[a-zA-Z]:\//.test(value);
+}
+
+/** Kunci perbandingan path: case-insensitive untuk path drive Windows (`C:/`). */
+function compareKey(value: string): string {
+  return isDrivePath(value) ? value.toLowerCase() : value;
+}
+
+/**
+ * `true` bila `path` berada di dalam `root` — root itu sendiri dihitung di
+ * dalam (selaras `isPathInside` di `src/fs/paths-root.ts`).
+ */
+export function isInsideWorkspacePath(root: string | null, path: string): boolean {
+  const base = compareKey(normalizePickedPath(root ?? ""));
+  const target = compareKey(normalizePickedPath(path));
+  if (!base || !target) return false;
+  return target === base || target.startsWith(`${base}/`);
+}
+
+export interface WorkspacePickResult {
+  /** Folder relatif di dalam workspace (nilai untuk input scope `workspace`). */
+  folder: string;
+  /** `true` bila folder yang dipilih **pasti** di luar workspace. */
+  outside: boolean;
+}
+
+/**
+ * Path absolut hasil pemilih folder → folder untuk scope `workspace`.
+ *
+ * Folder di luar workspace ditandai `outside` supaya dialog bisa menampilkan
+ * error tanpa round-trip; bila workspace belum diketahui (preflight gagal),
+ * nilai apa adanya diteruskan ke server yang akan menolaknya dengan pesan jelas.
+ */
+export function toWorkspaceRelativePath(
+  workspace: string | null,
+  picked: string,
+): WorkspacePickResult {
+  const path = normalizePickedPath(picked);
+  const base = normalizePickedPath(workspace ?? "");
+  if (!path) return { folder: "", outside: false };
+  if (!base) return { folder: path, outside: false };
+  if (!isInsideWorkspacePath(base, path)) return { folder: path, outside: true };
+  if (compareKey(path) === compareKey(base)) return { folder: "", outside: false };
+  return { folder: path.slice(base.length + 1), outside: false };
+}
+
+/**
+ * Usulan path worktree dari folder yang dipilih user.
+ *
+ * Folder yang namanya sudah sama dengan slug dipakai apa adanya (memilih ulang
+ * worktree yang ada), selain itu slug ditambahkan. Alasannya: user biasanya
+ * memilih **folder induk** (mis. `~/worktrees`) dan `git worktree add` menolak
+ * folder yang tidak kosong — jadi target harus subfolder milik collection.
+ */
+export function worktreePathFromPick(picked: string, slug: string): string {
+  const path = normalizePickedPath(picked);
+  const cleanSlug = normalizePickedPath(slug);
+  if (!path || !cleanSlug) return path;
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  if (name.toLowerCase() === cleanSlug.toLowerCase()) return path;
+  return `${path}/${cleanSlug}`;
 }

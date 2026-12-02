@@ -103,6 +103,18 @@ export const api: MessageDict = {
   "api.setup.branch": "Branch name",
   "api.setup.baseRef": "Base ref",
   "api.setup.worktreePath": "Worktree location",
+  "api.setup.browse": "Browse…",
+  "api.setup.browseUnsupported":
+    "The native folder picker is only available in the desktop app — paste the path instead.",
+  "api.setup.pickWorktreeTitle": "Choose the API worktree folder",
+  "api.setup.pickFolderTitle": "Choose the collection folder inside the project repo",
+  "api.setup.folderOutsideWorkspace":
+    "That folder is outside the project workspace. Pick a folder inside the repo, or use the separate-worktree scope.",
+  "api.setup.pathNotEmpty":
+    "That folder is not empty and has no api-collection.json — pick a subfolder instead:",
+  "api.setup.pathAdoptable":
+    "This folder already contains api-collection.json — it will be adopted.",
+  "api.setup.useSuggestedPath": "Use {path}",
   "api.setup.adopt": "Adopt an existing worktree/branch",
   "api.setup.initRepo": "Workspace is not a git repo — run git init + initial commit",
   "api.setup.initialCommit": "Create an initial commit after setup",

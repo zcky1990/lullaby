@@ -12,7 +12,12 @@ interface AppBindings {
     dataDir: string;
     platform?: string;
   }>;
-  chooseDirectory?: () => Promise<string | null>;
+  /**
+   * Pemilih folder native. `title` menyebut apa yang dipilih (mis. "folder
+   * worktree API"), `defaultPath` menentukan folder tempat dialog dibuka —
+   * diabaikan Deno bila folder itu tidak ada.
+   */
+  chooseDirectory?: (title?: string, defaultPath?: string) => Promise<string | null>;
   checkDirectory?: (path: string) => Promise<boolean>;
   /** Mirror `document.title` ke judul window native (desktop saja). */
   setWindowTitle?: (title: string) => Promise<boolean>;
@@ -58,19 +63,36 @@ export async function getAppPlatform(): Promise<string | null> {
   }
 }
 
+/** `true` bila runtime menyediakan dialog folder native (desktop). */
 export function canPickDirectory(): boolean {
   return typeof getBindings()?.chooseDirectory === "function";
 }
 
-export async function chooseWorkspaceDirectory(): Promise<string | null> {
+/**
+ * Buka dialog folder native dan kembalikan path absolut yang dipilih.
+ *
+ * `title` + `defaultPath` diteruskan ke Deno (`src/desktop/dialogs.ts`) yang
+ * menormalkan keduanya; `defaultPath` hanya membuka dialog di folder itu bila
+ * foldernya (atau parent-nya) memang ada. Mengembalikan `null` bila dibatalkan
+ * atau runtime tidak mendukung.
+ */
+export async function chooseDirectory(
+  title?: string,
+  defaultPath?: string,
+): Promise<string | null> {
   const bindings = getBindings();
   if (!bindings?.chooseDirectory) return null;
   try {
-    const result = await bindings.chooseDirectory();
+    const result = await bindings.chooseDirectory(title, defaultPath);
     return typeof result === "string" && result.length > 0 ? result : null;
   } catch {
     return null;
   }
+}
+
+/** Pemilih folder untuk workspace project (judul default Deno). */
+export async function chooseWorkspaceDirectory(): Promise<string | null> {
+  return await chooseDirectory();
 }
 
 /**
