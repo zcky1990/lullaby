@@ -10,11 +10,15 @@ import { describe, expect, it } from "vitest";
  * 2. Tab strips are tabs + drag only (no `TabBarChrome` trailing chrome).
  * 3. `chrome.css` styles the title bar; `titlebar.css` stays retired.
  * 4. Title bar stays visible in focus mode.
+ * 5. Drag + klik ganda maximize ditangani satu hook (`useTitlebarDrag`) dari
+ *    `pointerdown`, **bukan** `onDoubleClick` - lihat `window-gesture.ts`.
  */
 const read = (path: string) =>
   readFileSync(new URL(path, import.meta.url), "utf8");
 
 const titleBar = read("../components/TitleBar.tsx");
+const titlebarDrag = read("../hooks/useTitlebarDrag.ts");
+const gesture = read("../lib/window-gesture.ts");
 const tabBarChrome = read("../components/TabBarChrome.tsx");
 const rightRail = read("../components/RightRail.tsx");
 const windowToolbar = read("../components/WindowToolbar.tsx");
@@ -100,7 +104,6 @@ describe("TitleBar: dedicated Cursor-style bar", () => {
     expect(titleBar).toContain('data-window-control="close"');
     expect(titleBar).toContain('runWindowAction("minimize")');
     expect(titleBar).toContain('fetch("/quit"');
-    expect(titleBar).toContain("toggleMaximizeWindow()");
     expect(titleBar).toContain("root.dataset.titlebar = caps.titlebar;");
   });
 
@@ -108,6 +111,39 @@ describe("TitleBar: dedicated Cursor-style bar", () => {
     expect(titleBar).toMatch(
       /export function TitleBar\(\{[\s\S]*chatOpen,[\s\S]*onToggleChat,[\s\S]*projectName,[\s\S]*workspace,[\s\S]*asideCollapsed,[\s\S]*onToggleSidebar,[\s\S]*onOpenSettings/,
     );
+  });
+});
+
+describe("drag + klik ganda maximize", () => {
+  it("satu implementasi gestur dipakai title bar dan strip tab", () => {
+    expect(titleBar).toContain('from "@/hooks/useTitlebarDrag"');
+    expect(tabStrip).toContain('from "@/hooks/useTitlebarDrag"');
+    expect(titleBar).toContain("useTitlebarDrag()");
+    expect(titleBar).toContain("onPointerDown={onPointerDown}");
+    expect(tabStrip).toContain("onPointerDown={onDragAreaPointerDown}");
+  });
+
+  it("maximize tidak lagi bergantung pada event dblclick", () => {
+    // `preventDefault()` pada pointerdown + window yang bergeser membuat
+    // `dblclick` tidak andal di webview Deno (LOCAL-C7E1A4 rev. 3).
+    expect(titleBar).not.toContain("onDoubleClick");
+    expect(tabStrip).not.toMatch(/onDoubleClick=\{\(\) => \{\s*void toggleMaximizeWindow/);
+    expect(titlebarDrag).toContain("isDoublePress(previous, press)");
+    expect(titlebarDrag).toContain("toggleMaximizeWindow()");
+    expect(titlebarDrag).toContain("event.screenX");
+    expect(titlebarDrag).toContain("isInteractiveTarget(event.target)");
+  });
+
+  it("drag memakai ambang gerak supaya klik tunggal tidak menggeser window", () => {
+    expect(titlebarDrag).toContain("crossesDragThreshold(");
+    expect(titlebarDrag).toContain("startWindowDrag(press.x, press.y)");
+    expect(titlebarDrag).toContain("moveWindowDrag(point.x, point.y)");
+    expect(titlebarDrag).toContain("endWindowDrag()");
+    expect(titlebarDrag).toContain("hasWindowDrag()");
+    expect(gesture).toContain("DOUBLE_PRESS_MS");
+    expect(gesture).toContain("DOUBLE_PRESS_PX");
+    expect(gesture).toContain("DRAG_START_PX");
+    expect(gesture).toContain("NO_DRAG_SELECTOR");
   });
 });
 
@@ -119,13 +155,7 @@ describe("tab strip: tanpa TabBarChrome", () => {
 
   it("TabStrip tetap punya area drag window", () => {
     expect(tabStrip).toContain("data-tabbar-drag");
-    expect(tabStrip).toContain("startWindowDrag(event.screenX, event.screenY)");
-    expect(tabStrip).toContain(
-      "moveWindowDrag(moveEvent.screenX, moveEvent.screenY)",
-    );
-    expect(tabStrip).toContain("endWindowDrag()");
-    expect(tabStrip).toContain("hasWindowDrag()");
-    expect(tabStrip).toContain("toggleMaximizeWindow()");
+    expect(tabStrip).toContain("onPointerDown={onDragAreaPointerDown}");
   });
 
   it("TabWorkspace tidak menempel TabBarChrome", () => {

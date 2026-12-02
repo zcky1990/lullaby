@@ -80,15 +80,16 @@ LULLABY_FRAMED_WINDOW=1 deno task dev      # frame OS penuh
 LULLABY_FRAMELESS_WINDOW=1 deno task dev   # paksa frameless (juga di macOS)
 ```
 
-| Bagian                             | Berkas                                                   | Catatan                                                                   |
-| ---------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------- |
-| Kebijakan gaya title bar (murni)   | `src/desktop/window-chrome.ts`                           | `resolveWindowChrome()`, `envFlagEnabled()`                               |
-| Penerapan ke konstruktor + binding | `src/desktop/window.ts`                                  | `frameless`, `transparentTitlebar`, `windowCapabilities`                  |
-| Layout chrome                      | `web/src/chrome.css`                                     | `--titlebar-h: 36px`, style bar, drag, inset overlay                      |
-| Tombol + judul                     | `web/src/components/TitleBar.tsx`                        | Sidebar, Focus, Chat, Settings, judul, minimize/close                     |
-| Area drag sekunder                 | `web/src/components/TabStrip.tsx` (`[data-tabbar-drag]`) | `pointerdown` -> binding `windowDrag`                                     |
-| Bus                                | `web/src/lib/chrome.ts`                                  | State + perintah (`toggle-chat` / `layout` / `sidebar` / `open-settings`) |
-| Klien kapabilitas                  | `web/src/lib/window-controls.ts`                         | `readWindowCapabilities()`, `runWindowAction()`                           |
+| Bagian                             | Berkas                                                              | Catatan                                                                   |
+| ---------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| Kebijakan gaya title bar (murni)   | `src/desktop/window-chrome.ts`                                      | `resolveWindowChrome()`, `envFlagEnabled()`                               |
+| Penerapan ke konstruktor + binding | `src/desktop/window.ts`                                             | `frameless`, `transparentTitlebar`, `windowCapabilities`                  |
+| Layout chrome                      | `web/src/chrome.css`                                                | `--titlebar-h: 36px`, style bar, drag, inset overlay                      |
+| Tombol + judul                     | `web/src/components/TitleBar.tsx`                                   | Sidebar, Focus, Chat, Settings, judul, minimize/close                     |
+| Area drag sekunder                 | `web/src/components/TabStrip.tsx` (`[data-tabbar-drag]`)            | `onPointerDown` -> `useTitlebarDrag()` (drag + klik ganda maximize)       |
+| Gestur area drag (murni)           | `web/src/lib/window-gesture.ts` + `web/src/hooks/useTitlebarDrag.ts` | aturan klik ganda & ambang drag (murni, ada test-nya)                     |
+| Bus                                | `web/src/lib/chrome.ts`                                             | State + perintah (`toggle-chat` / `layout` / `sidebar` / `open-settings`) |
+| Klien kapabilitas                  | `web/src/lib/window-controls.ts`                                    | `readWindowCapabilities()`, `runWindowAction()`                           |
 
 `TitleBar` memasang `html[data-titlebar="frameless|overlay|native"]` dan - hanya untuk gaya
 `frameless` - `html[data-frameless="1"]`. Atribut itu yang dipakai CSS untuk inset traffic light
@@ -111,24 +112,57 @@ Konsekuensi:
 
 - pada gaya `frameless`, bila runtime tidak menyediakan `minimize()`, tombol minimize tidak dirender
   (tidak ada cara aman: `hide()` tanpa tray = window tak bisa dipanggil kembali),
-- `maximize()` (double-click area drag) bersifat best-effort,
+- `maximize()` (double-click area drag) bersifat best-effort: `maximize()` native diutamakan, lalu
+  fallback `setSize`/`setPosition` ke `screen.avail*`, dan hint yang lebih kecil tidak pernah
+  mengecilkan window,
 - pada macOS (`overlay`) close/minimize/zoom memakai traffic light native.
 
 ### Drag window
 
-`-webkit-app-region: drag` **tidak** terdokumentasi untuk webview Deno (properti itu milik
-Electron/Chromium PWA), sehingga drag dikerjakan eksplisit:
+`-webkit-app-region: drag` **tidak** dipakai: properti itu milik Electron/Chromium PWA dan **tidak**
+terdokumentasi untuk webview Deno, sehingga drag dikerjakan eksplisit lewat binding `windowDrag`.
+Satu implementasi dipakai bersama oleh `TitleBar` (seluruh `<header class="app-titlebar">`) dan
+`TabStrip` (`[data-tabbar-drag]`) lewat hook `web/src/hooks/useTitlebarDrag.ts`:
 
-1. `pointerdown` di `[data-titlebar-drag]` (title bar) atau `[data-tabbar-drag]` (strip tab) ->
-   `windowDrag({ phase: "start", screenX, screenY })`,
-2. `pointermove` -> `windowDrag({ phase: "move", ... })`; Deno menghitung
+1. `pointerdown` di area drag -> sampel `{ screenX, screenY }` disimpan; `windowDrag({ phase:
+   "start", screenX, screenY })` **hanya** dikirim setelah pointer bergerak lebih dari 3 px
+   (`DRAG_START_PX`),
+2. `pointermove` -> `windowDrag({ phase: "move", screenX, screenY })`; Deno menghitung
    `posisi_awal + (kursor - kursor_awal)` lalu `setPosition()`,
-3. `pointerup` -> `windowDrag({ phase: "end" })`.
+3. `pointerup` / `pointercancel` -> `windowDrag({ phase: "end" })`.
 
+Ambang 3 px ada supaya klik tunggal - dan klik pertama dari klik ganda - tidak memindahkan window.
 Delta per event dibatasi `MAX_DRAG_DELTA` (20.000) dan hanya angka finite yang diterima, supaya
 payload aneh dari webview tidak melempar window keluar layar. Di browser biasa
-(`deno run -A main.ts`) binding tidak ada, `hasWindowDrag()` `false`, dan handler tidak
-`preventDefault` - tidak ada efek samping.
+(`deno run -A main.ts`) binding tidak ada: `hasWindowDrag()` `false` dan seluruh handler menjadi
+no-op (tanpa `preventDefault`, tanpa pergeseran window).
+
+#### Klik ganda = maximize/restore
+
+Klik ganda **tidak** lagi bergantung pada event `dblclick`. Maximize sempat "hilang" (regresi)
+karena area drag memanggil `preventDefault()` pada `pointerdown` - supaya teks tidak ter-select dan
+window tidak "melekat" ke kursor - dan window ikut bergeser saat di-drag; di webview Deno kombinasi
+itu membuat `dblclick` tidak andal sampai ke React. Karena itu klik ganda dideteksi sendiri dari
+**dua `pointerdown` berurutan** (`web/src/lib/window-gesture.ts`, modul murni, ada test-nya):
+
+- jarak waktu ≤ `DOUBLE_PRESS_MS` (400 ms),
+- jarak kursor ≤ `DOUBLE_PRESS_PX` (6 px) memakai `screenX`/`screenY` - **bukan**
+  `clientX`/`clientY`, karena koordinat klien ikut berubah saat window bergeser sehingga kursor
+  terlihat "melompat" padahal diam.
+
+Klik kedua tidak memulai drag (langsung `toggleMaximizeWindow()`), jadi window tidak bergoyang di
+antara dua klik; itu juga sebabnya klik tunggal tanpa gerak sama sekali tidak memindahkan window.
+Target interaktif tidak pernah memulai drag maupun dihitung sebagai klik ganda: `NO_DRAG_SELECTOR`
+mencakup `button`, `a`, `input`, `select`, `textarea`, `label`, `[role="button"]`, `[role="tab"]`,
+`[role="menuitem"]`, `[role="separator"]`, ditambah opt-out eksplisit `[data-no-window-drag]` untuk
+elemen baru yang belum tercakup selector itu.
+
+Sisi Deno (`toggleMaximize` di `src/desktop/window.ts`): `maximize()` native dipakai lebih dulu bila
+runtime menyediakannya dan benar-benar mengubah ukuran (lebih dari 8 px); bila tidak, jatuh ke
+fallback `setSize`/`setPosition` dengan hint `screen.avail*` dari webview. Hint yang lebih kecil
+dari ukuran window **tidak** mengecilkan window (`Math.max(current.width, hint)`), `setSize` dijaga
+`typeof`, dan geometri sebelum maximize disimpan di `maximizeRestore` supaya klik ganda kedua
+kembali ke ukuran/posisi sebelumnya.
 
 ## Lifecycle, ukuran, posisi
 
@@ -264,7 +298,7 @@ Risiko yang diketahui:
 deno task check          # deno check --desktop main.ts
 deno task test           # termasuk test/window-state.test.ts, test/window-chrome.test.ts, test/desktop-window.test.ts
 deno fmt --check && deno lint
-npm --prefix web run test   # termasuk title-bar.test.ts, chrome-css.test.ts, window-controls.test.ts
+npm --prefix web run test   # termasuk title-bar.test.ts, chrome-css.test.ts, window-controls.test.ts, window-gesture.test.ts
 deno task dev            # uji manual
 ```
 
@@ -275,4 +309,6 @@ Uji manual yang menentukan:
 3. Windows/Linux: tombol minimize/close di ujung kanan strip tab berfungsi,
 4. ganti project -> judul window (dock/taskbar) dan teks di strip tab ikut berubah,
 5. resize + pindahkan window, tutup, buka lagi -> ukuran/posisi sama,
-6. masuk focus mode -> chrome strip tab tetap terlihat (satu-satunya jalan keluar).
+6. masuk focus mode -> chrome strip tab tetap terlihat (satu-satunya jalan keluar),
+7. klik dua kali di title bar (dan di area kosong strip tab) -> window maximize, klik dua kali lagi
+   -> restore ke ukuran/posisi sebelumnya; klik satu kali (tanpa gerak) tidak memindahkan window.

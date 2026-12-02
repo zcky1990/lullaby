@@ -176,3 +176,35 @@ Deno.test("window.ts: drag window memakai setPosition dan membatasi delta", () =
   ok(source.includes('phase === "end"'), "fase end harus mereset state drag");
   ok(source.includes("Number.isFinite"), "koordinat non-finite harus ditolak");
 });
+
+/**
+ * Regresi double-click title bar (LOCAL-C7E1A4 rev. 3).
+ *
+ * `toggleMaximize` dulu memakai hint layar apa adanya dan hanya memakai
+ * `maximize()` native bila webview tidak mengirim hint (padahal webview selalu
+ * mengirim), sehingga:
+ * - hint yang lebih kecil dari window bisa **mengecilkan** window saat maximize,
+ * - API native yang tersedia tidak pernah dipakai.
+ */
+Deno.test("window.ts: maximize memakai API native bila ada dan tidak mengecilkan window", () => {
+  const source = readWindowSource();
+  ok(source.includes("finiteNumber(hint.width)"), "hint lebar wajib divalidasi");
+  ok(source.includes("finiteNumber(hint.height)"), "hint tinggi wajib divalidasi");
+  ok(source.includes("Math.round(finiteNumber(hint.x) ?? 0)"), "posisi hint divalidasi");
+  ok(
+    source.includes("Math.max(current.width, hintW ?? DEFAULT_MAXIMIZED_WIDTH)"),
+    "hint yang lebih kecil tidak boleh mengecilkan lebar window",
+  );
+  ok(
+    source.includes("Math.max(current.height, hintH ?? DEFAULT_MAXIMIZED_HEIGHT)"),
+    "hint yang lebih kecil tidak boleh mengecilkan tinggi window",
+  );
+  ok(
+    source.includes('typeof api.maximize === "function"'),
+    "API native maximize diprobe lebih dulu (tidak terdokumentasi, bisa ada)",
+  );
+  ok(
+    source.includes("maximizeRestore = current;"),
+    "geometri sebelum maximize disimpan untuk restore klik ganda berikutnya",
+  );
+});

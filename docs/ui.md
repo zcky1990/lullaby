@@ -5,54 +5,72 @@ activity bar kiri, panel konteks, area tab utama, chat kanan, terminal bawah, st
 
 ## Title bar (36 px)
 
-Sejarah chrome: top bar 52 px berisi branding dihapus (LOCAL-53944F), tombol Chat/Focus pindah ke
-rail vertikal 36 px (LOCAL-8A470B), lalu di LOCAL-C7E1A4 pindah lagi ke **title bar** karena judul
-jendela harus menampilkan **nama project**.
+Bar tipis selebar jendela di atas shell: `<header data-app-titlebar class="app-titlebar">` di
+`web/src/components/TitleBar.tsx`, grid `minmax(0, 1fr) auto minmax(0, 1fr)`. Sejarah chrome: top
+bar 52 px berisi branding dihapus (LOCAL-53944F), tombol Chat/Focus sempat pindah ke rail vertikal
+36 px (LOCAL-8A470B), lalu di LOCAL-C7E1A4 pindah ke **title bar** karena judul jendela harus
+menampilkan **nama project**.
 
 ```
-┌────────────────────────────────────────────────────────────┬───────────┐
-│ ✦  <nama project>            …/personal-project/deno-app   │  [⤢] [💬] │ 36 px
-└────────────────────────────────────────────────────────────┴───────────┘
++----------------------------+------------------------+---------------------------------+
+| [sidebar]  <area drag>     |     nama project       | [focus] [chat] [gear] | [min] [x] |
+|                            |  min(40vw, 320px), ... |  (kontrol window: frameless)    |
++----------------------------+------------------------+---------------------------------+
+  kiri (1fr)                   tengah (auto)            kanan (1fr, justify-end)
 ```
 
-| Bagian        | Isi                                                                                       |
-| ------------- | ----------------------------------------------------------------------------------------- |
-| Kiri          | Ikon `Sparkles`, **nama project** (fallback nama aplikasi), `workspace_path` yang diringkas |
-| Kanan         | Tombol **Focus Mode** (maximize/minimize) dan **Chat** (message-square)                     |
-| Seluruh bar   | `-webkit-app-region: drag` — satu-satunya drag handle window desktop                        |
+| Bagian            | Isi                                                                          |
+| ----------------- | ---------------------------------------------------------------------------- |
+| Kiri              | Toggle sidebar (`PanelLeft`, aktif bila panel terbuka) + area drag kosong    |
+| Tengah            | Judul project `[data-chrome-title]`, maks `min(40vw, 320px)`, ellipsis       |
+| Kanan             | Focus Mode (`Maximize2`/`Minimize2`), Chat (`MessageSquare`), Settings (gear) |
+| Kanan (frameless) | Pemisah, minimize (`Minus`), close (`X`) — hanya bila runtime mendukungnya    |
 
-- Komponen: `web/src/components/TitleBar.tsx`; CSS: `web/src/titlebar.css` (diimpor `main.tsx`
-  setelah `index.css` + `focus-layout.css`).
+- Ukuran: bar **36 px** (`--titlebar-h` di `web/src/chrome.css`), tombol **24 px** (`size-6`), ikon
+  **14 px** (`[&_svg]:size-3.5`). Tiap tombol punya `aria-label` + `title`; tombol Focus
+  menyertakan hint `Cmd/Ctrl+Shift+D` (`LAYOUT_SHORTCUT`) dan tombol **Chat** adalah toggle
+  (`aria-pressed`), jadi berfungsi juga sebagai penutup panel (ChatSidebar tidak punya tombol close
+  internal). Kontrol window mengikuti `readWindowCapabilities()`: close memakai `POST /quit`
+  (menghindari `win.close()`).
+- CSS aktif = `web/src/chrome.css`, diimpor `web/src/main.tsx` setelah `index.css` +
+  `focus-layout.css`. `web/src/titlebar.css` **pensiun** — isinya hanya komentar dan guard
+  memastikan tidak ada rule aktif di sana.
+- Bar ikut flow (bukan `position: fixed`), jadi posisi render di `App.tsx` tidak penting. Alias
+  lama tetap ada dan berujung di `TitleBar`: `WindowToolbar.tsx` → `RightRail.tsx` → `TitleBar`.
+- Drag + klik ganda: **bukan** `-webkit-app-region` (tidak terdokumentasi untuk webview Deno).
+  Satu handler `onPointerDown` di seluruh `<header>` dari `web/src/hooks/useTitlebarDrag.ts`, dengan
+  aturan murni di `web/src/lib/window-gesture.ts`:
+  - drag baru menggeser jendela setelah pointer bergerak lebih dari `DRAG_START_PX` (3 px), supaya
+    klik tunggal tidak "melekat",
+  - **klik ganda = maximize/restore**, dideteksi dari dua `pointerdown` berurutan (≤
+    `DOUBLE_PRESS_MS` 400 ms dan ≤ `DOUBLE_PRESS_PX` 6 px pada `screenX`/`screenY` — koordinat layar,
+    bukan klien). Bukan dari event `dblclick`: `preventDefault()` + window yang bergeser membuat
+    `dblclick` tidak andal di webview Deno,
+  - tombol/input/tab di dalam bar (`NO_DRAG_SELECTOR`, plus opt-out `data-no-window-drag`) tidak
+    memulai drag,
+  - di browser biasa (tanpa binding `windowDrag`/`windowControl`) seluruh handler jadi no-op.
+- Area drag sekunder: area kosong strip tab (`[data-tabbar-drag]` di
+  `web/src/components/TabStrip.tsx`) memakai hook yang sama, jadi drag dan klik ganda berperilaku
+  identik di kedua tempat.
 - **Judul = nama project.** Teks di bar, `document.title`, dan judul window native memakai helper
   yang sama (`web/src/lib/window-title.ts` → `titleText`, `documentTitle`, `compactPath`), jadi
   tidak mungkin berbeda. `document.title` = `<nama project> - Lullaby` (atau `Lullaby` bila belum
-  ada project); binding desktop `setWindowTitle` (`src/desktop/window.ts`) dipakai bila runtime
-  menyediakannya, kalau tidak `syncWindowTitle` mengembalikan `false` tanpa mengganggu render.
-- Bar di-`fixed` di atas shell (`z-index: 40`) dan ruangnya dikompensasi CSS
-  (`.flex.h-full.flex-col:has(.app-titlebar) { padding-top: var(--titlebar-h) }`). Ini membuat
-  posisi render di `App.tsx` **tidak lagi penting** — benar untuk `<WindowToolbar/>` di posisi top
-  bar lama **dan** `<RightRail/>` sebagai flex sibling (hasil `deno task ui:right-rail --write`).
-  Alasannya: `App.tsx` 70,8 KB tidak bisa ditulis ulang utuh lewat tool chat (batas baca
-  ±50.000 karakter).
-- Ukuran: bar **36 px**, tombol **28 px** (`size-7`), ikon **16 px** (`[&_svg]:size-4`); tiap tombol
-  punya `aria-label`, `aria-pressed`, dan tooltip (termasuk hint `Cmd/Ctrl+Shift+D` untuk Focus
-  Mode). Tombol **Chat** adalah toggle, jadi berfungsi juga sebagai penutup panel (ChatSidebar tidak
-  punya tombol close internal).
+  ada project); binding desktop `setWindowTitle` dipakai best-effort bila runtime menyediakannya,
+  kalau tidak `syncWindowTitle` mengembalikan `false` tanpa mengganggu render. Tooltip judul =
+  `<judul> — <path ringkas>` (`compactPath`, 2 segmen terakhir).
 - `useLayoutMode()` dan listener `rnd:chat-open-request` hidup di komponen ini; keduanya wajib tetap
   ter-mount karena bar selalu dirender (masuk focus mode harus auto-buka chat + fokus tab Ticket).
-- Alias lama (satu arah, boleh dihapus setelah `App.tsx` diimpor langsung ke `TitleBar`):
-  `WindowToolbar.tsx` → `RightRail.tsx` → `TitleBar`. Props shell (`chatOpen`, `onToggleChat`,
-  `projectName`, `workspace`) sama persis.
-- macOS memakai titlebar transparan (`transparentTitlebar`), jadi inset traffic light ada di title
-  bar: `html[data-platform="macos"] .app-titlebar { padding-left: 78px }`. Inset lama di activity
-  bar dinetralkan (`padding-top: 0`) oleh `titlebar.css`.
+- macOS memakai titlebar transparan (`overlay`), jadi inset traffic light ada di title bar:
+  `html[data-titlebar="overlay"] .app-titlebar { padding-left: var(--titlebar-native-inset) }`.
+  Inset lama di activity bar dinetralkan (`padding-top: 0`) oleh `chrome.css`.
 - Blok `.chrome-rail*` di `index.css` sudah tidak dipakai elemen mana pun (dibiarkan agar berkas tema
-  tidak perlu ditulis ulang utuh); guard: `web/src/lib/chrome-rail.test.ts` memastikan tidak ada
-  komponen yang kembali memakai class itu.
-- Bar **tetap terlihat di focus mode** (`web/src/focus-layout.css`) karena tombol keluar focus mode
-  ada di sana. Guard: `web/src/lib/title-bar.test.ts`, `web/src/lib/window-title.test.ts`.
+  tidak perlu ditulis ulang utuh).
+- Bar **tidak** disembunyikan di focus mode (`web/src/focus-layout.css` memaksa
+  `display: grid`) karena tombol keluar focus mode ada di sana.
 - Perpindahan rail lama (bila masih perlu) memakai script ber-anchor: `deno task ui:right-rail`
   (dry-run) lalu `--write` (`scripts/apply-right-rail.ts`; tiap anchor harus cocok **tepat 1x**).
+- Guard test: `web/src/lib/title-bar.test.ts`, `web/src/lib/chrome-css.test.ts`,
+  `web/src/lib/window-gesture.test.ts`.
 
 ## Activity bar
 
@@ -101,7 +119,7 @@ Klik kanan pada tab membuka context menu (`ContextMenu` shadcn, per tab di `Tabs
 | Item                 | Aksi                                                            |
 | -------------------- | --------------------------------------------------------------- |
 | Tutup                | tutup tab yang di-klik kanan                                    |
-| Tutup tab lain       | tutup semua tab kecuali tab itu (nonaktif bila hanya satu tab)   |
+| Tutup tab lain       | tutup semua tab kecuali tab itu (nonaktif bila hanya satu)   |
 | Tutup tab di kanan   | tutup semua tab setelahnya (nonaktif bila tab paling kanan)      |
 | Tutup tab di kiri    | tutup semua tab sebelumnya (nonaktif bila tab paling kiri)       |
 | Tutup semua tab      | tutup seluruh tab                                                |

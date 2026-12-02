@@ -413,23 +413,16 @@ function quitApplication(_win: Deno.BrowserWindow): boolean {
 }
 
 /**
- * Toggle maximize lewat `setSize`/`setPosition` (fallback bila tidak ada
- * `maximize()`). Hint ukuran/posisi datang dari `window.screen.avail*` di webview.
+ * `maximize()` native dipakai lebih dulu bila benar-benar mengubah ukuran;
+ * fallback `setSize`/`setPosition` memakai hint `window.screen.avail*` dari
+ * webview tetapi tidak pernah mengecilkan window.
  */
 function toggleMaximize(
   win: Deno.BrowserWindow,
   hint: { width?: number; height?: number; x?: number; y?: number },
 ): boolean {
   const api = windowApi(win);
-  if (typeof api.maximize === "function" && hint.width === undefined) {
-    try {
-      api.maximize();
-      return true;
-    } catch {
-      // fall through to setSize path
-    }
-  }
-  if (typeof api.setSize !== "function" || typeof api.getSize !== "function") return false;
+  if (typeof api.getSize !== "function") return false;
 
   try {
     const size = api.getSize();
@@ -441,19 +434,20 @@ function toggleMaximize(
       y: pos[1],
     };
 
-    const targetW = hint.width !== undefined
-      ? Math.round(hint.width)
-      : Math.max(current.width, DEFAULT_MAXIMIZED_WIDTH);
-    const targetH = hint.height !== undefined
-      ? Math.round(hint.height)
-      : Math.max(current.height, DEFAULT_MAXIMIZED_HEIGHT);
-    const targetX = hint.x !== undefined ? Math.round(hint.x) : 0;
-    const targetY = hint.y !== undefined ? Math.round(hint.y) : 0;
+    const hintW = finiteNumber(hint.width);
+    const hintH = finiteNumber(hint.height);
+    // Hint `screen.avail*` bisa lebih kecil dari window (mis. webview yang
+    // melaporkan viewport, bukan layar). Maximize tidak boleh mengecilkan window.
+    const targetW = Math.round(Math.max(current.width, hintW ?? DEFAULT_MAXIMIZED_WIDTH));
+    const targetH = Math.round(Math.max(current.height, hintH ?? DEFAULT_MAXIMIZED_HEIGHT));
+    const targetX = Math.round(finiteNumber(hint.x) ?? 0);
+    const targetY = Math.round(finiteNumber(hint.y) ?? 0);
 
     const nearMax = Math.abs(current.width - targetW) < 48 &&
       Math.abs(current.height - targetH) < 48;
 
     if (maximizeRestore && nearMax) {
+      if (typeof api.setSize !== "function") return false;
       api.setSize(maximizeRestore.width, maximizeRestore.height);
       if (
         typeof api.setPosition === "function" &&
@@ -466,6 +460,23 @@ function toggleMaximize(
       return true;
     }
 
+    // Utamakan `maximize()` native bila runtime menyediakannya: window manager
+    // tahu batas kerja layar (taskbar/dock). Bila API ada tetapi tidak mengubah
+    // ukuran (tidak didukung backend tertentu), jatuh ke jalur setSize.
+    if (typeof api.maximize === "function") {
+      try {
+        api.maximize();
+        const after = api.getSize();
+        if (after[0] > current.width + 8 || after[1] > current.height + 8) {
+          maximizeRestore = current;
+          return true;
+        }
+      } catch {
+        // fall through to setSize path
+      }
+    }
+
+    if (typeof api.setSize !== "function") return false;
     maximizeRestore = current;
     if (typeof api.setPosition === "function") api.setPosition(targetX, targetY);
     api.setSize(targetW, targetH);

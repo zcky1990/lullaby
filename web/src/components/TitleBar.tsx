@@ -1,4 +1,4 @@
-import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Maximize2, MessageSquare, Minimize2, Minus, PanelLeft, Settings, X } from "lucide-react";
 import { syncWindowTitle } from "@/lib/bindings";
 import { CHAT_OPEN_REQUEST_EVENT } from "@/lib/chat-drag";
@@ -9,12 +9,11 @@ import {
   NO_WINDOW_CAPABILITIES,
   readWindowCapabilities,
   runWindowAction,
-  toggleMaximizeWindow,
   type WindowCapabilities,
 } from "@/lib/window-controls";
-import { endWindowDrag, hasWindowDrag, moveWindowDrag, startWindowDrag } from "@/lib/window-drag";
 import { compactPath, documentTitle, titleText } from "@/lib/window-title";
 import { useLayoutMode } from "@/hooks/useLayoutMode";
+import { useTitlebarDrag } from "@/hooks/useTitlebarDrag";
 import { cn } from "@/lib/utils";
 
 interface Props {
@@ -39,6 +38,14 @@ const CHROME_CLOSE = "text-muted-foreground hover:bg-destructive hover:text-dest
  *
  * Also owns host duties that must stay mounted: `useLayoutMode`, chat-open
  * listener, native window title sync, and the chrome command bridge.
+ *
+ * **Drag + klik ganda** ditangani `useTitlebarDrag()` di seluruh `<header>`,
+ * bukan per-elemen. Alasannya (LOCAL-C7E1A4 rev. 3): handler `onDoubleClick`
+ * tidak bisa diandalkan di webview Deno begitu `pointerdown` memanggil
+ * `preventDefault()` dan window mulai bergeser - lihat
+ * `web/src/lib/window-gesture.ts`. Dengan satu handler di header, seluruh
+ * permukaan bar (termasuk area kosong di antara tombol kanan) bisa dipakai
+ * memindahkan window dan klik ganda untuk maximize/restore.
  */
 export function TitleBar({
   chatOpen,
@@ -53,6 +60,8 @@ export function TitleBar({
   const layout = useLayoutMode();
   const focusMode = layout === "focus";
   const [caps, setCaps] = useState<WindowCapabilities>(NO_WINDOW_CAPABILITIES);
+  /** Drag window + klik ganda maximize untuk seluruh area bar. */
+  const { onPointerDown } = useTitlebarDrag();
 
   const chatOpenRef = useRef(chatOpen);
   chatOpenRef.current = chatOpen;
@@ -124,22 +133,6 @@ export function TitleBar({
     void syncWindowTitle(fullTitle);
   }, [fullTitle]);
 
-  const beginWindowDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0 || !hasWindowDrag()) return;
-    event.preventDefault();
-    startWindowDrag(event.screenX, event.screenY);
-    const onMove = (moveEvent: PointerEvent) => {
-      moveWindowDrag(moveEvent.screenX, moveEvent.screenY);
-    };
-    const onUp = () => {
-      endWindowDrag();
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-    };
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-  };
-
   const label = titleText(projectName);
   const pathLabel = compactPath(workspace);
   const hasWindowControls = caps.minimize || caps.close;
@@ -152,6 +145,7 @@ export function TitleBar({
       role="toolbar"
       aria-orientation="horizontal"
       aria-label={t("toolbar.titlebar.label")}
+      onPointerDown={onPointerDown}
       className="app-titlebar"
     >
       <div className="app-titlebar__left">
@@ -168,25 +162,10 @@ export function TitleBar({
         >
           <PanelLeft />
         </button>
-        <div
-          data-titlebar-drag
-          aria-hidden="true"
-          onPointerDown={beginWindowDrag}
-          onDoubleClick={() => {
-            void toggleMaximizeWindow();
-          }}
-          className="app-titlebar__drag"
-        />
+        <div data-titlebar-drag aria-hidden="true" className="app-titlebar__drag" />
       </div>
 
-      <div
-        data-titlebar-drag
-        className="app-titlebar__center"
-        onPointerDown={beginWindowDrag}
-        onDoubleClick={() => {
-          void toggleMaximizeWindow();
-        }}
-      >
+      <div data-titlebar-drag className="app-titlebar__center">
         <span
           data-chrome-title
           className="app-titlebar__title"

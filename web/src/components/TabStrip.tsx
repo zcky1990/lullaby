@@ -2,7 +2,6 @@ import { useState } from "react";
 import type {
   DragEvent,
   KeyboardEvent as ReactKeyboardEvent,
-  PointerEvent as ReactPointerEvent,
   ReactNode,
   WheelEvent as ReactWheelEvent,
 } from "react";
@@ -24,6 +23,7 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import { useScrollFade } from "@/hooks/useScrollFade";
+import { useTitlebarDrag } from "@/hooks/useTitlebarDrag";
 import { useI18n } from "@/lib/i18n";
 import { horizontalWheelDelta } from "@/lib/scroll-fade";
 import { PRIMARY, requestTabGroupMove, type TabGroupId } from "@/lib/tab-groups";
@@ -31,8 +31,6 @@ import { requestTabMenuAction } from "@/lib/tab-menu";
 import { dropEdgeAt, requestTabReorder, type TabDropEdge } from "@/lib/tab-order";
 import { tabIcon } from "@/lib/tab-shell";
 import type { EditorTab } from "@/lib/tab-types";
-import { toggleMaximizeWindow } from "@/lib/window-controls";
-import { endWindowDrag, hasWindowDrag, moveWindowDrag, startWindowDrag } from "@/lib/window-drag";
 import { cn } from "@/lib/utils";
 
 interface Props {
@@ -77,11 +75,13 @@ interface Props {
  * (`data-scroll-fade`, diukur `useScrollFade`) dan roda mouse vertikal
  * diterjemahkan ke scroll horizontal (`horizontalWheelDelta`).
  *
- * **Area drag** (`data-tabbar-drag`) adalah satu-satunya pegangan untuk
- * memindahkan window `frameless`: title bar OS tidak ada lagi, dan
+ * **Area drag** (`data-tabbar-drag`) adalah pegangan sekunder untuk memindahkan
+ * window `frameless`: title bar OS tidak ada lagi, dan
  * `-webkit-app-region: drag` tidak terdokumentasi untuk webview Deno. Karena itu
  * drag dikerjakan lewat binding `windowDrag` (`web/src/lib/window-drag.ts`).
- * Klik dua kali di area itu = toggle maximize lewat `setSize` + screen.avail*.
+ * Klik dua kali di area itu = toggle maximize - dideteksi dari dua
+ * `pointerdown` berurutan oleh `useTitlebarDrag()`, bukan dari `onDoubleClick`
+ * (lihat `web/src/lib/window-gesture.ts`).
  */
 export function TabStrip({
   groupId,
@@ -100,6 +100,8 @@ export function TabStrip({
   const [drop, setDrop] = useState<{ id: string; edge: TabDropEdge } | null>(null);
   /** Fade tepi: mengukur `scrollLeft`/`scrollWidth` tanpa memicu render ulang. */
   const stripRef = useScrollFade<HTMLDivElement>(tabs.length);
+  /** Area kosong strip: drag window + klik ganda maximize. */
+  const { onPointerDown: onDragAreaPointerDown } = useTitlebarDrag();
 
   const resetDrag = () => {
     setDragId(null);
@@ -174,29 +176,6 @@ export function TabStrip({
     element.scrollLeft += delta;
   };
 
-  /**
-   * Drag window dari area kosong strip.
-   *
-   * `screenX`/`screenY` (bukan `clientX`) yang dikirim: posisi window dihitung
-   * dari koordinat layar, jadi pergeseran tidak terpengaruh perubahan layout di
-   * dalam halaman.
-   */
-  const beginWindowDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0 || !hasWindowDrag()) return;
-    event.preventDefault();
-    startWindowDrag(event.screenX, event.screenY);
-    const onMove = (moveEvent: PointerEvent) => {
-      moveWindowDrag(moveEvent.screenX, moveEvent.screenY);
-    };
-    const onUp = () => {
-      endWindowDrag();
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-    };
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-  };
-
   return (
     <div
       className={cn(
@@ -241,10 +220,7 @@ export function TabStrip({
         <div
           data-tabbar-drag
           aria-hidden="true"
-          onPointerDown={beginWindowDrag}
-          onDoubleClick={() => {
-            void toggleMaximizeWindow();
-          }}
+          onPointerDown={onDragAreaPointerDown}
           className="min-w-6 flex-1 self-stretch"
         />
       </div>
