@@ -186,8 +186,6 @@ export async function runHeadlessAgent(input: HeadlessAgentInput): Promise<Headl
       input.maxTokens,
       {
         workspace: run.workspace,
-        cursorAgentId: run.cursorAgentId,
-        mode: run.mode,
       },
     );
 

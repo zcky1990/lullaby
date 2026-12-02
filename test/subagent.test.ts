@@ -32,13 +32,6 @@ const PROVIDER: LlmProviderRow = {
   updated_at: "",
 };
 
-const CURSOR_PROVIDER: LlmProviderRow = {
-  ...PROVIDER,
-  id: "cursor",
-  name: "cursor",
-  provider: "cursor",
-};
-
 function makeParent(workspace: string | null, overrides: Partial<Run> = {}): Run {
   return {
     id: crypto.randomUUID(),
@@ -81,7 +74,7 @@ Deno.test("parseSpawnAgentArgs requires prompt and clamps maxSteps", () => {
   equal(normalizeSubagentSteps(7), 7);
 });
 
-Deno.test("spawn_agent rejects nested depth and Cursor parent", async () => {
+Deno.test("spawn_agent rejects nested depth", async () => {
   const nested = makeParent("/tmp", { parentRunId: "parent" });
   const nestedResult = JSON.parse(
     await runSpawnAgent(nested, { prompt: "hi" }, {
@@ -91,16 +84,6 @@ Deno.test("spawn_agent rejects nested depth and Cursor parent", async () => {
   );
   equal(typeof nestedResult.error, "string");
   equal(String(nestedResult.error).includes("depth"), true);
-
-  const cursor = makeParent("/tmp", { provider: CURSOR_PROVIDER });
-  const cursorResult = JSON.parse(
-    await runSpawnAgent(cursor, { prompt: "hi" }, {
-      deferReview: true,
-      disabledTools: new Set(),
-    }),
-  );
-  equal(typeof cursorResult.error, "string");
-  equal(String(cursorResult.error).toLowerCase().includes("cursor"), true);
 });
 
 Deno.test("spawn_agent enforces max concurrent children", async () => {

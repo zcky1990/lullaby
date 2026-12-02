@@ -27,7 +27,7 @@ hanya memakai pesan user terakhir sebagai delta.
 
 | Mode      | Tools                                                                       | Tujuan                                |
 | --------- | --------------------------------------------------------------------------- | ------------------------------------- |
-| **Plan**  | `use_skill`, `spawn_agent` (non-Cursor), doc/ticket reads, MCP (`mcp_*`)     | Rencana + baca konteks (tanpa mutate file/doc/ticket app) |
+| **Plan**  | `use_skill`, `spawn_agent`, doc/ticket reads, MCP (`mcp_*`)                 | Rencana + baca konteks (tanpa mutate file/doc/ticket app) |
 | **Build** | Plan tools + file tools + doc/ticket write/sync + MCP                       | Kerja di workspace + docs/tickets + MCP |
 
 Mode disimpan di localStorage (`rnd.chatMode:v1`).
@@ -43,19 +43,18 @@ Mode disimpan di localStorage (`rnd.chatMode:v1`).
 - `create_ticket` selalu menulis ke SQLite lokal (bukan langsung ke board remote)
 - Mutasi doc/ticket langsung diterapkan (tidak lewat Review tab; Review hanya `write_file`)
 - `use_skill` memuat body `SKILL.md` (progressive disclosure)
-- **`spawn_agent`** (chat interaktif, provider non-Cursor): delegasi sub-tugas ke child agent
-  depth 1 (`src/server/chat/subagent.ts`). Args: `prompt` (wajib), opsional `mode`, `roleId`,
+- **`spawn_agent`** (chat interaktif): delegasi sub-tugas ke child agent depth 1
+  (`src/server/chat/subagent.ts`). Args: `prompt` (wajib), opsional `mode`, `roleId`,
   `skillName`, `maxSteps` (default 20, max 50). Maks 3 subagent per parent run. Child tidak
   mendapat `spawn_agent` lagi. `write_file` child auto-apply dan digabung ke
   `pendingChanges`/Review parent. Workflow `action: agent` / headless **tidak** expose tool ini.
-  Provider Cursor memakai tool `task` bawaan SDK.
 - **MCP** (`src/server/chat/mcp-tools.ts`): jika master switch on, mode default **progressive**
   — system prompt hanya daftar nama server; agent memakai `list_mcp_tools` lalu
   `call_mcp_tool` saat dibutuhkan (spawn server hanya saat tool itu dipanggil). Toggle
   **Inject all tools into chat** (`mcp_inject_chat`) mengekspos semua tool sebagai
   `mcp_<server>_<tool>` di awal chat. Disable per-tool: `serverId:toolName`
   (`mcp_disabled_tools`). Eksekusi: `tools/call` (`src/server/mcp.ts`). Cache `tools/list`
-  ~60s. Provider **Cursor SDK** mengabaikan tool OpenAI-style ini.
+  ~60s.
 - Loop tool default **unlimited** (seperti OpenCode). Opsional batas di Global Settings →
   Tools (`chat_max_steps`); langkah terakhir = text-only + ringkasan. Workflow
   `action: agent` memakai `max_steps` opsional (default juga unlimited)
@@ -123,72 +122,13 @@ jelas di tab Review.
 
 Tests: `test/chat-run-persist.test.ts` (persist, rehidrasi, run terputus).
 
-## Cursor SDK provider
+## Cursor SDK provider (removed)
 
-Provider LLM dengan `provider: cursor` memakai `@cursor/sdk` (lihat `src/server/chat/cursor.ts`).
-Di runtime Deno, app memakai transport Node (`connect-node` / `node:http2`) — Deno `fetch`
-tidak mendukung streaming request body untuk local agent bidi. **Jangan** pakai HTTP/1.1
-(`useHttp1ForAgent`): jalur `node:https` SDK gagal di Deno dengan `write EPERM`. Lihat
-`cursor-sdk.ts`.
-Progres streaming datang dari `agent.send(message, { mode, onDelta })` (`sendCursorPrompt`);
-`mode`/`onDelta` **harus** di argumen kedua — di dalam `message` keduanya diabaikan SDK.
-Setiap fase dibatasi `runCursorPhase` (timeout + sinyal Stop): `Agent.create`/`resume` 120s,
-`send` 180s, `wait` wall-clock 15 menit (tanpa drain `stream()` paralel). Fase yang
-ditinggalkan dibersihkan bila selesai terlambat (agent ditutup, run dibatalkan).
-Konfigurasi tetap lewat Global Settings → LLM Providers:
-
-- `apiKey`: Cursor API key (disimpan di `llm_providers.api_key`).
-- `model`: mis. `composer-2`.
-- `baseUrl`: tidak dipakai.
-- `provider`: `cursor`.
-
-### ripgrep (wajib untuk local agent)
-
-SDK menolak menjalankan tool `grep`/`glob` dengan error
-`{"message":"Ripgrep path not configured. Call configureRipgrepPath() at startup."}` sampai app
-memberi tahu lokasi binary `rg`. `src/server/chat/ripgrep.ts` menyelesaikannya sekali saat
-`loadCursorSdk()` (sebelum `Agent.create`):
-
-1. env `CURSOR_RIPGREP_PATH` / `RIPGREP_PATH`,
-2. setiap direktori di `PATH`,
-3. lokasi umum (`~/.cargo/bin`, `~/.local/bin`, Homebrew, `/usr/bin`, …),
-4. binary yang mungkin dibundel di sekitar paket `@cursor/sdk`.
-
-Hasilnya dikirim lewat `configureRipgrepPath()` (dicari otomatis di export SDK) **dan** sebagai
-`local.ripgrepPath` pada `configureCursorSdk()`. Bila tidak ada `rg`, app menulis warning ke log dan
-error chat diterjemahkan menjadi saran instalasi (`rewriteCursorTransportError`). Tests:
-`test/ripgrep.test.ts`.
-
-Katalog model dari `Cursor.models.list` disimpan di `llm_providers.config.cursorModels` (plus
-`cursorModelsUpdatedAt`). Sync katalog berjalan di background setelah listen (`bootstrapBackground`)
-dan di-skip bila cache masih segar (&lt; 24 jam). Create/update provider dan
-`POST /api/llm/cursor/models` (dengan `providerId`) juga menyimpan ulang katalog.
-
-Setiap sesi chat menyimpan `chat_sessions.cursor_agent_id` (SDK agent id). Turn pertama memakai
-`Agent.create`; turn berikutnya `Agent.resume` (local: fallback create bila resume gagal; cloud
-`bc-…`: error jika resume gagal — tidak dibuat ulang sebagai local). Hanya pesan user terbaru
-(+ gambar) yang dikirim saat resume; create pertama menyertakan catatan runtime/system singkat.
-Mode Plan memakai tool tanpa `edit` dan `mode: "plan"`.
-
-**Local agents** memakai `local.cwd = projects.workspace_path` (cwd asli, sama dengan Cursor IDE)
-plus `settingSources: ["project"]` agar rules workspace ikut terbaca. Sebelum Build, app
-menyimpan snapshot file; setelah run, diff → `write_file` sintetis → **Review**, lalu workspace
-di-revert ke snapshot sehingga IDE↔app bisa resume agent yang sama tanpa temp copy. **Cloud
-agents** (`bc-…`) di-resume tanpa menulis Review lokal (edit di VM Cursor).
-
-Setelah run sukses, transcript `run.conversation()` disinkronkan ke `chat_messages` (assistant
-baru saja; dedupe). Test koneksi memakai `Cursor.models.list`.
-
-### Import riwayat Cursor
-
-`GET /api/projects/:id/chat/sessions` (bila ada provider Cursor + API key):
-
-1. `Agent.list({ runtime: "local", cwd: workspace })` — agent IDE/app di folder project
-2. `Agent.list({ runtime: "cloud", apiKey })` — cloud agents (`bc-…`), judul diprefix `Cloud ·`
-
-Upsert `source: "cursor"` (satu sesi per `cursor_agent_id`). Sidebar badge **Cursor**. Membuka
-sesi kosong menghidrasi via `Agent.messages.list` / `listRuns` + `conversation()` (cloud pakai
-`apiKey`).
+Provider type `cursor` / `@cursor/sdk` telah dihapus dari app. Chat memakai provider
+OpenAI-compatible saja. Kolom legacy di DB (`chat_sessions.source`, `cursor_agent_id`,
+`hidden_cursor_agents`) boleh tetap ada untuk sesi lama; UI hanya menampilkan badge
+**Cursor** read-only bila `session.source === "cursor"`. Tidak ada sync model, import
+agent, atau `POST /api/llm/cursor/models`.
 
 ## Skills
 

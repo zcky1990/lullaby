@@ -6,7 +6,7 @@ export const settingsAdvanced: MessageDict = {
   "settings.mcp.descriptionPrefix":
     "Global MCP servers (Model Context Protocol). By default the agent only sees server names and may call list_mcp_tools / call_mcp_tool when needed. Eager inject exposes every tool as",
   "settings.mcp.descriptionSuffix":
-    "(except the Cursor SDK provider). Disable tools individually below after refreshing tools.",
+    "Disable tools individually below after refreshing tools.",
   "settings.mcp.serverCount": "{count} server",
   "settings.mcp.globalOn": "MCP enabled",
   "settings.mcp.globalOff": "MCP disabled",

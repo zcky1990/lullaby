@@ -44,7 +44,6 @@ import {
   type ChatResponse,
   type ChatSession,
   type ChatStep,
-  type CursorModel,
   type LlmProvider,
   type PendingFileChange,
   type Role,
@@ -72,6 +71,7 @@ import {
 } from "@/lib/chat-drag";
 import { describeDeferredReview, readDeferredReview } from "@/lib/chat-review";
 import { fetchProjectChatReview } from "@/lib/chat-review-api";
+import { shouldApplyChatSessionLoad } from "@/lib/chat-sessions-load";
 import { useEventSubscription } from "@/lib/events-provider";
 import { CHAT_RESPONSE_EVENT, dispatchChangesApplied, dispatchReview } from "@/lib/review-events";
 import {
@@ -119,7 +119,6 @@ const CHAT_WIDTH_KEY = "rnd.chatWidth:v1";
 const CHAT_MIN_WIDTH = 280;
 const CHAT_MAX_WIDTH = 720;
 const CHAT_DEFAULT_WIDTH = 384;
-const CURSOR_VALUE_SEP = "::";
 
 function readChatWidth(): number {
   try {
@@ -201,10 +200,6 @@ export function ChatSidebar({
   hidden,
 }: Props) {
   const [providerId, setProviderId] = useState(providers[0]?.id ?? "");
-  const [cursorModelsByProvider, setCursorModelsByProvider] = useState<
-    Record<string, CursorModel[]>
-  >({});
-  const [cursorModelId, setCursorModelId] = useState("");
   const [variant, setVariant] = useState("medium");
   const [roleId, setRoleId] = useState<string | null>(() => {
     try {
@@ -222,7 +217,10 @@ export function ChatSidebar({
   });
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [sessions, setSessions] = useState<ChatSession[]>([]);
+  const [sessionsLoading, setSessionsLoading] = useState(false);
   const [entries, setEntries] = useState<ChatEntry[]>([]);
+  const projectIdRef = useRef(projectId);
+  projectIdRef.current = projectId;
   const [attachments, setAttachments] = useState<AttachmentDraft[]>([]);
   const [dragging, setDragging] = useState(false);
   const [contextLoading, setContextLoading] = useState(false);
@@ -305,86 +303,6 @@ export function ChatSidebar({
     if (!providerId && providers[0]) setProviderId(providers[0].id);
   }, [providers, providerId]);
 
-  const activeProvider = providers.find((provider) => provider.id === providerId) ?? null;
-  const cursorModels = activeProvider?.provider === "cursor"
-    ? (cursorModelsByProvider[activeProvider.id] ?? activeProvider.models ?? [])
-    : [];
-
-  const providerSelectValue = activeProvider?.provider === "cursor" && cursorModelId
-    ? `${providerId}${CURSOR_VALUE_SEP}${cursorModelId}`
-    : providerId;
-
-  const selectProviderValue = (value: string) => {
-    const sep = value.indexOf(CURSOR_VALUE_SEP);
-    if (sep >= 0) {
-      setProviderId(value.slice(0, sep));
-      setCursorModelId(value.slice(sep + CURSOR_VALUE_SEP.length));
-      return;
-    }
-    setProviderId(value);
-    setCursorModelId("");
-  };
-
-  useEffect(() => {
-    let cancelled = false;
-    const cursorProviders = providers.filter((provider) => provider.provider === "cursor");
-    if (cursorProviders.length === 0) {
-      setCursorModelsByProvider({});
-      setCursorModelId("");
-      return;
-    }
-
-    const next: Record<string, CursorModel[]> = {};
-    for (const provider of cursorProviders) {
-      if (provider.models?.length) next[provider.id] = provider.models;
-    }
-    setCursorModelsByProvider((current) => ({ ...current, ...next }));
-
-    void Promise.all(
-      cursorProviders
-        .filter((provider) => !provider.models?.length)
-        .map(async (provider) => {
-          try {
-            const res = await api.listCursorModels({ providerId: provider.id });
-            if (!cancelled) {
-              setCursorModelsByProvider((current) => ({
-                ...current,
-                [provider.id]: res.models,
-              }));
-            }
-          } catch {
-            if (!cancelled) {
-              setCursorModelsByProvider((current) => ({
-                ...current,
-                [provider.id]: current[provider.id] ?? [],
-              }));
-            }
-          }
-        }),
-    );
-
-    return () => {
-      cancelled = true;
-    };
-  }, [providers]);
-
-  useEffect(() => {
-    if (activeProvider?.provider !== "cursor") {
-      setCursorModelId("");
-      return;
-    }
-    setCursorModelId((current) => {
-      if (current && cursorModels.some((model) => model.id === current)) return current;
-      if (
-        activeProvider.model &&
-        cursorModels.some((model) => model.id === activeProvider.model)
-      ) {
-        return activeProvider.model;
-      }
-      return cursorModels[0]?.id ?? "";
-    });
-  }, [activeProvider, cursorModels]);
-
   const activeRole = roles.find((role) => role.id === roleId) ?? null;
   const roleProviderId =
     activeRole?.providerId && providers.some((provider) => provider.id === activeRole.providerId)
@@ -429,17 +347,25 @@ export function ChatSidebar({
   }, []);
 
   const refreshSessions = useCallback(async () => {
-    if (!projectId) {
+    const id = projectIdRef.current;
+    if (!id) {
       setSessions([]);
+      setSessionsLoading(false);
       return;
     }
+    setSessionsLoading(true);
     try {
-      const result = await api.listChatSessions(projectId);
+      const result = await api.listChatSessions(id);
+      // Abaikan respons usang bila project sudah berganti saat request jalan.
+      if (!shouldApplyChatSessionLoad(id, projectIdRef.current)) return;
       setSessions(result.sessions);
     } catch {
-      // ignore
+      if (!shouldApplyChatSessionLoad(id, projectIdRef.current)) return;
+      // Jangan kosongkan daftar yang sudah tampil pada refresh gagal (mis. setelah kirim).
+    } finally {
+      if (shouldApplyChatSessionLoad(id, projectIdRef.current)) setSessionsLoading(false);
     }
-  }, [projectId]);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -496,6 +422,7 @@ export function ChatSidebar({
   };
 
   useEffect(() => {
+    let cancelled = false;
     setSessionId(null);
     setEntries([]);
     setAttachments([]);
@@ -503,9 +430,41 @@ export function ChatSidebar({
     setReviewOffer(null);
     setSteps([]);
     setError(undefined);
+    setSessions([]);
     dispatchReview(null, null);
-    refreshSessions().catch(console.error);
-  }, [projectId, refreshSessions]);
+
+    if (!projectId) {
+      setSessionsLoading(false);
+      return;
+    }
+
+    setSessionsLoading(true);
+    const loadId = projectId;
+    const load = async (attempt: number): Promise<void> => {
+      try {
+        const result = await api.listChatSessions(loadId);
+        if (!shouldApplyChatSessionLoad(loadId, projectIdRef.current, cancelled)) return;
+        setSessions(result.sessions);
+        setSessionsLoading(false);
+      } catch (error) {
+        if (!shouldApplyChatSessionLoad(loadId, projectIdRef.current, cancelled)) return;
+        // Satu retry singkat: race/timeout di server kadang gagal sekali.
+        if (attempt < 1) {
+          await new Promise((resolve) => setTimeout(resolve, 400));
+          if (!shouldApplyChatSessionLoad(loadId, projectIdRef.current, cancelled)) return;
+          return load(attempt + 1);
+        }
+        console.error(error);
+        setSessions([]);
+        setSessionsLoading(false);
+      }
+    };
+    void load(0);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -745,8 +704,6 @@ export function ChatSidebar({
   sendingRef.current = sending;
   const pendingRef = useRef(pending);
   pendingRef.current = pending;
-  const projectIdRef = useRef(projectId);
-  projectIdRef.current = projectId;
   const providersRef = useRef(providers);
   providersRef.current = providers;
   const providerIdRef = useRef(providerId);
@@ -1033,7 +990,6 @@ export function ChatSidebar({
     try {
       const response = await api.chatStream(projectId, {
         providerId: providerId || undefined,
-        model: activeProvider?.provider === "cursor" ? cursorModelId || undefined : undefined,
         sessionId: sessionId ?? undefined,
         roleId: roleId ?? undefined,
         skillName,
@@ -1102,8 +1058,10 @@ export function ChatSidebar({
       return;
     }
     if (!projectId) return;
+    const loadId = projectId;
     try {
-      const detail = await api.getChatSession(projectId, value);
+      const detail = await api.getChatSession(loadId, value);
+      if (!shouldApplyChatSessionLoad(loadId, projectIdRef.current)) return;
       setSessionId(value);
       setEntries(
         detail.messages.map((message) => ({
@@ -1118,6 +1076,7 @@ export function ChatSidebar({
       resetSteps();
       setError(undefined);
     } catch (e) {
+      if (!shouldApplyChatSessionLoad(loadId, projectIdRef.current)) return;
       setError((e as Error).message);
     }
   };
@@ -1196,9 +1155,21 @@ export function ChatSidebar({
 
       <div className="flex items-center justify-between gap-3 border-b py-2 max-h-[35px] h-[35px] px-2">
         <div className="flex items-center justify-between gap-1 w-full">
-          <Select value={sessionId ?? "new"} onValueChange={selectSession} disabled={!!pending}>
-            <SelectTrigger size="sm" className="h-7 min-w-0 flex-1 border-0 bg-transparent px-1 text-xs shadow-none focus-visible:ring-0 data-[size=sm]:h-7" aria-label="Sesi chat">
-              <SelectValue placeholder="Chat baru" className="text-xs"/>
+          <Select
+            value={sessionId ?? "new"}
+            onValueChange={selectSession}
+            disabled={!!pending || sessionsLoading}
+          >
+            <SelectTrigger
+              size="sm"
+              className="h-7 min-w-0 flex-1 border-0 bg-transparent px-1 text-xs shadow-none focus-visible:ring-0 data-[size=sm]:h-7"
+              aria-label="Sesi chat"
+              aria-busy={sessionsLoading || undefined}
+            >
+              <SelectValue
+                placeholder={sessionsLoading ? "Memuat sesi…" : "Chat baru"}
+                className="text-xs"
+              />
             </SelectTrigger>
             <SelectContent>
               <SelectGroup>
@@ -1517,8 +1488,8 @@ export function ChatSidebar({
               </SelectContent>
             </Select>
             <Select
-              value={providerSelectValue}
-              onValueChange={selectProviderValue}
+              value={providerId || undefined}
+              onValueChange={setProviderId}
               disabled={providers.length === 0 || !!pending || !!roleProviderId}
             >
               <SelectTrigger
@@ -1530,42 +1501,14 @@ export function ChatSidebar({
                 <SelectValue placeholder="Provider" />
               </SelectTrigger>
               <SelectContent className="min-w-[14rem]">
-                {providers.map((provider) => {
-                  if (provider.provider === "cursor") {
-                    const models = cursorModelsByProvider[provider.id] ??
-                      provider.models ?? [];
-                    return (
-                      <SelectGroup key={provider.id}>
-                        <SelectLabel className="text-xs">{provider.name}</SelectLabel>
-                        {models.length > 0
-                          ? models.map((model) => (
-                            <SelectItem
-                              key={`${provider.id}${CURSOR_VALUE_SEP}${model.id}`}
-                              value={`${provider.id}${CURSOR_VALUE_SEP}${model.id}`}
-                              className="text-xs"
-                            >
-                              {model.name === model.id
-                                ? model.id
-                                : `${model.name} (${model.id})`}
-                            </SelectItem>
-                          ))
-                          : (
-                            <SelectItem value={provider.id} disabled className="text-xs">
-                              Memuat model…
-                            </SelectItem>
-                          )}
-                      </SelectGroup>
-                    );
-                  }
-                  return (
-                    <SelectGroup key={provider.id}>
-                      <SelectLabel className="text-xs">{provider.name}</SelectLabel>
-                      <SelectItem value={provider.id} className="text-xs">
-                        {provider.model ? provider.model : provider.name}
-                      </SelectItem>
-                    </SelectGroup>
-                  );
-                })}
+                {providers.map((provider) => (
+                  <SelectGroup key={provider.id}>
+                    <SelectLabel className="text-xs">{provider.name}</SelectLabel>
+                    <SelectItem value={provider.id} className="text-xs">
+                      {provider.model ? provider.model : provider.name}
+                    </SelectItem>
+                  </SelectGroup>
+                ))}
               </SelectContent>
             </Select>
             <Select value={variant} onValueChange={setVariant} disabled={!!pending}>

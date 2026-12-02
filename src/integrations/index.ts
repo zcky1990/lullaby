@@ -16,7 +16,6 @@ import { testGithub } from "./github.ts";
 import { request, type TestResult, truncate } from "./http.ts";
 import { testJira } from "./jira.ts";
 import { testNotion } from "./notion.ts";
-import { testCursor } from "../server/chat/cursor.ts";
 
 const optionalBaseUrl = z.preprocess(
   (value) => (value === "" || value == null ? undefined : value),
@@ -57,23 +56,11 @@ async function testLlm(cfg: z.infer<typeof LlmConfig>): Promise<TestResult> {
     }
   }
   if ((cfg.provider ?? "openai").toLowerCase() === "cursor") {
-    if (!apiKey) {
-      return { ok: false, message: "Cursor API key belum diisi.", latencyMs: elapsed() };
-    }
-    try {
-      const result = await testCursor(apiKey);
-      return {
-        ok: result.ok,
-        message: result.message,
-        latencyMs: elapsed(),
-      };
-    } catch (error) {
-      return {
-        ok: false,
-        message: `Cursor SDK error: ${(error as Error).message}`,
-        latencyMs: elapsed(),
-      };
-    }
+    return {
+      ok: false,
+      message: "Provider Cursor SDK telah dihapus. Gunakan OpenAI, Anthropic, atau provider OpenAI-compatible.",
+      latencyMs: elapsed(),
+    };
   }
   if (!cfg.baseUrl) {
     return { ok: false, message: "Base URL provider LLM belum diisi.", latencyMs: elapsed() };

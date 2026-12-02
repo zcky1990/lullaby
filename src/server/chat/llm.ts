@@ -1,22 +1,18 @@
 import type { LlmProviderRow } from "../../db/db.ts";
 import { request } from "../../integrations/http.ts";
-import {
-  completeCursor,
-  type CursorCompleteOptions,
-  type CursorCompleteResult,
-  type CursorConversationMessage,
-} from "./cursor.ts";
 import type { ChatAttachment, ChatTurn, ToolCall, ToolDef } from "./types.ts";
 
-export type { CursorConversationMessage };
-
-export interface CompleteOptions extends CursorCompleteOptions {}
+export interface CompleteOptions {
+  workspace?: string | null;
+  signal?: AbortSignal;
+  model?: string;
+  temperature?: number;
+  maxTokens?: number;
+}
 
 export interface CompleteResult {
   text: string;
   toolCalls: ToolCall[];
-  cursorAgentId?: string;
-  conversation?: CursorConversationMessage[];
 }
 
 function asCompleteOptions(
@@ -258,7 +254,7 @@ export function complete(
   const type = (provider.provider || "openai").toLowerCase();
   const options = asCompleteOptions(workspaceOrOptions);
   if (type === "cursor") {
-    return completeCursor(provider, turns, options) as Promise<CursorCompleteResult>;
+    throw new Error("Cursor SDK provider telah dihapus. Gunakan provider OpenAI/Anthropic.");
   }
   return type === "anthropic"
     ? completeAnthropic(provider, turns, tools, temperature, maxTokens, options.signal)

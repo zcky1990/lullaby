@@ -90,7 +90,7 @@ local run means a green PR.
   `docmost-api`, `jira-api`, `confluence-api`, and `clickup-api` into the global skills dir (guarded
   by `app_settings.skills_defaults_installed`). Chat injects the skill list into the system prompt
   and exposes a read-only `use_skill` tool (progressive disclosure; allowed in Plan mode).
-  Interactive chat (non-Cursor) also exposes `spawn_agent` for depth-1 child agents
+  Interactive chat also exposes `spawn_agent` for depth-1 child agents
   (`src/server/chat/subagent.ts`); child writes merge into the parent Review queue;
   headless/workflow agents do not get this tool. After each successful Build run that used tools,
   `src/server/chat/skill-learn.ts` writes a deterministic project skill. Chat composer supports
@@ -132,18 +132,11 @@ local run means a green PR.
   request/first provider) and prepends the persona to the system prompt. UI: Global Settings → Roles
   and a role selector in the chat composer (model select locks when the role has a provider).
 - **LLM providers are global**: `llm_providers` has no `project_id` (existing per-project rows are
-  migrated into the global table at startup). Provider type `cursor` uses `@cursor/sdk`
-  (`src/server/chat/cursor.ts`): local agents run in `projects.workspace_path` (same cwd as the
-  Cursor IDE) with read/grep/glob/ls/edit/task (shell/delete disabled); a pre-run file snapshot is
-  diffed then reverted so changes become synthetic `write_file` Review hunks. The SDK needs the
-  `ripgrep` binary path at startup (`Ripgrep path not configured`) — `src/server/chat/ripgrep.ts`
-  resolves it (env `CURSOR_RIPGREP_PATH`/`RIPGREP_PATH`, `PATH`, common install dirs, SDK-adjacent
-  binaries) and calls `configureRipgrepPath()` / `configureCursorSdk({ local: { ripgrepPath } })`
-  from `loadCursorSdk()`. Cloud agents (`bc-…`) are imported/resumed for chat history (no local
-  Review). API key lives in `llm_providers.api_key`; model e.g. `composer-2`. Project Settings no
-  longer manages them; Global Settings → LLM Providers does, via `GET/POST /api/llm` and
-  `PUT/DELETE /api/llm/:id`. Chat and `generateTicketsFromDocument` resolve providers from the
-  global list.
+  migrated into the global table at startup). OpenAI-compatible HTTP providers only (the former
+  Cursor SDK provider type was removed; legacy `chat_sessions.source` / `cursor_agent_id` columns
+  may still exist). API key lives in `llm_providers.api_key`. Project Settings no longer manages
+  them; Global Settings → LLM Providers does, via `GET/POST /api/llm` and `PUT/DELETE /api/llm/:id`.
+  Chat and `generateTicketsFromDocument` resolve providers from the global list.
 - **Workflows**: definitions are YAML files in `<workspace>/.workflows/<slug>.yaml` (fallback
   `appDataDir()/<project-slug>/workflows`), parsed with `@std/yaml` + Zod
   (`src/server/workflow/parse.ts`), stored/validated via `store.ts`, and executed by `runner.ts`
@@ -162,8 +155,7 @@ local run means a green PR.
   plus `mcp_enabled`, `mcp_inject_chat` (default off = progressive), and `mcp_disabled_tools`.
   Progressive chat exposes `list_mcp_tools` + `call_mcp_tool` and lists server names in the system
   prompt; inject-on exposes every tool as `mcp_<server>_<tool>` (`src/server/chat/mcp-tools.ts`).
-  `POST /api/settings/mcp/tools` runs `initialize` + `tools/list` (`src/server/mcp.ts`). Cursor SDK
-  uses its own tools instead.
+  `POST /api/settings/mcp/tools` runs `initialize` + `tools/list` (`src/server/mcp.ts`).
 - **Automation**: global `auto_build_on_in_progress` in `app_settings` (GET/PUT
   `/api/settings/automation`). UI: Global Settings → Automation. When on, Kanban To Do → In Progress
   opens Chat Build with a ticket prompt (`docs/automation.md`).

@@ -4,7 +4,6 @@ import { ensureApiClientTables } from "../db/api-client.ts";
 import { migratePlaintextSecrets } from "../secrets/migrate.ts";
 import { readChatToolsSettings } from "../server/chat/settings.ts";
 import { rehydrateChatRuns } from "../server/chat/persist.ts";
-import { syncConfiguredCursorModels } from "../server/chat/cursor-models.ts";
 import { installDefaultSkills } from "../server/skills.ts";
 import { startWorkflowScheduler } from "../server/workflow/scheduler.ts";
 import { log } from "./logger.ts";
@@ -58,16 +57,6 @@ export async function bootstrap(): Promise<void> {
 
 /** Non-blocking work that must not delay first paint / listen. */
 export function bootstrapBackground(): void {
-  void (async () => {
-    try {
-      const synced = await syncConfiguredCursorModels();
-      if (synced > 0) {
-        log.info("synced cursor models", { providers: synced });
-      }
-    } catch (error) {
-      log.warn("cursor model sync skipped", { error: String(error) });
-    }
-  })();
   void (async () => {
     try {
       const { listProjects } = await import("../db/db.ts");

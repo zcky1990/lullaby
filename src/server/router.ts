@@ -43,7 +43,6 @@ import {
 } from "../config/schema.ts";
 import { log } from "../core/logger.ts";
 import {
-  appendChatMessage,
   createLocalTicket,
   createProject,
   deleteChatSession,
@@ -70,14 +69,8 @@ import {
   recentEvents,
   updateLocalTicket,
   updateProject,
-  upsertImportedCursorSession,
   upsertIntegration,
 } from "../db/db.ts";
-import {
-  hydrateCursorConversation,
-  listCloudCursorAgents,
-  listLocalCursorAgents,
-} from "./chat/cursor.ts";
 import {
   createLocalDocument,
   listLocalDocuments,
@@ -169,7 +162,6 @@ import {
 import {
   createLlmHandler,
   deleteLlmHandler,
-  listCursorModelsHandler,
   listLlmHandler,
   updateLlmHandler,
 } from "./routes/llm.ts";
@@ -664,62 +656,9 @@ function parseChanges(value: string | null): unknown[] {
   }
 }
 
-async function findCursorLlmProvider() {
-  const providers = await listLlmProviders();
-  return providers.find((provider) =>
-    (provider.provider || "").toLowerCase() === "cursor" && !!provider.api_key?.trim()
-  ) ?? null;
-}
-
-async function importCursorAgentsIntoSessions(
-  projectId: string,
-  workspacePath: string | null,
-  apiKey: string,
-): Promise<void> {
-  const imported: Array<{
-    agentId: string;
-    name: string;
-    summary: string;
-    lastModified: number;
-    runtime: "local" | "cloud";
-  }> = [];
-  if (workspacePath?.trim()) {
-    try {
-      imported.push(...await listLocalCursorAgents(workspacePath.trim(), 40));
-    } catch (error) {
-      log.debug("cursor local agent import failed", { error: String(error), projectId });
-    }
-  }
-  try {
-    imported.push(...await listCloudCursorAgents(apiKey, 40));
-  } catch (error) {
-    log.debug("cursor cloud agent import failed", { error: String(error), projectId });
-  }
-  for (const agent of imported) {
-    const base = agent.name || agent.summary || agent.agentId;
-    const title = agent.runtime === "cloud" && !base.toLowerCase().includes("cloud")
-      ? `Cloud · ${base}`
-      : base;
-    await upsertImportedCursorSession({
-      projectId,
-      cursorAgentId: agent.agentId,
-      title,
-      updatedAtMs: agent.lastModified,
-    });
-  }
-}
-
 async function listChatSessionsHandler(projectId: string): Promise<Response> {
   const project = await getProject(projectId);
   if (!project) return json({ error: "project_not_found" }, 404);
-  const cursorProvider = await findCursorLlmProvider();
-  if (cursorProvider?.api_key?.trim()) {
-    await importCursorAgentsIntoSessions(
-      projectId,
-      project.workspace_path,
-      cursorProvider.api_key.trim(),
-    );
-  }
   const sessions = (await listChatSessions(projectId)).map((session) => ({
     id: session.id,
     title: session.title,
@@ -735,26 +674,7 @@ async function getChatSessionHandler(projectId: string, sessionId: string): Prom
   if (!session || session.project_id !== projectId) {
     return json({ error: "session_not_found" }, 404);
   }
-  let stored = await listChatMessages(session.id);
-  const visible = stored.filter((message) =>
-    message.role === "user" || message.role === "assistant"
-  );
-  if (session.cursor_agent_id && visible.length === 0) {
-    const project = await getProject(projectId);
-    const cursorProvider = await findCursorLlmProvider();
-    try {
-      const conversation = await hydrateCursorConversation(session.cursor_agent_id, {
-        cwd: project?.workspace_path ?? null,
-        apiKey: cursorProvider?.api_key ?? null,
-      });
-      for (const message of conversation) {
-        await appendChatMessage(session.id, message.role, message.content, []);
-      }
-      if (conversation.length) stored = await listChatMessages(session.id);
-    } catch (error) {
-      log.debug("cursor session hydrate failed", { error: String(error), sessionId });
-    }
-  }
+  const stored = await listChatMessages(session.id);
   const messages = stored
     .filter((message) => message.role === "user" || message.role === "assistant")
     .map((message) => ({
@@ -2203,10 +2123,6 @@ export async function handleRequest(req: Request): Promise<Response> {
     if (pathname === "/api/llm") {
       if (method === "GET") return await listLlmHandler();
       if (method === "POST") return await createLlmHandler(req);
-    }
-
-    if (pathname === "/api/llm/cursor/models" && method === "POST") {
-      return await listCursorModelsHandler(req);
     }
 
     const llmItem = pathname.match(/^\/api\/llm\/([^/]+)$/);

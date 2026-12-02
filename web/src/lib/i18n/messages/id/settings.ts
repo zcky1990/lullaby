@@ -107,28 +107,14 @@ export const settings: MessageDict = {
   "settings.llm.newProvider": "Provider baru",
 
   // LlmProviderForm
-  "settings.llm.form.kind": "Jenis provider",
-  "settings.llm.form.kindCustom": "Custom (OpenAI-compatible)",
-  "settings.llm.form.kindCursor": "Cursor SDK",
   "settings.llm.form.mode": "Mode",
-  "settings.llm.form.apiKey": "API Key",
-  "settings.llm.form.model": "Model (dari Cursor SDK)",
   "settings.llm.form.savedPlaceholder": "Tersimpan — isi untuk mengganti",
-  "settings.llm.form.cursorKeyPlaceholder": "Cursor API key",
-  "settings.llm.form.loadingModels": "Memuat model…",
-  "settings.llm.form.needKey": "Isi API key dulu",
-  "settings.llm.form.selectModel": "Pilih model",
-  "settings.llm.form.modelsError": "Gagal memuat model: {message}",
-  "settings.llm.form.modelsCount": "{count} model tersedia.",
-  "settings.llm.form.cursorHint":
-    "Cursor SDK memakai API key Cursor. Agent boleh membaca dan mengedit workspace; edit dijalankan pada salinan sementara lalu masuk ke Review aplikasi. Shell/delete dinonaktifkan.",
   "settings.llm.form.testConnection": "Test Connection",
   "settings.llm.form.confirmDelete": "Hapus provider ini?",
 
   // LlmProviderModelSelect
   "settings.llm.model.aria": "Pilih provider / model",
   "settings.llm.model.placeholder": "Provider",
-  "settings.llm.model.loading": "Memuat model…",
 
   // RolesSettings
   "settings.roles.title": "Roles",

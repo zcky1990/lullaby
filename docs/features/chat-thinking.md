@@ -5,9 +5,9 @@ Chat agent memancarkan langkah (`chat.step`) dengan lima `kind`:
 (`src/server/chat/types.ts`, emitter di `src/server/chat/steps.ts`).
 
 Sebelumnya semua langkah dirender rata di satu kotak. Langkah `thinking` berisi teks delta
-model yang terus bertambah (lihat `createCursorProgress` di `agent.ts`, yang mengirim
-`detail` bergeser ±240 karakter setiap ≥200 ms), jadi kotak itu memanjang dan mendorong
-langkah tool/approval keluar dari layar saat streaming.
+model yang terus bertambah (emitter di `agent.ts` mengirim `detail` bergeser ±240 karakter
+setiap ≥200 ms), jadi kotak itu memanjang dan mendorong langkah tool/approval keluar dari
+layar saat streaming.
 
 ## Perilaku sekarang
 
@@ -62,5 +62,5 @@ disclosure, batas tinggi, dan `memo` tidak hilang saat refactor.
 ## Mencolokkan provider
 
 Bila ingin langkah berpikir lebih detail, tambahkan `detail` pada `emitChatStep(...)` dengan
-`kind: "thinking"` di provider terkait (mis. `cursor.ts`); UI tidak perlu diubah — teks baru
+`kind: "thinking"` di jalur chat (`agent.ts` / LLM HTTP); UI tidak perlu diubah — teks baru
 otomatis muncul di dalam panel collapsible.

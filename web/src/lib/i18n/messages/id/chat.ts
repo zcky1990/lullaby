@@ -92,7 +92,6 @@ export const chat: MessageDict = {
   "chat.composer.providerAria": "Pilih provider / model",
   "chat.composer.providerPlaceholder": "Provider",
   "chat.composer.providerLocked": "Provider ditentukan oleh role",
-  "chat.composer.modelsLoading": "Memuat model…",
   "chat.composer.variantAria": "Variant model",
   "chat.composer.variantPlaceholder": "Variant",
   "chat.composer.followSkill": "Ikuti skill /{skill}.",

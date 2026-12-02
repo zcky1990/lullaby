@@ -6,7 +6,7 @@ export const settingsAdvanced: MessageDict = {
   "settings.mcp.descriptionPrefix":
     "Server MCP global (Model Context Protocol). Default: agent hanya melihat nama server dan boleh memanggil list_mcp_tools / call_mcp_tool jika perlu. Inject penuh mengekspos setiap tool sebagai",
   "settings.mcp.descriptionSuffix":
-    "(kecuali provider Cursor SDK). Nonaktifkan per-tool di bawah setelah Refresh tools.",
+    "Nonaktifkan per-tool di bawah setelah Refresh tools.",
   "settings.mcp.serverCount": "{count} server",
   "settings.mcp.globalOn": "MCP aktif",
   "settings.mcp.globalOff": "MCP nonaktif",

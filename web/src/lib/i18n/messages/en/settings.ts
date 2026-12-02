@@ -106,28 +106,14 @@ export const settings: MessageDict = {
   "settings.llm.newProvider": "New provider",
 
   // LlmProviderForm
-  "settings.llm.form.kind": "Provider type",
-  "settings.llm.form.kindCustom": "Custom (OpenAI-compatible)",
-  "settings.llm.form.kindCursor": "Cursor SDK",
   "settings.llm.form.mode": "Mode",
-  "settings.llm.form.apiKey": "API Key",
-  "settings.llm.form.model": "Model (from Cursor SDK)",
   "settings.llm.form.savedPlaceholder": "Stored — enter a value to replace it",
-  "settings.llm.form.cursorKeyPlaceholder": "Cursor API key",
-  "settings.llm.form.loadingModels": "Loading models…",
-  "settings.llm.form.needKey": "Enter an API key first",
-  "settings.llm.form.selectModel": "Select model",
-  "settings.llm.form.modelsError": "Failed to load models: {message}",
-  "settings.llm.form.modelsCount": "{count} models available.",
-  "settings.llm.form.cursorHint":
-    "Cursor SDK uses a Cursor API key. The agent may read and edit the workspace; edits run on a temporary copy and then land in the app's Review. Shell/delete are disabled.",
   "settings.llm.form.testConnection": "Test Connection",
   "settings.llm.form.confirmDelete": "Delete this provider?",
 
   // LlmProviderModelSelect
   "settings.llm.model.aria": "Select provider / model",
   "settings.llm.model.placeholder": "Provider",
-  "settings.llm.model.loading": "Loading models…",
 
   // RolesSettings
   "settings.roles.title": "Roles",

@@ -92,7 +92,6 @@ export const chat: MessageDict = {
   "chat.composer.providerAria": "Pick a provider / model",
   "chat.composer.providerPlaceholder": "Provider",
   "chat.composer.providerLocked": "The provider is set by the role",
-  "chat.composer.modelsLoading": "Loading models…",
   "chat.composer.variantAria": "Model variant",
   "chat.composer.variantPlaceholder": "Variant",
   "chat.composer.followSkill": "Follow the /{skill} skill.",

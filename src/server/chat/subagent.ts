@@ -59,10 +59,6 @@ export interface SubagentResult {
   error?: string;
 }
 
-function isCursorProvider(provider: LlmProviderRow): boolean {
-  return (provider.provider || "").toLowerCase() === "cursor";
-}
-
 function isCancelled(run: Run): boolean {
   return Boolean(run.cancelled || run.abort?.signal.aborted);
 }
@@ -175,16 +171,6 @@ export async function runSpawnAgent(
       error: `spawn_agent ditolak: depth maksimal ${MAX_SUBAGENT_DEPTH}.`,
     });
   }
-  if (isCursorProvider(parent.provider)) {
-    return resultJson({
-      message: "",
-      toolLog: [],
-      createdTickets: [],
-      filesTouched: [],
-      canceled: false,
-      error: "spawn_agent tidak tersedia untuk provider Cursor (pakai tool task bawaan).",
-    });
-  }
   if ((parent.activeSubagentCount ?? 0) >= MAX_SUBAGENTS_PER_RUN) {
     return resultJson({
       message: "",
@@ -245,16 +231,6 @@ export async function runSpawnAgent(
           filesTouched: [],
           canceled: false,
           error: `Provider role "${parsed.roleId}" tidak ditemukan.`,
-        });
-      }
-      if (isCursorProvider(roleProvider)) {
-        return resultJson({
-          message: "",
-          toolLog: [],
-          createdTickets: [],
-          filesTouched: [],
-          canceled: false,
-          error: "spawn_agent tidak mendukung role dengan provider Cursor.",
         });
       }
       provider = roleProvider;
@@ -383,7 +359,6 @@ export async function runSpawnAgent(
           undefined,
           {
             workspace: child.workspace,
-            mode: child.mode,
             signal: parent.abort?.signal,
           },
         );
