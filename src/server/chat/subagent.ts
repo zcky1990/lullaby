@@ -452,6 +452,8 @@ export async function runSpawnAgent(
         "get_document",
         "list_tickets",
         "get_ticket",
+        "list_api_collections",
+        "get_api_collection",
       ]);
 
       for (const call of response.toolCalls) {
@@ -526,6 +528,10 @@ export async function runSpawnAgent(
             !child.workspace &&
             call.name !== "create_ticket" &&
             call.name !== "use_skill" &&
+            call.name !== "list_api_collections" &&
+            call.name !== "get_api_collection" &&
+            call.name !== "create_api_request" &&
+            call.name !== "update_api_request" &&
             !isMcpChatTool(call.name)
           ) {
             result = "No workspace configured.";

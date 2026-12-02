@@ -7,6 +7,7 @@ import {
   writeWorkspaceFile,
 } from "../../fs/workspace.ts";
 import { readSkillBody } from "../skills.ts";
+import { API_READ_TOOLS, API_WRITE_TOOLS, executeApiTool } from "./api-tools.ts";
 import {
   createDocumentTool,
   getDocumentTool,
@@ -42,6 +43,15 @@ export interface ChatToolCatalogEntry {
   description: string;
   requiresApproval: boolean;
 }
+
+const API_TOOL_NAMES: ReadonlySet<string> = new Set(
+  [...API_READ_TOOLS, ...API_WRITE_TOOLS].map((tool) => tool.name),
+);
+
+/** Mutasi collection/request API langsung diterapkan (seperti tool doc/ticket). */
+const API_TOOL_CATALOG: ChatToolCatalogEntry[] = [...API_READ_TOOLS, ...API_WRITE_TOOLS].map(
+  (tool) => ({ name: tool.name, description: tool.description, requiresApproval: false }),
+);
 
 export const CHAT_TOOL_CATALOG: ChatToolCatalogEntry[] = [
   {
@@ -122,6 +132,7 @@ export const CHAT_TOOL_CATALOG: ChatToolCatalogEntry[] = [
     description: "Transition a Jira/ClickUp issue to a named status (optional source).",
     requiresApproval: false,
   },
+  ...API_TOOL_CATALOG,
   {
     name: "list_terminals",
     description: "List live terminal sessions in this workspace (id, shell, status, last lines).",
@@ -541,12 +552,12 @@ export function toolsFor(
 ): ToolDef[] {
   const tools: ToolDef[] = [];
   if (hasSkills) tools.push(USE_SKILL_TOOL);
-  tools.push(...DOC_READ_TOOLS, ...TICKET_READ_TOOLS);
+  tools.push(...DOC_READ_TOOLS, ...TICKET_READ_TOOLS, ...API_READ_TOOLS);
   if (options.allowSpawnAgent) tools.push(SPAWN_AGENT_TOOL);
   if (mode === "plan") {
     return tools.filter((tool) => !disabledTools.has(tool.name));
   }
-  tools.push(...DOC_WRITE_TOOLS, ...TICKET_WRITE_TOOLS);
+  tools.push(...DOC_WRITE_TOOLS, ...TICKET_WRITE_TOOLS, ...API_WRITE_TOOLS);
   if (workspace) tools.push(...TERMINAL_READ_TOOLS, ...TERMINAL_WRITE_TOOLS, ...TOOL_DEFS);
   return tools.filter((tool) => !disabledTools.has(tool.name));
 }
@@ -603,6 +614,10 @@ export async function executeTool(run: Run, call: ToolCall): Promise<string> {
   if (call.name === "delete_ticket") return await deleteTicketTool(run.projectId, args);
   if (call.name === "sync_ticket") return await syncTicketTool(run.projectId, args);
   if (call.name === "transition_ticket") return await transitionTicketTool(run.projectId, args);
+
+  if (API_TOOL_NAMES.has(call.name)) {
+    return await executeApiTool(run.projectId, call.name, args);
+  }
 
   if (TERMINAL_TOOL_NAMES.has(call.name)) {
     if (call.name === "list_terminals") return await listTerminalsTool(run.workspace);

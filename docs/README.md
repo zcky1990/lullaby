@@ -23,6 +23,7 @@ pengguna maupun developer.
 | [features/doc-studio.md](features/doc-studio.md)     | Doc Studio: PRD/BRD/RFC/RCA terpandu AI + role             |
 | [features/tickets.md](features/tickets.md)           | Tiket lokal, Jira/ClickUp, Kanban (tampilan board), sync   |
 | [features/api-client.md](features/api-client.md)     | Menu API: HTTP client lokal + collection git (worktree/repo project) |
+| [features/api-chat-tools.md](features/api-chat-tools.md) | Tool chat AI untuk collection API: baca collection + tambah sample (local & git) |
 | [features/api-collection-folder-picker.md](features/api-collection-folder-picker.md) | Pemilih folder native di wizard Setup Git Menu API |
 | [features/chat-agent.md](features/chat-agent.md)     | Chat Plan/Build, tools, Review, skills, roles             |
 | [features/chat-thinking.md](features/chat-thinking.md) | Proses berpikir chat (collapsible) + aturan buka/tutup   |

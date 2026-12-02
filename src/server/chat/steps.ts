@@ -55,6 +55,14 @@ export function describeToolCall(call: ToolCall): string {
       return "Sinkronisasi tiket";
     case "transition_ticket":
       return "Mengubah status tiket";
+    case "list_api_collections":
+      return "Melihat collection API";
+    case "get_api_collection":
+      return "Membaca collection API";
+    case "create_api_request":
+      return "Menambah sample request API";
+    case "update_api_request":
+      return "Memperbarui sample request API";
     case "list_terminals":
       return "Melihat sesi terminal";
     case "read_terminal": {

@@ -652,6 +652,8 @@ export async function advance(run: Run): Promise<ChatResponse> {
           "get_document",
           "list_tickets",
           "get_ticket",
+          "list_api_collections",
+          "get_api_collection",
           SPAWN_AGENT_TOOL_NAME,
         ]);
         for (const call of response.toolCalls) {
@@ -792,6 +794,10 @@ export async function advance(run: Run): Promise<ChatResponse> {
             !run.workspace &&
             call.name !== "create_ticket" &&
             call.name !== "use_skill" &&
+            call.name !== "list_api_collections" &&
+            call.name !== "get_api_collection" &&
+            call.name !== "create_api_request" &&
+            call.name !== "update_api_request" &&
             !isMcpChatTool(call.name)
           ) {
             result = "No workspace configured.";
