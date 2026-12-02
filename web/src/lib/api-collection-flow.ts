@@ -4,23 +4,44 @@
  * Dipakai panel + dialog supaya keputusan "boleh edit request / commit / repair"
  * tidak tersebar sebagai `if` berlapis di JSX. Alur terkunci:
  * - collection `local`  → semua aksi request/environment tersedia,
- * - collection `git`    → **wajib** lewat Setup wizard; sebelum worktree ada
- *   (`not_setup`) aksi request/commit/push disembunyikan dan yang ditawarkan
- *   hanya Setup,
- * - `missing` / `detached` → hanya Repair worktree yang masuk akal.
+ * - collection `git`    → **wajib** lewat Setup wizard; sebelum worktree/folder
+ *   ada (`not_setup`) aksi request/commit/push disembunyikan dan yang
+ *   ditawarkan hanya Setup,
+ * - **scope git** menentukan tombol git:
+ *   - `worktree`  → git berbeda dengan project: Commit/Push/Repair tersedia,
+ *   - `workspace` → git sama dengan project: Commit/Push/Repair **tidak
+ *     ditampilkan** (commit & push lewat panel Git project),
+ * - `missing` / `detached` → hanya Repair worktree yang masuk akal (scope
+ *   `worktree`); scope `workspace` cukup Setup ulang.
  */
 
 export type ApiCollectionHealth = "local" | "not_setup" | "ok" | "missing" | "detached";
+export type ApiGitScope = "worktree" | "workspace";
 
 export interface HealthInput {
   storage: "local" | "git";
   worktreePath: string | null;
+  gitScope?: ApiGitScope;
   gitHealth?: "ok" | "missing" | "detached" | "not_setup";
 }
 
+/** Input minimal untuk keputusan tombol git. */
+export interface GitScopeInput {
+  storage: "local" | "git";
+  gitScope?: ApiGitScope;
+}
+
 /**
- * Status efektif collection. `not_setup` = mode git tapi worktree belum ada
- * (collection baru / wizard belum dijalankan).
+ * `true` bila collection memakai **git project** (git sama, bukan worktree).
+ * Commit/push-nya milik panel Git project, bukan panel API.
+ */
+export function usesProjectGit(collection: GitScopeInput): boolean {
+  return collection.storage === "git" && collection.gitScope === "workspace";
+}
+
+/**
+ * Status efektif collection. `not_setup` = mode git tapi worktree/folder belum
+ * ada (collection baru / wizard belum dijalankan).
  */
 export function collectionHealth(
   collection: HealthInput,
@@ -38,22 +59,43 @@ export function canEditRequests(health: ApiCollectionHealth): boolean {
   return health === "local" || health === "ok";
 }
 
-/** Commit & push terpisah, keduanya hanya untuk worktree sehat. */
-export function canCommit(health: ApiCollectionHealth): boolean {
-  return health === "ok";
+/** Commit & push terpisah, hanya scope `worktree` yang sehat. */
+export function canCommit(
+  collection: GitScopeInput,
+  health: ApiCollectionHealth,
+): boolean {
+  return health === "ok" && !usesProjectGit(collection);
 }
 
-export function canPush(health: ApiCollectionHealth): boolean {
-  return health === "ok";
+export function canPush(collection: GitScopeInput, health: ApiCollectionHealth): boolean {
+  return health === "ok" && !usesProjectGit(collection);
 }
 
-export function canRepairWorktree(health: ApiCollectionHealth): boolean {
+/** Repair worktree hanya relevan untuk scope `worktree`. */
+export function canRepairWorktree(
+  collection: GitScopeInput,
+  health: ApiCollectionHealth,
+): boolean {
+  if (usesProjectGit(collection)) return false;
   return health === "missing" || health === "detached";
 }
 
 /** Mode git tanpa worktree → jalankan Setup wizard dulu. */
 export function needsGitSetup(health: ApiCollectionHealth): boolean {
   return health === "not_setup";
+}
+
+/**
+ * Tombol Setup Git di panel. Selain collection yang belum pernah di-setup,
+ * scope `workspace` yang foldernya hilang juga butuh Setup ulang (tidak ada
+ * worktree untuk di-Repair).
+ */
+export function needsSetupWizard(
+  collection: GitScopeInput,
+  health: ApiCollectionHealth,
+): boolean {
+  if (needsGitSetup(health)) return true;
+  return usesProjectGit(collection) && health === "missing";
 }
 
 /** Setelah collection baru dibuat, wizard setup harus langsung dibuka untuk mode git. */
@@ -70,4 +112,9 @@ export function validEnvironmentName(name: string): boolean {
 export function canSaveEnvironments(environments: Array<{ name: string }>): boolean {
   if (environments.length === 0) return false;
   return environments.every((environment) => validEnvironmentName(environment.name));
+}
+
+/** Scope git default saat wizard dibuka (collection lama = `worktree`). */
+export function initialGitScope(gitScope?: ApiGitScope): ApiGitScope {
+  return gitScope === "workspace" ? "workspace" : "worktree";
 }

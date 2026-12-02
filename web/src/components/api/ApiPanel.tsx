@@ -2,8 +2,8 @@
  * Panel kiri Menu API (LOCAL-2BFA28).
  *
  * Tree: collection (banyak per project) → folder → request. Badge storage
- * (`lokal`/`git`), branch + jumlah file belum di-commit, dan status
- * `not_setup`/`missing`/`detached` dari `git-status`.
+ * (`lokal`/`git`), scope git (`worktree` vs `git project`), branch + jumlah file
+ * belum di-commit, dan status `not_setup`/`missing`/`detached` dari `git-status`.
  *
  * Panel **tidak menyentuh router**: klik request memanggil
  * `onOpenRequest(collectionId, slug)` yang disediakan shell.
@@ -11,6 +11,10 @@
  * Alur: satu sumber keputusan `collectionHealth()` (`lib/api-collection-flow`)
  * — collection git tanpa worktree hanya menawarkan Setup wizard, dan aksi
  * request/import/env dinonaktifkan supaya tidak berakhir error 400 di server.
+ *
+ * **Scope git** (`LOCAL-A4010B` lanjutan): collection dengan `gitScope:
+ * "workspace"` memakai git project — tombol Commit/Push/Repair disembunyikan
+ * karena commit/push dikerjakan panel Git project.
  *
  * Semua dialog di-`lazy()` supaya tidak masuk chunk utama.
  */
@@ -50,8 +54,9 @@ import {
   canPush,
   canRepairWorktree,
   collectionHealth,
-  needsGitSetup,
+  needsSetupWizard,
   requiresSetupAfterCreate,
+  usesProjectGit,
 } from "@/lib/api-collection-flow";
 import { methodTone, slugify } from "@/lib/api-tab";
 import { CHAT_OPEN_REQUEST_EVENT, requestChatOpen } from "@/lib/chat-drag";
@@ -464,6 +469,7 @@ export function ApiPanel({ projectId, onOpenRequest }: ApiPanelProps) {
             const tree = buildTree(requests);
             const editable = canEditRequests(health);
             const canEditHint = editable ? undefined : t("api.panel.setupFirst");
+            const sharedGit = usesProjectGit(collection);
             return (
               <div key={collection.id} className="mb-1">
                 <div className="group flex items-center gap-1 px-1 py-1">
@@ -481,6 +487,17 @@ export function ApiPanel({ projectId, onOpenRequest }: ApiPanelProps) {
                   <Badge variant="secondary" className="shrink-0 px-1 py-0 text-[9px]">
                     {t(`api.storage.${collection.storage}`)}
                   </Badge>
+                  {sharedGit
+                    ? (
+                      <Badge
+                        variant="outline"
+                        className="shrink-0 px-1 py-0 text-[9px]"
+                        title={t("api.panel.commitViaProject")}
+                      >
+                        {t("api.panel.gitProject")}
+                      </Badge>
+                    )
+                    : null}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1 px-2 pb-1 pl-5">
@@ -494,7 +511,7 @@ export function ApiPanel({ projectId, onOpenRequest }: ApiPanelProps) {
                             ? ` · ${t("api.dirty", { count: String(git.dirtyCount) })}`
                             : ""}
                         </span>
-                        {needsGitSetup(health)
+                        {needsSetupWizard(collection, health)
                           ? (
                             <Badge variant="outline" className="px-1 py-0 text-[9px]">
                               {t("api.health.not_setup")}
@@ -515,7 +532,7 @@ export function ApiPanel({ projectId, onOpenRequest }: ApiPanelProps) {
                             </Badge>
                           )
                           : null}
-                        {needsGitSetup(health)
+                        {needsSetupWizard(collection, health)
                           ? (
                             <Button
                               size="sm"
@@ -529,7 +546,13 @@ export function ApiPanel({ projectId, onOpenRequest }: ApiPanelProps) {
                             </Button>
                           )
                           : null}
-                        {canCommit(health)
+                        {
+                          /*
+                          Scope `workspace` = git sama dengan project: Commit/Push
+                          tidak ditampilkan karena dikerjakan panel Git project.
+                        */
+                        }
+                        {canCommit(collection, health)
                           ? (
                             <Button
                               variant="ghost"
@@ -545,7 +568,7 @@ export function ApiPanel({ projectId, onOpenRequest }: ApiPanelProps) {
                             </Button>
                           )
                           : null}
-                        {canPush(health)
+                        {canPush(collection, health)
                           ? (
                             <Button
                               variant="ghost"
@@ -563,7 +586,7 @@ export function ApiPanel({ projectId, onOpenRequest }: ApiPanelProps) {
                             </Button>
                           )
                           : null}
-                        {canRepairWorktree(health)
+                        {canRepairWorktree(collection, health)
                           ? (
                             <Button
                               variant="ghost"

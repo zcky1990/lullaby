@@ -22,11 +22,15 @@ import {
   ApiRequestUpdateInput,
   ApiSendInput,
 } from "../../config/schema-api.ts";
+import { join } from "node:path";
 import { checkGitRepository } from "../../integrations/git.ts";
 import { worktreePrune, worktreeRemove } from "../../integrations/git-worktree.ts";
+import { isPathInside } from "../../fs/paths-root.ts";
 import { json, readJson } from "../http.ts";
 import { applyPostman, previewPostman } from "../api-client/import-postman.ts";
 import { sendApiRequest } from "../api-client/send.ts";
+import { isDiscardableSharedFolder } from "../api-client/git-scope.ts";
+import { copyGitCollection } from "../api-client/transfer.ts";
 import {
   collectionGitStatus,
   commitCollection,
@@ -69,12 +73,29 @@ async function collectionFor(projectId: string, collectionId: string): Promise<A
 }
 
 /**
- * Buang worktree collection dari disk (keputusan #8). Dipakai saat collection
+ * Buang file collection dari disk (keputusan #8). Dipakai saat collection
  * dihapus: dulu worktree bisa tertinggal bila migrasi ke lokal gagal di tengah.
+ *
+ * Scope `workspace` (git project): **hanya** folder collection di dalam workspace
+ * yang dihapus — workspace project sendiri tidak pernah disentuh, dan folder
+ * wajib berisi `api-collection.json` (bukti folder itu milik aplikasi).
  */
 async function discardWorktree(collection: ApiCollection): Promise<void> {
   const worktreePath = collection.worktreePath;
   if (!worktreePath) return;
+
+  if (collection.gitScope === "workspace") {
+    const repoRoot = collection.repoRoot;
+    if (!isDiscardableSharedFolder(repoRoot, worktreePath)) return;
+    if (!repoRoot || !isPathInside(repoRoot, worktreePath)) return;
+    const meta = await Deno.stat(join(worktreePath, "api-collection.json"))
+      .then((stat) => stat.isFile)
+      .catch(() => false);
+    if (!meta) return;
+    await Deno.remove(worktreePath, { recursive: true }).catch(() => {});
+    return;
+  }
+
   if (collection.repoRoot) {
     await worktreeRemove(collection.repoRoot, worktreePath).catch(() => {});
     await worktreePrune(collection.repoRoot).catch(() => {});
@@ -136,8 +157,8 @@ export async function deleteCollectionHandler(
 ): Promise<Response> {
   const collection = await collectionFor(projectId, collectionId);
   if (collection.storage === "git") {
-    // Simpan isi worktree ke SQLite bila masih bisa dibaca, lalu **pastikan**
-    // worktree tidak tertinggal di disk walau impor tadi gagal.
+    // Simpan isi folder/worktree ke SQLite bila masih bisa dibaca, lalu
+    // **pastikan** tidak ada sisa folder di disk walau impor tadi gagal.
     await migrate(projectId, collectionId, "local").catch(() => null);
     await discardWorktree(collection);
   }
@@ -157,6 +178,8 @@ export async function setupGitPreflightHandler(
   const report = await preflight(projectId, collectionId, {
     branch: url.searchParams.get("branch") ?? undefined,
     worktreePath: url.searchParams.get("worktreePath") ?? undefined,
+    gitScope: url.searchParams.get("gitScope") ?? undefined,
+    folder: url.searchParams.get("folder") ?? undefined,
   });
   const workspace = report.workspace
     ? await checkGitRepository(report.workspace).catch(() => null)
@@ -164,6 +187,13 @@ export async function setupGitPreflightHandler(
   return json({ preflight: report, workspace: workspace ?? undefined });
 }
 
+/**
+ * Setup/ubah lokasi git collection.
+ *
+ * Bila collection **sudah mode git** dan lokasinya berpindah (mis. ganti scope
+ * `worktree` ↔ `workspace`), isi collection lama disalin ke lokasi baru supaya
+ * request tidak "hilang" dari panel.
+ */
 export async function setupGitHandler(
   projectId: string,
   collectionId: string,
@@ -171,8 +201,14 @@ export async function setupGitHandler(
 ): Promise<Response> {
   const parsed = ApiCollectionSetupInput.safeParse(await readJson(req));
   if (!parsed.success) return invalid(parsed.error.issues);
+  const before = await collectionFor(projectId, collectionId);
   const result = await setupGit(projectId, collectionId, parsed.data);
-  return json(result);
+  let copied: { requests: number; environments: number } | null = null;
+  const moved = !!before.worktreePath && before.worktreePath !== result.worktreePath;
+  if (before.storage === "git" && moved && !result.adopted) {
+    copied = await copyGitCollection(before, result.collection).catch(() => null);
+  }
+  return json({ ...result, copied });
 }
 
 export async function migrateHandler(
@@ -437,7 +473,7 @@ export async function importPostmanNewCollectionHandler(
       400,
       "git_error",
       "Import hanya bisa ke collection lokal. Import dulu, lalu jalankan Setup Git " +
-        "untuk memindahkannya ke worktree git.",
+        "untuk memindahkannya ke worktree git atau ke git project.",
     );
   }
   const collection = await local.createCollection(projectId, {

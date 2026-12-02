@@ -22,6 +22,9 @@ export const api: MessageDict = {
   "api.panel.retry": "Retry",
   "api.panel.setupGit": "Set up Git",
   "api.panel.setupFirst": "Run Git setup for this collection first.",
+  "api.panel.gitProject": "project git",
+  "api.panel.commitViaProject":
+    "This collection uses the project git repo — commit/push from the Git panel.",
   "api.storage.local": "local",
   "api.storage.git": "git",
   "api.health.missing": "worktree missing",
@@ -77,9 +80,23 @@ export const api: MessageDict = {
   "api.error.network": "Could not reach the target.",
   "api.setup.title": "Set up Git for this collection",
   "api.setup.step1": "Prerequisites",
-  "api.setup.step2": "Branch & location",
+  "api.setup.step2": "Location",
   "api.setup.step3": "Preview",
   "api.setup.step4": "Apply",
+  "api.setup.scope": "Git source",
+  "api.setup.scope.worktree": "Separate worktree (different git)",
+  "api.setup.scope.workspace": "Use this project's git (same)",
+  "api.setup.scope.worktreeHint":
+    "Collection files live in their own worktree outside the project repo (branch api/<slug>). Commit & push from the API panel.",
+  "api.setup.scope.workspaceHint":
+    "Collection files are stored in a folder inside the project repo and committed/pushed with it. Commit & Push buttons in the API panel are hidden.",
+  "api.setup.folder": "Folder inside the project repo",
+  "api.setup.sharedNoCommit":
+    "Commit & push are handled by the project Git panel — no automatic commit here.",
+  "api.setup.sharedMigrateWarning":
+    "Migrating to local imports the files into SQLite. The folder in the project repo is NOT deleted — remove it manually if needed.",
+  "api.setup.branchFromRepo": "Project branch: {branch}",
+  "api.setup.branchFromRepoUnknown": "Project branch: (detected during preflight)",
   "api.setup.workspace": "Project workspace",
   "api.setup.repo": "Workspace is a git repository",
   "api.setup.worktree": "Worktree location empty / adoptable",

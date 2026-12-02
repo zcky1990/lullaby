@@ -22,6 +22,9 @@ export const api: MessageDict = {
   "api.panel.retry": "Coba lagi",
   "api.panel.setupGit": "Setup Git",
   "api.panel.setupFirst": "Jalankan Setup Git dulu untuk collection ini.",
+  "api.panel.gitProject": "git project",
+  "api.panel.commitViaProject":
+    "Collection ini memakai git project — commit/push lewat panel Git project.",
   "api.storage.local": "lokal",
   "api.storage.git": "git",
   "api.health.missing": "worktree hilang",
@@ -77,9 +80,23 @@ export const api: MessageDict = {
   "api.error.network": "Gagal menghubungi target.",
   "api.setup.title": "Setup Git untuk collection",
   "api.setup.step1": "Prasyarat",
-  "api.setup.step2": "Branch & lokasi",
+  "api.setup.step2": "Lokasi",
   "api.setup.step3": "Pratinjau",
   "api.setup.step4": "Terapkan",
+  "api.setup.scope": "Sumber git",
+  "api.setup.scope.worktree": "Worktree terpisah (git berbeda)",
+  "api.setup.scope.workspace": "Pakai git project ini (sama)",
+  "api.setup.scope.worktreeHint":
+    "File collection hidup di worktree sendiri di luar repo project (branch api/<slug>). Commit & push dari panel API.",
+  "api.setup.scope.workspaceHint":
+    "File collection disimpan di folder dalam repo project dan ikut commit/push project. Tombol Commit & Push di panel API disembunyikan.",
+  "api.setup.folder": "Folder di dalam repo project",
+  "api.setup.sharedNoCommit":
+    "Commit & push ditangani panel Git project — tidak ada commit otomatis di sini.",
+  "api.setup.sharedMigrateWarning":
+    "Migrasi ke lokal mengimpor file ke SQLite. Folder collection di repo project TIDAK dihapus — hapus manual bila perlu.",
+  "api.setup.branchFromRepo": "Branch project: {branch}",
+  "api.setup.branchFromRepoUnknown": "Branch project: (dideteksi saat preflight)",
   "api.setup.workspace": "Workspace project",
   "api.setup.repo": "Workspace adalah git repository",
   "api.setup.worktree": "Lokasi worktree kosong / adoptable",

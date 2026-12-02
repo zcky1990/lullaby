@@ -12,6 +12,8 @@ import { describe, expect, it } from "vitest";
  *    sementara untuk pratinjau (pakai endpoint `/api-collections/import`), dan
  *    panel wajib memakai `collectionHealth()` + langsung membuka Setup wizard
  *    untuk collection git yang baru dibuat.
+ * 3. **Scope git** — wizard wajib menawarkan "pakai git project" vs "worktree
+ *    terpisah"; tombol Commit/Push/Repair panel API hanya untuk scope worktree.
  *
  * Path dicari dari cwd (`web/` atau root repo) seperti test guard lain supaya
  * tidak bergantung pada `import.meta.url` di jsdom.
@@ -63,6 +65,7 @@ describe("Menu API: alur collection", () => {
     expect(panel).toContain("canEditRequests(");
     expect(panel).toContain("canCommit(");
     expect(panel).toContain("requiresSetupAfterCreate(");
+    expect(panel).toContain("needsSetupWizard(");
     // git-status hanya dipanggil bila worktree sudah ada.
     expect(panel).toContain("collection.storage === \"git\" && collection.worktreePath");
   });
@@ -89,9 +92,50 @@ describe("Menu API: alur collection", () => {
     expect(applyBlock).not.toContain("onDone()");
   });
 
+  it("collection lokal dikonversi lewat migrate (request ikut tersalin)", () => {
+    const setupDialog = read("components/api/ApiGitSetupDialog.tsx");
+    expect(setupDialog).toContain('if (storage === "local")');
+    expect(setupDialog).toContain('apiClientApi.migrate(projectId, collectionId, "git", setupInput())');
+    expect(setupDialog).toContain("apiClientApi.setupGit(projectId, collectionId, setupInput())");
+  });
+
   it("environment wajib punya nama valid sebelum disimpan", () => {
     const envDialog = read("components/api/ApiEnvironmentDialog.tsx");
     expect(envDialog).toContain("canSaveEnvironments(");
     expect(envDialog).toContain("validEnvironmentName(");
+  });
+});
+
+describe("Menu API: scope git (sama vs beda dengan project)", () => {
+  const setupDialog = read("components/api/ApiGitSetupDialog.tsx");
+  const panel = read("components/api/ApiPanel.tsx");
+
+  it("wizard menawarkan dua scope dan mengirim gitScope ke server", () => {
+    // Label + hint untuk kedua scope.
+    expect(setupDialog).toContain("api.setup.scope.workspaceHint");
+    expect(setupDialog).toContain("api.setup.scope.worktreeHint");
+    expect(setupDialog).toContain("api.setup.scope.workspace");
+    // Scope ikut dikirim ke endpoint setup/migrate lewat satu helper.
+    expect(setupDialog).toContain("const setupInput = (): ApiSetupGitInput => ({");
+    expect(setupDialog).toContain("gitScope,");
+    // Preflight harus me-refresh saat scope diganti.
+    expect(setupDialog).toContain("changeScope");
+    expect(setupDialog).toContain("gitScope: scope");
+  });
+
+  it("scope workspace memakai folder repo project, bukan path worktree", () => {
+    expect(setupDialog).toContain("api.setup.folder");
+    expect(setupDialog).toContain("folder: shared ?");
+    expect(setupDialog).toContain("api.setup.sharedNoCommit");
+  });
+
+  it("commit/push/repair di panel memakai collection (menghormati gitScope)", () => {
+    expect(panel).toContain("canCommit(collection, health)");
+    expect(panel).toContain("canPush(collection, health)");
+    expect(panel).toContain("canRepairWorktree(collection, health)");
+    // Label + tooltip "git project" muncul untuk scope workspace.
+    expect(panel).toContain("usesProjectGit(collection)");
+    expect(panel).toContain("api.panel.gitProject");
+    expect(panel).toContain("api.panel.commitViaProject");
   });
 });

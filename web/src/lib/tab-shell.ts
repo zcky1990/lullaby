@@ -6,6 +6,7 @@
  * `TabWorkspace`; modul murni ini menghindari duplikasi aturan.
  */
 
+import type { ComponentType } from "react";
 import {
   BookOpen,
   Clock,
@@ -14,12 +15,12 @@ import {
   GitBranch,
   GitCompare,
   LayoutGrid,
-  Server,
   Settings,
   SlidersHorizontal,
   Ticket,
   Workflow,
 } from "lucide-react";
+import { CurlIcon } from "@/components/CurlIcon";
 import type { TabKind } from "@/components/TabsBar";
 
 /** Jenis tab yang mengisi seluruh area dan mengatur scroll-nya sendiri. */
@@ -53,7 +54,10 @@ export function tabContentClass(kind: TabKind | undefined | null): string {
     : "min-h-0 min-w-0 flex-1 overflow-y-auto p-6";
 }
 
-const TAB_ICONS: Record<TabKind, typeof FileIcon> = {
+/** Ikon tab boleh ikon lucide **atau** SVG kustom (mis. `CurlIcon`). */
+export type TabIcon = ComponentType<{ className?: string }>;
+
+const TAB_ICONS: Record<TabKind, TabIcon> = {
   workspace: LayoutGrid,
   ticket: Ticket,
   settings: Settings,
@@ -64,12 +68,13 @@ const TAB_ICONS: Record<TabKind, typeof FileIcon> = {
   git: GitBranch,
   workflow: Workflow,
   "workflow-docs": BookOpen,
-  api: Server,
+  // Menu API = HTTP client ala curl (bukan ikon server lagi).
+  api: CurlIcon,
   cron: Clock,
   "cron-docs": BookOpen,
 };
 
 /** Ikon tab; fallback ke ikon file bila jenis baru belum terdaftar. */
-export function tabIcon(kind: TabKind): typeof FileIcon {
+export function tabIcon(kind: TabKind): TabIcon {
   return TAB_ICONS[kind] ?? FileIcon;
 }

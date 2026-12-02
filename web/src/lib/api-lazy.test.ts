@@ -9,7 +9,8 @@ import { apiTabKey, parseApiTabKey } from "./api-tab";
  * Guard anti-regresi Menu API (LOCAL-C2E9B7):
  * - `App.tsx` hanya boleh meng-import **wrapper** `components/ApiPanel` lewat
  *   `lazy()` — implementasi panel & dialog tidak boleh masuk chunk utama,
- * - tab `api` wajib punya ikon + keputusan `FRAMED_KINDS`,
+ * - tab `api` wajib punya ikon (**curl**, bukan ikon server) + keputusan
+ *   `FRAMED_KINDS`,
  * - klien API tidak boleh mengimpor React/komponen berat.
  *
  * Path dicari dari cwd (`web/` saat `npm --prefix web run test`, atau root repo
@@ -67,6 +68,15 @@ describe("Menu API: chunk & tab", () => {
     expect(isFramedTabKind("api")).toBe(true);
   });
 
+  it("ikon tab API adalah curl (bukan ikon server)", () => {
+    const shell = read("lib/tab-shell.ts");
+    expect(shell).toContain("api: CurlIcon");
+    expect(shell).not.toMatch(/\bapi: Server\b/);
+    const curl = read("components/CurlIcon.tsx");
+    expect(curl).toContain('data-icon="curl"');
+    expect(curl).toContain("currentColor");
+  });
+
   it("kunci tab API stabil", () => {
     expect(apiTabKey("p", "c", "users/get-user")).toBe("api:p:c:users/get-user");
     expect(parseApiTabKey("api:p:c:users/get-user")?.slug).toBe("users/get-user");
@@ -75,5 +85,10 @@ describe("Menu API: chunk & tab", () => {
   it("klien API tidak mengimpor React", () => {
     expect(client).not.toContain('from "react"');
     expect(client).toContain("API_METHODS");
+  });
+
+  it("klien API mengenal scope git", () => {
+    expect(client).toContain("ApiGitScope");
+    expect(client).toContain("gitScope");
   });
 });

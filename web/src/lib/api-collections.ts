@@ -12,6 +12,12 @@ export const API_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OP
 export type ApiMethod = (typeof API_METHODS)[number];
 
 export type ApiStorage = "local" | "git";
+/**
+ * Sumber git collection mode `git`:
+ * - `worktree`  → git berbeda (worktree terpisah di luar repo),
+ * - `workspace` → git sama dengan project (folder di dalam repo project).
+ */
+export type ApiGitScope = "worktree" | "workspace";
 export type ApiAuthType = "none" | "bearer" | "basic" | "apiKey";
 export type ApiBodyMode = "none" | "json" | "raw" | "urlencoded";
 
@@ -43,6 +49,8 @@ export interface ApiCollection {
   name: string;
   slug: string;
   storage: ApiStorage;
+  /** Hanya berarti untuk `storage: "git"`; default `worktree`. */
+  gitScope: ApiGitScope;
   repoRoot: string | null;
   worktreePath: string | null;
   branch: string | null;
@@ -109,15 +117,22 @@ export interface ApiGitStatus {
   files: string[];
   worktreePath: string;
   health: "ok" | "missing" | "detached";
+  /** `workspace` → status repo project (file difilter ke folder collection). */
+  gitScope?: ApiGitScope;
 }
 
 export interface ApiPreflight {
   ok: boolean;
+  /** Scope yang divalidasi server. */
+  gitScope: ApiGitScope;
   workspace: string | null;
   isRepo: boolean;
   worktreeExists: boolean;
   adoptable: boolean;
+  /** Scope `worktree`: path worktree. Scope `workspace`: folder collection. */
   worktreePath: string;
+  /** Folder relatif di dalam workspace (scope `workspace`). */
+  folder: string;
   branch: string;
   branchTakenBy: string | null;
   suggestedBranch: string | null;
@@ -129,9 +144,22 @@ export interface ApiSetupResult {
   worktreePath: string;
   branch: string;
   baseRef: string;
+  /** `null` untuk scope `workspace` (commit ditangani panel Git project). */
   commit: string | null;
   adopted: boolean;
   files: string[];
+  gitScope?: ApiGitScope;
+  folder?: string | null;
+}
+
+export interface ApiMigrateResult {
+  collection: ApiCollection;
+  direction: "local_to_git" | "git_to_local";
+  requests: number;
+  worktreeRemoved: string | null;
+  /** Scope `workspace`: folder repo project tidak dihapus. */
+  preservedPath?: string | null;
+  commit: string | null;
 }
 
 export interface ApiImportPreviewReport {
@@ -173,6 +201,26 @@ export interface ApiRequestInput {
   body?: ApiBody;
   auth?: ApiAuth;
   docs?: string;
+}
+
+export interface ApiPreflightOptions {
+  branch?: string;
+  worktreePath?: string;
+  gitScope?: ApiGitScope;
+  /** Folder relatif di dalam repo project (scope `workspace`). */
+  folder?: string;
+}
+
+export interface ApiSetupGitInput {
+  gitScope?: ApiGitScope;
+  branch?: string;
+  baseRef?: string;
+  worktreePath?: string;
+  folder?: string;
+  initRepo?: boolean;
+  initialCommit?: boolean;
+  allowLocalhost?: boolean;
+  adoptExisting?: boolean;
 }
 
 const BASE = (projectId: string) => `/api/projects/${projectId}/api-collections`;
@@ -257,11 +305,13 @@ export const apiClientApi = {
   async preflight(
     projectId: string,
     collectionId: string,
-    options: { branch?: string; worktreePath?: string } = {},
+    options: ApiPreflightOptions = {},
   ): Promise<{ preflight: ApiPreflight; workspace?: { ok: boolean; error?: string } }> {
     const params = new URLSearchParams();
     if (options.branch) params.set("branch", options.branch);
     if (options.worktreePath) params.set("worktreePath", options.worktreePath);
+    if (options.gitScope) params.set("gitScope", options.gitScope);
+    if (options.folder) params.set("folder", options.folder);
     const query = params.toString();
     return await call(
       `${BASE(projectId)}/${collectionId}/preflight${query ? `?${query}` : ""}`,
@@ -271,7 +321,7 @@ export const apiClientApi = {
   async setupGit(
     projectId: string,
     collectionId: string,
-    input: Record<string, unknown>,
+    input: ApiSetupGitInput,
   ): Promise<ApiSetupResult> {
     return await call(`${BASE(projectId)}/${collectionId}/setup-git`, {
       method: "POST",
@@ -283,8 +333,8 @@ export const apiClientApi = {
     projectId: string,
     collectionId: string,
     to: ApiStorage,
-    setup: Record<string, unknown> = {},
-  ): Promise<{ collection: ApiCollection }> {
+    setup: ApiSetupGitInput = {},
+  ): Promise<ApiMigrateResult> {
     return await call(`${BASE(projectId)}/${collectionId}/migrate`, {
       method: "POST",
       body: JSON.stringify({ to, setup }),

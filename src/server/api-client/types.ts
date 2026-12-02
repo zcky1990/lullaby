@@ -6,7 +6,9 @@
  * dan komponen UI — jangan mengubah nama field tanpa memperbarui keduanya.
  */
 import type { ApiAuthInput, ApiBodyInput, ApiKeyValueInput } from "../../config/schema-api.ts";
-import type { ApiCollectionRow } from "../../db/api-client.ts";
+import type { ApiCollectionRow, ApiGitScope } from "../../db/api-client.ts";
+
+export type { ApiGitScope };
 
 export interface ApiCollection {
   id: string;
@@ -14,6 +16,14 @@ export interface ApiCollection {
   name: string;
   slug: string;
   storage: "local" | "git";
+  /**
+   * Sumber git untuk mode `git`:
+   * - `worktree`  → worktree terpisah di luar repo (default),
+   * - `workspace` → memakai git project; folder collection ada di dalam repo.
+   *
+   * Opsional supaya objek collection lama/uji tetap valid (dianggap `worktree`).
+   */
+  gitScope?: ApiGitScope;
   repoRoot: string | null;
   worktreePath: string | null;
   branch: string | null;
@@ -91,6 +101,7 @@ export function serializeCollection(row: ApiCollectionRow): ApiCollection {
     name: row.name,
     slug: row.slug,
     storage: row.storage,
+    gitScope: row.git_scope === "workspace" ? "workspace" : "worktree",
     repoRoot: row.repo_root,
     worktreePath: row.worktree_path,
     branch: row.branch,
@@ -101,6 +112,13 @@ export function serializeCollection(row: ApiCollectionRow): ApiCollection {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
+}
+
+/** `true` bila collection memakai **git project** (bukan worktree terpisah). */
+export function usesProjectGit(
+  collection: Pick<ApiCollection, "storage" | "gitScope">,
+): boolean {
+  return collection.storage === "git" && collection.gitScope === "workspace";
 }
 
 /** `true` bila variabel ini harus dienkripsi (nilai rahasia). */

@@ -2,24 +2,28 @@
  * Wizard Setup Git (LOCAL-B8800A, langkah 1–4).
  *
  * Alur:
- * 1. Prasyarat — checklist hijau/merah; tombol Lanjut disabled sampai hijau.
- *    Kotak "Migrasi ke lokal" hanya muncul bila worktree memang sudah ada.
- * 2. Branch & lokasi — branch `api/<slug>`, base ref HEAD, path worktree
- *    (default `{appDataDir}/worktrees/<project>/<collection>`); "Lanjut"
- *    me-refresh preflight dengan branch/path yang diketik.
- * 3. Pratinjau — daftar file + checkbox commit (+ error prasyarat terbaru).
- * 4. Terapkan — hasil (branch, worktree, commit hash); dialog **tidak** menutup
- *    sendiri supaya hasil setup terbaca, ditutup lewat tombol Tutup.
+ * 1. **Scope git + prasyarat** — pilih "pakai git project ini" (sama) atau
+ *    "worktree terpisah" (beda); checklist hijau/merah menyesuaikan scope, dan
+ *    tombol Lanjut disabled sampai hijau. Kotak "Migrasi ke lokal" hanya muncul
+ *    bila folder/worktree collection memang sudah ada.
+ * 2. **Lokasi** — scope `worktree`: branch `api/<slug>`, base ref, path worktree;
+ *    scope `workspace`: folder di dalam repo project (`api-collections/<slug>`).
+ *    "Lanjut" me-refresh preflight dengan nilai yang diketik.
+ * 3. **Pratinjau** — daftar file + opsi commit awal (**hanya** scope `worktree`;
+ *    scope `workspace` commit-nya milik panel Git project).
+ * 4. **Terapkan** — hasil (scope, branch/folder, path, commit); dialog **tidak**
+ *    menutup sendiri supaya hasil setup terbaca, ditutup lewat tombol Tutup.
  *
- * Dialog ini juga dipakai untuk migrasi `local → git` (storage lokal) dan
- * `git → local` (dengan peringatan worktree dihapus).
+ * Collection `local` dikonversi lewat endpoint **migrate** (setup + salin semua
+ * request/environment), bukan `setup-git` saja — kalau tidak, request lama
+ * tertinggal di SQLite saat storage berubah jadi `git`.
  *
  * Catatan layout: isi dialog dibatasi `max-h` + `overflow-y-auto`, dan semua
  * teks panjang (path worktree, error git, branch) memakai `break-words` /
  * `break-all` supaya tidak menembus tepi dialog.
  */
 import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, CircleAlert, XCircle } from "lucide-react";
+import { CheckCircle2, CircleAlert, FolderGit2, GitBranch, XCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -36,10 +40,13 @@ import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   apiClientApi,
+  type ApiGitScope,
   type ApiPreflight,
+  type ApiSetupGitInput,
   type ApiSetupResult,
   type ApiStorage,
 } from "@/lib/api-collections";
+import { initialGitScope } from "@/lib/api-collection-flow";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
@@ -76,18 +83,63 @@ export function ApiGitSetupDialog({ projectId, collectionId, onClose, onDone }: 
   const [step, setStep] = useState(1);
   const [storage, setStorage] = useState<ApiStorage>("local");
   const [hasWorktree, setHasWorktree] = useState(true);
+  const [gitScope, setGitScope] = useState<ApiGitScope>("worktree");
   const [preflight, setPreflight] = useState<ApiPreflight | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [branch, setBranch] = useState("");
   const [baseRef, setBaseRef] = useState("HEAD");
   const [worktreePath, setWorktreePath] = useState("");
+  const [folder, setFolder] = useState("");
   const [adoptExisting, setAdoptExisting] = useState(false);
   const [initRepo, setInitRepo] = useState(false);
   const [initialCommit, setInitialCommit] = useState(true);
   const [allowLocalhost, setAllowLocalhost] = useState(false);
   const [applying, setApplying] = useState(false);
   const [result, setResult] = useState<ApiSetupResult | null>(null);
+
+  const shared = gitScope === "workspace";
+
+  /**
+   * Preflight untuk scope/lokasi tertentu. `scope` diteruskan eksplisit supaya
+   * mengganti scope langsung memvalidasi prasyarat scope itu (bukan menampilkan
+   * hasil lama).
+   */
+  const runPreflight = useCallback(async (options: {
+    gitScope?: ApiGitScope;
+    branch?: string;
+    worktreePath?: string;
+    folder?: string;
+    silent?: boolean;
+  } = {}) => {
+    if (!options.silent) setLoading(true);
+    setError(null);
+    try {
+      const scope = options.gitScope ?? gitScope;
+      const report = await apiClientApi.preflight(projectId, collectionId, {
+        gitScope: scope,
+        branch: scope === "worktree" ? (options.branch ?? branch) || undefined : undefined,
+        worktreePath: scope === "worktree"
+          ? (options.worktreePath ?? worktreePath) || undefined
+          : undefined,
+        folder: scope === "workspace" ? (options.folder ?? folder) || undefined : undefined,
+      });
+      const next = report.preflight;
+      setPreflight(next);
+      if (next.gitScope === "workspace") {
+        setFolder(next.folder);
+      } else {
+        setBranch((current) => current || next.branch);
+        setWorktreePath((current) => current || next.worktreePath);
+      }
+      return next;
+    } catch (error) {
+      setError((error as Error).message);
+      return null;
+    } finally {
+      if (!options.silent) setLoading(false);
+    }
+  }, [projectId, collectionId, gitScope, branch, worktreePath, folder]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -97,60 +149,71 @@ export function ApiGitSetupDialog({ projectId, collectionId, onClose, onDone }: 
       setStorage(data.collection.storage);
       setHasWorktree(!!data.collection.worktreePath);
       setAllowLocalhost(data.collection.allowLocalhost);
-      const report = await apiClientApi.preflight(projectId, collectionId, {
-        branch: branch || undefined,
-        worktreePath: worktreePath || undefined,
-      });
-      setPreflight(report.preflight);
-      if (!branch) setBranch(report.preflight.branch);
-      if (!worktreePath) setWorktreePath(report.preflight.worktreePath);
+      const scope = initialGitScope(data.collection.gitScope);
+      setGitScope(scope);
+      await runPreflight({ gitScope: scope, silent: true });
     } catch (error) {
       setError((error as Error).message);
     } finally {
       setLoading(false);
     }
-  }, [projectId, collectionId, branch, worktreePath]);
+  }, [projectId, collectionId, runPreflight]);
 
   useEffect(() => {
     void load();
-    // Sengaja hanya saat dialog dibuka; perubahan branch/path memakai tombol Lanjut.
+    // Sengaja hanya saat dialog dibuka; perubahan scope/branch memakai tombol/handler.
     // deno-lint-ignore-next-line
   }, [collectionId]);
 
-  /** Langkah 2 → 3: validasi ulang dengan branch/worktree yang diketik. */
-  const goPreview = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const report = await apiClientApi.preflight(projectId, collectionId, {
-        branch: branch || undefined,
-        worktreePath: worktreePath || undefined,
-      });
-      setPreflight(report.preflight);
-      if (!branch) setBranch(report.preflight.branch);
-      if (!worktreePath) setWorktreePath(report.preflight.worktreePath);
-      setStep(3);
-    } catch (error) {
-      setError((error as Error).message);
-    } finally {
-      setLoading(false);
-    }
+  /** Ganti scope → preflight ulang supaya checklist mengikuti scope baru. */
+  const changeScope = (next: ApiGitScope) => {
+    if (next === gitScope) return;
+    setGitScope(next);
+    setResult(null);
+    void runPreflight({ gitScope: next });
   };
+
+  /** Langkah 2 → 3: validasi ulang dengan branch/worktree/folder yang diketik. */
+  const goPreview = async () => {
+    const next = await runPreflight();
+    if (next) setStep(3);
+  };
+
+  const setupInput = (): ApiSetupGitInput => ({
+    gitScope,
+    branch: shared ? undefined : branch || undefined,
+    baseRef: shared ? "HEAD" : baseRef,
+    worktreePath: shared ? undefined : worktreePath || undefined,
+    folder: shared ? folder || undefined : undefined,
+    adoptExisting,
+    initRepo,
+    // Scope `workspace`: commit milik project, jangan minta commit otomatis.
+    initialCommit: shared ? false : initialCommit,
+    allowLocalhost,
+  });
 
   const apply = async () => {
     setApplying(true);
     setError(null);
     try {
-      const setup = await apiClientApi.setupGit(projectId, collectionId, {
-        branch: branch || undefined,
-        baseRef,
-        worktreePath: worktreePath || undefined,
-        adoptExisting,
-        initRepo,
-        initialCommit,
-        allowLocalhost,
-      });
-      setResult(setup);
+      if (storage === "local") {
+        // Konversi lokal → git: **migrate** ikut menyalin request + environment.
+        const migrated = await apiClientApi.migrate(projectId, collectionId, "git", setupInput());
+        const info = await apiClientApi.getCollection(projectId, collectionId);
+        setResult({
+          collection: migrated.collection,
+          worktreePath: info.collection.worktreePath ?? "",
+          branch: info.collection.branch ?? "",
+          baseRef: info.collection.baseRef ?? "HEAD",
+          commit: migrated.commit ?? info.collection.lastCommit,
+          adopted: false,
+          files: [],
+          gitScope: info.collection.gitScope,
+          folder: info.collection.gitScope === "workspace" ? info.collection.worktreePath : null,
+        });
+      } else {
+        setResult(await apiClientApi.setupGit(projectId, collectionId, setupInput()));
+      }
       setStorage("git");
       setHasWorktree(true);
       setStep(4);
@@ -175,10 +238,11 @@ export function ApiGitSetupDialog({ projectId, collectionId, onClose, onDone }: 
   };
 
   const prerequisitesOk = !!preflight && preflight.workspace !== null &&
-    (preflight.isRepo || initRepo) && (preflight.adoptable || preflight.worktreeExists === false) &&
-    !preflight.branchTakenBy;
+    (preflight.isRepo || initRepo) &&
+    (preflight.worktreeExists === false || preflight.adoptable) &&
+    (shared || !preflight.branchTakenBy);
 
-  const blockedByBranch = !!preflight?.branchTakenBy && !adoptExisting;
+  const blockedByBranch = !shared && !!preflight?.branchTakenBy && !adoptExisting;
 
   return (
     <Dialog open onOpenChange={(open) => (!open ? onClose() : undefined)}>
@@ -213,6 +277,32 @@ export function ApiGitSetupDialog({ projectId, collectionId, onClose, onDone }: 
               {step === 1
                 ? (
                   <div className="flex min-w-0 flex-col gap-2">
+                    <div className="grid gap-1">
+                      <Label className="text-xs">{t("api.setup.scope")}</Label>
+                      <div className="grid gap-1 sm:grid-cols-2">
+                        {(["workspace", "worktree"] as ApiGitScope[]).map((scope) => (
+                          <Button
+                            key={scope}
+                            type="button"
+                            variant={gitScope === scope ? "secondary" : "outline"}
+                            size="sm"
+                            className="h-auto min-w-0 justify-start px-2 py-1.5 text-left text-[11px] whitespace-normal"
+                            onClick={() => changeScope(scope)}
+                          >
+                            {scope === "workspace"
+                              ? <FolderGit2 className="mr-1 size-3.5 shrink-0" />
+                              : <GitBranch className="mr-1 size-3.5 shrink-0" />}
+                            <span className="min-w-0 break-words">
+                              {t(`api.setup.scope.${scope}`)}
+                            </span>
+                          </Button>
+                        ))}
+                      </div>
+                      <p className="text-[11px] break-words text-muted-foreground">
+                        {t(shared ? "api.setup.scope.workspaceHint" : "api.setup.scope.worktreeHint")}
+                      </p>
+                    </div>
+
                     <Check
                       ok={!!preflight?.workspace}
                       label={`${t("api.setup.workspace")}: ${preflight?.workspace ?? "—"}`}
@@ -221,14 +311,25 @@ export function ApiGitSetupDialog({ projectId, collectionId, onClose, onDone }: 
                     <Check
                       ok={!!preflight &&
                         (preflight.worktreeExists === false || preflight.adoptable)}
-                      label={t("api.setup.worktree")}
+                      label={shared ? t("api.setup.folder") : t("api.setup.worktree")}
                     />
-                    <Check
-                      ok={!preflight?.branchTakenBy}
-                      label={preflight?.branchTakenBy
-                        ? `Branch dipakai di ${preflight.branchTakenBy}`
-                        : `Branch ${preflight?.branch ?? ""}`}
-                    />
+                    {shared
+                      ? (
+                        <Check
+                          ok={!!preflight?.isRepo}
+                          label={preflight?.branch
+                            ? t("api.setup.branchFromRepo", { branch: preflight.branch })
+                            : t("api.setup.branchFromRepoUnknown")}
+                        />
+                      )
+                      : (
+                        <Check
+                          ok={!preflight?.branchTakenBy}
+                          label={preflight?.branchTakenBy
+                            ? `Branch dipakai di ${preflight.branchTakenBy}`
+                            : `Branch ${preflight?.branch ?? ""}`}
+                        />
+                      )}
                     {preflight && !preflight.isRepo
                       ? (
                         <label className="flex items-center gap-2 text-xs">
@@ -237,7 +338,7 @@ export function ApiGitSetupDialog({ projectId, collectionId, onClose, onDone }: 
                         </label>
                       )
                       : null}
-                    {preflight?.branchTakenBy && preflight.suggestedBranch
+                    {!shared && preflight?.branchTakenBy && preflight.suggestedBranch
                       ? (
                         <Button
                           variant="outline"
@@ -269,34 +370,57 @@ export function ApiGitSetupDialog({ projectId, collectionId, onClose, onDone }: 
               {step === 2
                 ? (
                   <div className="grid min-w-0 gap-2">
-                    <div className="grid gap-1">
-                      <Label className="text-xs">{t("api.setup.branch")}</Label>
-                      <Input
-                        value={branch}
-                        onChange={(event) => setBranch(event.target.value)}
-                        className="h-8 font-mono text-xs"
-                      />
-                    </div>
-                    <div className="grid gap-1">
-                      <Label className="text-xs">{t("api.setup.baseRef")}</Label>
-                      <Input
-                        value={baseRef}
-                        onChange={(event) => setBaseRef(event.target.value)}
-                        className="h-8 font-mono text-xs"
-                      />
-                    </div>
-                    <div className="grid gap-1">
-                      <Label className="text-xs">{t("api.setup.worktreePath")}</Label>
-                      <Input
-                        value={worktreePath}
-                        onChange={(event) => setWorktreePath(event.target.value)}
-                        className="h-8 font-mono text-xs"
-                      />
-                    </div>
-                    <label className="flex items-center gap-2 text-xs">
-                      <Switch checked={adoptExisting} onCheckedChange={setAdoptExisting} />
-                      {t("api.setup.adopt")}
-                    </label>
+                    {shared
+                      ? (
+                        <>
+                          <div className="grid gap-1">
+                            <Label className="text-xs">{t("api.setup.folder")}</Label>
+                            <Input
+                              value={folder}
+                              onChange={(event) => setFolder(event.target.value)}
+                              className="h-8 font-mono text-xs"
+                            />
+                            <p className="text-[10px] break-all text-muted-foreground">
+                              {preflight?.worktreePath ?? ""}
+                            </p>
+                          </div>
+                          <p className="rounded bg-muted/40 px-2 py-1 text-[11px] break-words text-muted-foreground">
+                            {t("api.setup.sharedNoCommit")}
+                          </p>
+                        </>
+                      )
+                      : (
+                        <>
+                          <div className="grid gap-1">
+                            <Label className="text-xs">{t("api.setup.branch")}</Label>
+                            <Input
+                              value={branch}
+                              onChange={(event) => setBranch(event.target.value)}
+                              className="h-8 font-mono text-xs"
+                            />
+                          </div>
+                          <div className="grid gap-1">
+                            <Label className="text-xs">{t("api.setup.baseRef")}</Label>
+                            <Input
+                              value={baseRef}
+                              onChange={(event) => setBaseRef(event.target.value)}
+                              className="h-8 font-mono text-xs"
+                            />
+                          </div>
+                          <div className="grid gap-1">
+                            <Label className="text-xs">{t("api.setup.worktreePath")}</Label>
+                            <Input
+                              value={worktreePath}
+                              onChange={(event) => setWorktreePath(event.target.value)}
+                              className="h-8 font-mono text-xs"
+                            />
+                          </div>
+                          <label className="flex items-center gap-2 text-xs">
+                            <Switch checked={adoptExisting} onCheckedChange={setAdoptExisting} />
+                            {t("api.setup.adopt")}
+                          </label>
+                        </>
+                      )}
                     <label className="flex items-center gap-2 text-xs">
                       <Switch checked={allowLocalhost} onCheckedChange={setAllowLocalhost} />
                       {t("api.setup.allowLocalhost")}
@@ -321,13 +445,30 @@ export function ApiGitSetupDialog({ projectId, collectionId, onClose, onDone }: 
                         <li key={file} className="break-all">{file}</li>
                       ))}
                     </ul>
-                    <label className="flex items-center gap-2 text-xs">
-                      <Switch checked={initialCommit} onCheckedChange={setInitialCommit} />
-                      {t("api.setup.initialCommit")}
-                    </label>
-                    <p className="text-[11px] break-words text-muted-foreground">
-                      Commit dan Push adalah aksi terpisah.
+                    <p className="font-mono text-[11px] break-all text-muted-foreground">
+                      {shared
+                        ? `${t("api.setup.folder")}: ${preflight?.worktreePath ?? folder}`
+                        : `${t("api.setup.worktreePath")}: ${
+                          preflight?.worktreePath ?? worktreePath
+                        }`}
                     </p>
+                    {shared
+                      ? (
+                        <p className="rounded bg-muted/40 px-2 py-1 text-[11px] break-words text-muted-foreground">
+                          {t("api.setup.sharedNoCommit")}
+                        </p>
+                      )
+                      : (
+                        <>
+                          <label className="flex items-center gap-2 text-xs">
+                            <Switch checked={initialCommit} onCheckedChange={setInitialCommit} />
+                            {t("api.setup.initialCommit")}
+                          </label>
+                          <p className="text-[11px] break-words text-muted-foreground">
+                            Commit dan Push adalah aksi terpisah.
+                          </p>
+                        </>
+                      )}
                     {preflight && preflight.errors.length > 0
                       ? (
                         <div className="flex items-start gap-1.5 rounded bg-amber-500/10 px-2 py-1.5 text-[11px] text-amber-600 dark:text-amber-400">
@@ -351,11 +492,20 @@ export function ApiGitSetupDialog({ projectId, collectionId, onClose, onDone }: 
                       <CheckCircle2 className="size-4 shrink-0 text-emerald-500" />
                       {t("api.setup.done")}
                     </div>
+                    <p className="font-mono text-[11px] break-all">
+                      scope: {t(`api.setup.scope.${result.gitScope ?? gitScope}`)}
+                    </p>
                     <p className="font-mono text-[11px] break-all">branch: {result.branch}</p>
                     <p className="font-mono text-[11px] break-all">
-                      worktree: {result.worktreePath}
+                      {result.gitScope === "workspace"
+                        ? `${t("api.setup.folder")}: ${result.folder ?? ""}`
+                        : `worktree: ${result.worktreePath}`}
                     </p>
-                    <p className="font-mono text-[11px] break-all">commit: {result.commit ?? "—"}</p>
+                    <p className="font-mono text-[11px] break-all">
+                      {(result.gitScope ?? gitScope) === "workspace"
+                        ? t("api.setup.sharedNoCommit")
+                        : `commit: ${result.commit ?? "—"}`}
+                    </p>
                     <div className="mt-1 flex gap-2">
                       <Button
                         size="sm"
@@ -374,7 +524,7 @@ export function ApiGitSetupDialog({ projectId, collectionId, onClose, onDone }: 
                 ? (
                   <div className="mt-1 rounded border border-amber-500/40 p-2">
                     <p className="text-[11px] break-words text-amber-600 dark:text-amber-400">
-                      {t("api.setup.migrateWarning")}
+                      {shared ? t("api.setup.sharedMigrateWarning") : t("api.setup.migrateWarning")}
                     </p>
                     <Button
                       variant="outline"
@@ -413,7 +563,8 @@ export function ApiGitSetupDialog({ projectId, collectionId, onClose, onDone }: 
             ? (
               <Button
                 size="sm"
-                disabled={!branch.trim() || !worktreePath.trim() || loading}
+                disabled={loading ||
+                  (shared ? !folder.trim() : !branch.trim() || !worktreePath.trim())}
                 onClick={() => void goPreview()}
               >
                 {t("api.setup.next")}

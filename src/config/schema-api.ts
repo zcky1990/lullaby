@@ -7,6 +7,7 @@
  *
  * Keputusan terkunci yang tercermin di sini:
  * - storage `local | git` (collection tak terbatas per project),
+ * - **scope git** `worktree | workspace` (lihat `ApiGitScope`),
  * - auth v1: `none | bearer | basic | apiKey(header|query)` — tanpa OAuth2,
  * - sintaks variabel `{{var}}` (kompatibel Postman v2.1),
  * - response/history **tidak** disimpan (tidak ada skema untuk itu),
@@ -16,6 +17,17 @@ import { z } from "zod";
 
 export const ApiStorage = z.enum(["local", "git"]);
 export type ApiStorage = z.infer<typeof ApiStorage>;
+
+/**
+ * Sumber git untuk collection mode `git`:
+ * - `worktree`  → git **berbeda** dari project: worktree terpisah di luar repo
+ *   (branch `api/<slug>`), commit/push dari panel API.
+ * - `workspace` → git **sama** dengan project: file collection hidup di folder
+ *   `api-collections/<slug>` di dalam repo project dan ikut commit/push project
+ *   (panel API menyembunyikan tombol commit/push).
+ */
+export const ApiGitScope = z.enum(["worktree", "workspace"]);
+export type ApiGitScope = z.infer<typeof ApiGitScope>;
 
 export const ApiMethod = z.enum(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]);
 export type ApiMethod = z.infer<typeof ApiMethod>;
@@ -101,18 +113,28 @@ export const ApiCollectionUpdateInput = ApiCollectionInput.partial();
 export type ApiCollectionUpdateInput = z.infer<typeof ApiCollectionUpdateInput>;
 
 export const ApiCollectionSetupInput = z.object({
+  /**
+   * Sumber git: `worktree` (default, git berbeda) atau `workspace` (pakai repo
+   * project). Opsional supaya call site lama tidak perlu diubah.
+   */
+  gitScope: ApiGitScope.optional(),
   /** Branch di worktree terpisah; default `api/<slug>`. */
   branch: z.string().trim().min(1).max(200).optional(),
   /** Ref dasar; default HEAD project. */
   baseRef: z.string().trim().min(1).max(200).optional(),
   /** Default `{appDataDir}/worktrees/<projectId>/<slug>`. */
   worktreePath: z.string().trim().min(1).max(1000).optional(),
+  /**
+   * Hanya untuk `gitScope: "workspace"`: folder relatif di dalam repo project.
+   * Default `api-collections/<slug>`.
+   */
+  folder: z.string().trim().max(500).optional(),
   /** Bila workspace belum repo git: `git init` + commit awal. */
   initRepo: z.boolean().default(false),
-  /** Commit scaffold setelah setup (bukan push). */
+  /** Commit scaffold setelah setup (bukan push). Diabaikan untuk `workspace`. */
   initialCommit: z.boolean().default(true),
   allowLocalhost: z.boolean().default(false),
-  /** Pakai worktree/branch yang sudah ada (divalidasi `api-collection.json`). */
+  /** Pakai worktree/branch/folder yang sudah ada (divalidasi `api-collection.json`). */
   adoptExisting: z.boolean().default(false),
 });
 export type ApiCollectionSetupInput = z.infer<typeof ApiCollectionSetupInput>;
