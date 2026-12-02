@@ -1,0 +1,16 @@
+{
+  "auth": {
+    "in": "header",
+    "type": "none"
+  },
+  "body": {
+    "mode": "none",
+    "raw": ""
+  },
+  "docs": "Contoh request. Ubah `baseUrl` di environment dev.",
+  "headers": [],
+  "method": "GET",
+  "name": "Get user",
+  "query": [],
+  "url": "{{baseUrl}}/users/1"
+}
