@@ -82,7 +82,7 @@ menampilkan **nama project**.
 | Ticket           | `TicketPanel` — filter + create/refresh; board full-height dengan scroll per kolom                     |
 | Workflows        | `WorkflowPanel` — daftar YAML, recent runs, create/refresh                                             |
 | Cron             | `CronPanel` — jadwal `schedule`/`on`, toggle enable, docs wiki                                         |
-| Project Settings | `SettingsPanel` — section nav (Workspace, Integrations, Activity, Backup & Restore)                    |
+| Project Settings | `SettingsPanel` — section nav (Workspace, Integrations, Backup & Restore); section Activity dihapus   |
 | Terminal         | Toggle **bottom panel** (bukan tab utama)                                                              |
 | Git              | `GitPanel` — branches / refresh                                                                        |
 | Global Settings  | `GlobalSettingsPanel` — section nav di aside (termasuk Backup & Restore)                               |

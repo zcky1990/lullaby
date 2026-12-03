@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Suspense, lazy, useState } from "react";
 import { ChevronRight, FolderOpen, GitBranchPlus, Plus } from "lucide-react";
-import { ActivityFeed, type ActivityEvent } from "@/components/ActivityFeed";
+import type { ActivityEvent } from "@/components/ActivityFeed";
 import type { SettingsSection } from "@/components/SettingsPanel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -36,7 +36,13 @@ const IntegrationForm = lazy(() =>
 interface Props {
   detail: ProjectDetail;
   section: SettingsSection;
-  activity: ActivityEvent[];
+  /**
+   * @deprecated Section Activity dihapus dari Project Settings. Prop dibiarkan
+   * (opsional, tidak dipakai) supaya `SettingsTab` di `App.tsx` — ekornya tidak
+   * terbaca tool ±50.000 karakter — tetap kompilasi. Hapus bersama prop-nya
+   * setelah `App.tsx` disunting.
+   */
+  activity?: ActivityEvent[];
   onSaveIntegration: (payload: IntegrationPayload) => Promise<void>;
   onTestIntegration: (payload: IntegrationPayload) => Promise<TestResult>;
   onUpdateWorkspace: (path: string, documentPath?: string) => Promise<void>;
@@ -127,7 +133,6 @@ function CollapsibleSection({
 export function SettingsView({
   detail,
   section,
-  activity,
   onSaveIntegration,
   onTestIntegration,
   onUpdateWorkspace,
@@ -267,8 +272,6 @@ export function SettingsView({
             })}
           </div>
         )}
-
-        {section === "activity" && <ActivityFeed events={activity} />}
 
         {section === "backup" && <BackupSettings scope="project" projectId={project.id} />}
       </div>

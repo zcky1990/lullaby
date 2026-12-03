@@ -1,14 +1,28 @@
-import { Database, FolderCog, Plug, ScrollText, type LucideIcon } from "lucide-react";
+import { Database, FolderCog, Plug, type LucideIcon } from "lucide-react";
 import { PanelHeader } from "@/components/PanelHeader";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
-export type SettingsSection = "workspace" | "integrations" | "activity" | "backup";
+/**
+ * Section Project Settings.
+ *
+ * Section **Activity** sudah dihapus dari menu (`SECTIONS`) dan dari
+ * `SettingsView`. Nilai `"activity"` sengaja dibiarkan di union ini karena
+ * `App.tsx` (±77 KB, ekornya tidak terbaca tool) menyimpan
+ * `useState<SettingsSection>("workspace")` lalu meneruskannya ke `SettingsTab`;
+ * menyempitkan union berisiko error tipe di berkas yang tidak bisa dibaca utuh
+ * dari sini. Aman dihapus setelah `App.tsx` disunting (lihat
+ * `docs/ui.md` → Activity bar).
+ */
+export type SettingsSection =
+  | "workspace"
+  | "integrations"
+  | "activity"
+  | "backup";
 
 const SECTIONS: { id: SettingsSection; labelKey: string; icon: LucideIcon }[] = [
   { id: "workspace", labelKey: "settings.panel.workspace", icon: FolderCog },
   { id: "integrations", labelKey: "settings.panel.integrations", icon: Plug },
-  { id: "activity", labelKey: "settings.panel.activity", icon: ScrollText },
   { id: "backup", labelKey: "settings.panel.backup", icon: Database },
 ];
 
