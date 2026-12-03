@@ -65,7 +65,7 @@ function emptyKeyValue(): ApiKeyValue {
 
 export function ApiRequestTab({ projectId, collectionId, slug }: Props) {
   const { t } = useI18n();
-  const { theme } = useTheme();
+  const { resolvedEditorTheme } = useTheme();
   const [request, setRequest] = useState<ApiRequestRecord | null>(null);
   const [draft, setDraft] = useState<ApiRequestRecord | null>(null);
   const [environments, setEnvironments] = useState<ApiEnvironment[]>([]);
@@ -270,14 +270,14 @@ export function ApiRequestTab({ projectId, collectionId, slug }: Props) {
     if (!draft) return null;
     if (draft.body.mode === "none") {
       return (
-        <div className="flex flex-1 items-center justify-center p-6">
+        <div className="flex min-h-[12rem] flex-1 items-center justify-center p-6">
           <p className="text-sm text-muted-foreground">{t("api.request.body.none")}</p>
         </div>
       );
     }
     return (
       <div className="flex min-h-0 flex-1 flex-col">
-        <div className="flex items-center gap-1 border-b border-border/40 px-3 py-1.5">
+        <div className="flex shrink-0 items-center gap-1 border-b border-border/40 px-3 py-1.5">
           <Button
             variant="ghost"
             size="sm"
@@ -291,22 +291,24 @@ export function ApiRequestTab({ projectId, collectionId, slug }: Props) {
             {t("api.request.body.format")}
           </Button>
         </div>
-        <div className="min-h-0 flex-1">
-          <Suspense fallback={<Skeleton className="h-full w-full" />}>
-            <MonacoViewer
-              path={`api://${draft.slug}.${draft.body.mode === "json" ? "json" : "txt"}`}
-              content={draft.body.raw}
-              theme={theme}
-              language={draft.body.mode === "json" ? "json" : "plaintext"}
-              height="100%"
-              readOnly={false}
-              onChange={(value) => patch({ body: { ...draft.body, raw: value } })}
-            />
-          </Suspense>
+        <div className="relative min-h-[14rem] flex-1">
+          <div className="absolute inset-0">
+            <Suspense fallback={<Skeleton className="h-full w-full" />}>
+              <MonacoViewer
+                path={`api://${draft.slug}.${draft.body.mode === "json" ? "json" : "txt"}`}
+                content={draft.body.raw}
+                theme={resolvedEditorTheme}
+                language={draft.body.mode === "json" ? "json" : "plaintext"}
+                height="100%"
+                readOnly={false}
+                onChange={(value) => patch({ body: { ...draft.body, raw: value } })}
+              />
+            </Suspense>
+          </div>
         </div>
       </div>
     );
-  }, [draft, patch, t, theme]);
+  }, [draft, patch, resolvedEditorTheme, t]);
 
   if (!projectId || !collectionId || !slug) {
     return (
@@ -464,15 +466,20 @@ export function ApiRequestTab({ projectId, collectionId, slug }: Props) {
             ))}
           </div>
 
-          <div className="min-h-0 flex-1 overflow-auto">
+          <div
+            className={cn(
+              "min-h-0 flex-1",
+              subTab === "body" ? "flex flex-col overflow-hidden" : "overflow-auto",
+            )}
+          >
             {subTab === "params"
               ? keyValueTable(draft.query, (query) => patch({ query }))
               : subTab === "headers"
               ? keyValueTable(draft.headers, (headers) => patch({ headers }))
               : subTab === "body"
               ? (
-                <div className="flex h-full min-h-0 flex-col">
-                  <div className="flex flex-wrap items-center gap-1 border-b border-border/40 px-3 py-2">
+                <div className="flex min-h-0 flex-1 flex-col">
+                  <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-border/40 px-3 py-2">
                     {BODY_MODES.map((mode) => (
                       <Button
                         key={mode}
@@ -485,7 +492,7 @@ export function ApiRequestTab({ projectId, collectionId, slug }: Props) {
                       </Button>
                     ))}
                   </div>
-                  <div className="min-h-0 flex-1">{bodyEditor}</div>
+                  <div className="flex min-h-0 flex-1 flex-col">{bodyEditor}</div>
                 </div>
               )
               : subTab === "auth"
