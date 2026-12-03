@@ -3,6 +3,12 @@ export interface SelectionSnapshot {
   /** Prefer this provider when the editor has focus. */
   focused?: boolean;
   sourceLabel?: string;
+  /** Path relatif workspace (dipakai untuk paste ringkas `path:1-10`). */
+  path?: string;
+  /** Baris awal seleksi (1-based) bila penyedia tahu rentangnya. */
+  startLine?: number;
+  /** Baris akhir seleksi (1-based, inklusif). */
+  endLine?: number;
 }
 
 type SelectionProvider = () => SelectionSnapshot | null;
@@ -14,6 +20,21 @@ export function registerSelectionProvider(provider: SelectionProvider): () => vo
   return () => {
     providers.delete(provider);
   };
+}
+
+/** Semua seleksi aktif (dipakai `lib/editor-snippet.ts` untuk paste ringkas). */
+export function listSelectionSnapshots(): SelectionSnapshot[] {
+  const snapshots: SelectionSnapshot[] = [];
+  for (const provider of providers) {
+    try {
+      const snapshot = provider();
+      if (!snapshot?.text.trim()) continue;
+      snapshots.push(snapshot);
+    } catch {
+      // ignore broken provider
+    }
+  }
+  return snapshots;
 }
 
 /** Skip Cmd+L when focus is already in chat/terminal/other dialogs. */

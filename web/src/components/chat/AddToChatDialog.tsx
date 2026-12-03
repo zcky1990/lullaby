@@ -13,6 +13,14 @@ export interface AddToChatDialogProps {
   onOpenChange: (open: boolean) => void;
 }
 
+/**
+ * Dialog "Add to chat" (opsional, untuk menulis prompt dulu).
+ *
+ * Sejak `Cmd/Ctrl+L` dibuat ringkas, dialog ini hanya tampil bila seleksi
+ * **tidak** punya path + rentang baris (seleksi preview markdown / seleksi DOM).
+ * Seleksi dari tab editor langsung ditambahkan ke chat tanpa dialog oleh
+ * `components/AddToChatDialog.tsx` (lazy wrapper) — lihat catatan di sana.
+ */
 export function AddToChatDialog({ open, selection, sourceLabel, onOpenChange }: AddToChatDialogProps) {
   const { t } = useI18n();
   const [prompt, setPrompt] = useState("");

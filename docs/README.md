@@ -15,7 +15,7 @@ pengguna maupun developer.
 | [overview.md](overview.md)                           | Apa itu Lullaby, alur kerja utama, ruang lingkup v1        |
 | [getting-started.md](getting-started.md)             | Instalasi, perintah dev/build, checklist kualitas         |
 | [architecture.md](architecture.md)                   | Arsitektur proses, modul backend/frontend, keamanan lokal |
-| [ui.md](ui.md)                                       | Shell UI (activity bar, panel, tab, chat, terminal)       |
+| [ui.md](ui.md)                                       | Shell UI (activity bar, panel, tab, chat, terminal)        |
 | [features/ui-shadcn.md](features/ui-shadcn.md)        | Komponen UI shadcn: konfigurasi, inventaris, aturan pakai, guard |
 | [data-model.md](data-model.md)                       | SQLite, `app_settings`, path data aplikasi                |
 | [api.md](api.md)                                     | Peta endpoint HTTP / WebSocket                            |
@@ -31,6 +31,7 @@ pengguna maupun developer.
 | [features/chat-agent.md](features/chat-agent.md)     | Chat Plan/Build, tools, Review, skills, roles             |
 | [features/chat-thinking.md](features/chat-thinking.md) | Proses berpikir chat (collapsible) + aturan buka/tutup   |
 | [features/chat-copy.md](features/chat-copy.md)       | Tombol salin jawaban chat + blok kode (clipboard & fallback) |
+| [features/chat-compact-paste.md](features/chat-compact-paste.md) | Seleksi editor → chat (paste atau `Cmd/Ctrl+L`) jadi `file.ts:1-10`; kode tetap terlampir |
 | [features/tab-layout.md](features/tab-layout.md)     | Urutan tab (drag & drop, `Alt+←/→`) + split view dua editor group (ala VS Code) |
 | [features/ui-scroll.md](features/ui-scroll.md)       | Scrollbar, scroll chaining, dan gutter (satu sumber di `scroll.css`) |
 | [features/icon-style.md](features/icon-style.md)     | Gaya ikon (garis/lembut/toon/piksel/neon) di Global Settings |

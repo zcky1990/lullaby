@@ -39,3 +39,6 @@ render ulang transkrip: `ChatMessageItem` tetap `memo` dengan props primitif (PE
 Guard: `web/src/lib/clipboard.test.ts` menguji jalur `clipboard`, fallback `execCommand`,
 penolakan teks kosong, serta memastikan tombol salin tetap ada di pesan assistant dan blok
 kode.
+
+Arah sebaliknya — menyalin seleksi dari tab editor lalu paste **ke** chat — diringkas jadi
+`file.ts:1-10`; lihat [chat-compact-paste.md](chat-compact-paste.md).

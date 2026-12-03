@@ -100,6 +100,13 @@ export default function MonacoViewer({
     });
   }, [editorReady]);
 
+  /**
+   * Seleksi aktif dipakai dua fitur:
+   * - `Cmd/Ctrl+L` "Add to chat" (`lib/selection-to-chat.ts`).
+   * - Paste ringkas di composer: kalau isi clipboard sama dengan seleksi ini,
+   *   chat hanya menampilkan `path/file.ts:1-10` (lihat `lib/editor-snippet.ts`).
+   * Karena itu rentang baris ikut dilaporkan.
+   */
   useEffect(() => {
     if (!editorReady) return;
     return registerSelectionProvider(() => {
@@ -108,7 +115,10 @@ export default function MonacoViewer({
       if (!editor || !dom?.isConnected) return null;
       const rect = dom.getBoundingClientRect();
       if (rect.width < 8 || rect.height < 8) return null;
-      const selection = editor.getSelection();
+      // Multi-kursor: rentang tidak tunggal, jadi tidak bisa diringkas.
+      const selections = editor.getSelections();
+      if (!selections || selections.length !== 1) return null;
+      const selection = selections[0];
       if (!selection || selection.isEmpty()) return null;
       const text = editor.getModel()?.getValueInRange(selection) ?? "";
       if (!text.trim()) return null;
@@ -116,6 +126,9 @@ export default function MonacoViewer({
         text,
         focused: editor.hasTextFocus() || dom.contains(document.activeElement),
         sourceLabel: path,
+        path,
+        startLine: selection.startLineNumber,
+        endLine: selection.endLineNumber,
       };
     });
   }, [editorReady, path]);

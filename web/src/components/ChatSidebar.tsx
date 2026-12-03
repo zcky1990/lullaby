@@ -72,6 +72,12 @@ import {
 import { describeDeferredReview, readDeferredReview } from "@/lib/chat-review";
 import { fetchProjectChatReview } from "@/lib/chat-review-api";
 import { shouldApplyChatSessionLoad } from "@/lib/chat-sessions-load";
+import {
+  insertSnippetToken,
+  matchEditorSnippet,
+  snippetLabel,
+  type EditorSnippet,
+} from "@/lib/editor-snippet";
 import { useEventSubscription } from "@/lib/events-provider";
 import { CHAT_RESPONSE_EVENT, dispatchChangesApplied, dispatchReview } from "@/lib/review-events";
 import {
@@ -554,6 +560,36 @@ export function ChatSidebar({
         data: attachment.text,
       },
     ]);
+  };
+
+  /**
+   * Lampirkan seleksi editor yang ditempel sebagai lampiran teks bernama
+   * `path:baris-awal-baris-akhir`.
+   *
+   * Nama lampiran itu yang dipakai server sebagai judul blok konteks
+   * (`--- nama ---` di `llm.ts`), jadi model tetap tahu asal kode tanpa perlu
+   * menampilkan barisnya di transkrip.
+   */
+  const addSnippetAttachment = (snippet: EditorSnippet) => {
+    const name = snippetLabel(snippet);
+    setError(undefined);
+    setAttachments((current) => {
+      if (current.some((item) => item.type === "text" && item.name === name)) return current;
+      if (current.length >= MAX_ATTACHMENTS) {
+        setError(`Maksimal ${MAX_ATTACHMENTS} lampiran per pesan.`);
+        return current;
+      }
+      return [
+        ...current,
+        {
+          id: crypto.randomUUID(),
+          name,
+          type: "text",
+          mime: "text/plain",
+          data: snippet.text,
+        },
+      ];
+    });
   };
 
   const addChatDragPayload = async (payload: ChatDragPayload) => {
@@ -1433,7 +1469,39 @@ export function ChatSidebar({
                 if (files.length) {
                   event.preventDefault();
                   void handleFiles(files);
+                  return;
                 }
+                // Opt-out: Shift+Paste selalu menempel teks mentah.
+                if (event.shiftKey) return;
+
+                /**
+                 * Paste ringkas: seleksi baris yang baru disalin dari tab editor
+                 * ditempel sebagai `path/file.ts:1-10` saja, bukan puluhan baris
+                 * kode. Isi kode tetap ikut sebagai lampiran teks (chip di atas
+                 * composer) supaya model menerima bagian yang diblok.
+                 */
+                const snippet = matchEditorSnippet(event.clipboardData.getData("text/plain"));
+                if (!snippet) return;
+                const label = snippetLabel(snippet);
+                const attached = attachments.some((item) =>
+                  item.type === "text" && item.name === label
+                );
+                // Kuota lampiran habis: biarkan paste mentah supaya kode tidak hilang.
+                if (!attached && attachments.length >= MAX_ATTACHMENTS) return;
+
+                event.preventDefault();
+                const element = textareaRef.current;
+                const start = element?.selectionStart ?? input.length;
+                const end = element?.selectionEnd ?? start;
+                const insertion = insertSnippetToken(input, start, end, label);
+                setInput(insertion.text);
+                addSnippetAttachment(snippet);
+                requestAnimationFrame(() => {
+                  const node = textareaRef.current;
+                  if (!node) return;
+                  node.focus();
+                  node.setSelectionRange(insertion.caret, insertion.caret);
+                });
               }}
               placeholder={pending
                 ? "Selesaikan persetujuan dulu…"
