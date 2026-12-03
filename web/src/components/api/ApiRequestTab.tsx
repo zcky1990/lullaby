@@ -34,7 +34,12 @@ import {
   type ApiRequestRecord,
   type ApiSendResult,
 } from "@/lib/api-collections";
-import { formatJsonBody, methodTone } from "@/lib/api-tab";
+import {
+  formatJsonBody,
+  methodTone,
+  parseKeyValues,
+  serializeKeyValues,
+} from "@/lib/api-tab";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { ApiResponseEmpty, ApiResponseViewer } from "@/components/api/ApiResponseViewer";
@@ -71,6 +76,8 @@ export function ApiRequestTab({ projectId, collectionId, slug }: Props) {
   const [environments, setEnvironments] = useState<ApiEnvironment[]>([]);
   const [environment, setEnvironment] = useState<string | undefined>(undefined);
   const [subTab, setSubTab] = useState<SubTab>("params");
+  const [kvMode, setKvMode] = useState<"table" | "bulk">("table");
+  const [bulkText, setBulkText] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<"idle" | "saving" | "saved" | "conflict">("idle");
@@ -94,6 +101,8 @@ export function ApiRequestTab({ projectId, collectionId, slug }: Props) {
       setEnvironment((current) =>
         current ?? envs.find((item) => item.isDefault)?.name ?? envs[0]?.name
       );
+      setKvMode("table");
+      setBulkText("");
       dirtyRef.current = false;
       setStatus("idle");
     } catch (error) {
@@ -189,80 +198,137 @@ export function ApiRequestTab({ projectId, collectionId, slug }: Props) {
     return () => window.removeEventListener("keydown", onKey);
   }, [send]);
 
-  const keyValueTable = (
+  const openSubTab = (next: SubTab) => {
+    setSubTab(next);
+    if (kvMode !== "bulk" || !draft) return;
+    if (next === "params") setBulkText(serializeKeyValues(draft.query));
+    else if (next === "headers") setBulkText(serializeKeyValues(draft.headers));
+  };
+
+  const keyValueEditor = (
     items: ApiKeyValue[],
     onChange: (next: ApiKeyValue[]) => void,
   ) => (
-    <div className="flex flex-col gap-0 p-3">
-      <div className="grid grid-cols-[auto_minmax(0,1fr)_minmax(0,1.2fr)_auto] items-center gap-2 border-b border-border/50 pb-2 text-[11px] font-medium text-muted-foreground">
-        <span className="w-8 text-center">{t("api.request.enabled")}</span>
-        <span>{t("api.request.key")}</span>
-        <span>{t("api.request.value")}</span>
-        <span className="w-8" />
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-border/40 px-3 py-2">
+        <Button
+          size="sm"
+          variant={kvMode === "table" ? "secondary" : "ghost"}
+          className="h-7 px-2.5 text-xs"
+          onClick={() => {
+            if (kvMode === "bulk") onChange(parseKeyValues(bulkText, items));
+            setKvMode("table");
+          }}
+        >
+          {t("api.request.kvTable")}
+        </Button>
+        <Button
+          size="sm"
+          variant={kvMode === "bulk" ? "secondary" : "ghost"}
+          className="h-7 px-2.5 text-xs"
+          onClick={() => {
+            setBulkText(serializeKeyValues(items));
+            setKvMode("bulk");
+          }}
+        >
+          {t("api.request.kvBulk")}
+        </Button>
+        {kvMode === "bulk"
+          ? (
+            <span className="ml-1 text-[11px] text-muted-foreground">
+              {t("api.request.kvBulkHint")}
+            </span>
+          )
+          : null}
       </div>
-      <div className="divide-y divide-border/40">
-        {items.map((item, index) => (
-          <div
-            key={index}
-            className={cn(
-              "grid grid-cols-[auto_minmax(0,1fr)_minmax(0,1.2fr)_auto] items-center gap-2 py-1.5",
-              !item.enabled && "opacity-50",
-            )}
-          >
-            <div className="flex w-8 justify-center">
-              <Switch
-                checked={item.enabled}
-                onCheckedChange={(checked) =>
-                  onChange(
-                    items.map((entry, position) =>
-                      position === index ? { ...entry, enabled: checked } : entry
-                    ),
-                  )}
-              />
+
+      {kvMode === "bulk"
+        ? (
+          <textarea
+            value={bulkText}
+            onChange={(event) => {
+              const next = event.target.value;
+              setBulkText(next);
+              onChange(parseKeyValues(next, items));
+            }}
+            placeholder={t("api.request.kvBulkPlaceholder")}
+            spellCheck={false}
+            className="min-h-[14rem] flex-1 resize-none bg-transparent p-3 font-mono text-xs leading-relaxed outline-none"
+          />
+        )
+        : (
+          <div className="flex flex-col gap-0 p-3">
+            <div className="grid grid-cols-[auto_minmax(0,1fr)_minmax(0,1.2fr)_auto] items-center gap-2 border-b border-border/50 pb-2 text-[11px] font-medium text-muted-foreground">
+              <span className="w-8 text-center">{t("api.request.enabled")}</span>
+              <span>{t("api.request.key")}</span>
+              <span>{t("api.request.value")}</span>
+              <span className="w-8" />
             </div>
-            <Input
-              value={item.key}
-              onChange={(event) =>
-                onChange(
-                  items.map((entry, position) =>
-                    position === index ? { ...entry, key: event.target.value } : entry
-                  ),
-                )}
-              placeholder={t("api.request.key")}
-              className="h-8 border-transparent bg-transparent font-mono text-xs shadow-none focus-visible:border-input focus-visible:bg-background"
-            />
-            <Input
-              value={item.value}
-              onChange={(event) =>
-                onChange(
-                  items.map((entry, position) =>
-                    position === index ? { ...entry, value: event.target.value } : entry
-                  ),
-                )}
-              placeholder={t("api.request.value")}
-              className="h-8 border-transparent bg-transparent font-mono text-xs shadow-none focus-visible:border-input focus-visible:bg-background"
-            />
+            <div className="divide-y divide-border/40">
+              {items.map((item, index) => (
+                <div
+                  key={index}
+                  className={cn(
+                    "grid grid-cols-[auto_minmax(0,1fr)_minmax(0,1.2fr)_auto] items-center gap-2 py-1.5",
+                    !item.enabled && "opacity-50",
+                  )}
+                >
+                  <div className="flex w-8 justify-center">
+                    <Switch
+                      checked={item.enabled}
+                      onCheckedChange={(checked) =>
+                        onChange(
+                          items.map((entry, position) =>
+                            position === index ? { ...entry, enabled: checked } : entry
+                          ),
+                        )}
+                    />
+                  </div>
+                  <Input
+                    value={item.key}
+                    onChange={(event) =>
+                      onChange(
+                        items.map((entry, position) =>
+                          position === index ? { ...entry, key: event.target.value } : entry
+                        ),
+                      )}
+                    placeholder={t("api.request.key")}
+                    className="h-8 border-transparent bg-transparent font-mono text-xs shadow-none focus-visible:border-input focus-visible:bg-background"
+                  />
+                  <Input
+                    value={item.value}
+                    onChange={(event) =>
+                      onChange(
+                        items.map((entry, position) =>
+                          position === index ? { ...entry, value: event.target.value } : entry
+                        ),
+                      )}
+                    placeholder={t("api.request.value")}
+                    className="h-8 border-transparent bg-transparent font-mono text-xs shadow-none focus-visible:border-input focus-visible:bg-background"
+                  />
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="size-8 text-muted-foreground hover:text-destructive"
+                    aria-label={t("api.request.removeRow")}
+                    onClick={() => onChange(items.filter((_, position) => position !== index))}
+                  >
+                    <Trash2 className="size-3.5" />
+                  </Button>
+                </div>
+              ))}
+            </div>
             <Button
               variant="ghost"
-              size="icon"
-              className="size-8 text-muted-foreground hover:text-destructive"
-              aria-label={t("api.request.removeRow")}
-              onClick={() => onChange(items.filter((_, position) => position !== index))}
+              size="sm"
+              className="mt-2 h-8 self-start gap-1.5 text-xs text-muted-foreground"
+              onClick={() => onChange([...items, emptyKeyValue()])}
             >
-              <Trash2 className="size-3.5" />
+              <Plus className="size-3.5" />
+              {t("api.request.addRow")}
             </Button>
           </div>
-        ))}
-      </div>
-      <Button
-        variant="ghost"
-        size="sm"
-        className="mt-2 h-8 self-start gap-1.5 text-xs text-muted-foreground"
-        onClick={() => onChange([...items, emptyKeyValue()])}
-      >
-        <Plus className="size-3.5" />
-        {t("api.request.addRow")}
-      </Button>
+        )}
     </div>
   );
 
@@ -450,7 +516,7 @@ export function ApiRequestTab({ projectId, collectionId, slug }: Props) {
               <button
                 key={item}
                 type="button"
-                onClick={() => setSubTab(item)}
+                onClick={() => openSubTab(item)}
                 className={cn(
                   "relative h-9 shrink-0 px-3 text-xs transition-colors",
                   subTab === item
@@ -469,13 +535,15 @@ export function ApiRequestTab({ projectId, collectionId, slug }: Props) {
           <div
             className={cn(
               "min-h-0 flex-1",
-              subTab === "body" ? "flex flex-col overflow-hidden" : "overflow-auto",
+              subTab === "body" || subTab === "params" || subTab === "headers"
+                ? "flex flex-col overflow-hidden"
+                : "overflow-auto",
             )}
           >
             {subTab === "params"
-              ? keyValueTable(draft.query, (query) => patch({ query }))
+              ? keyValueEditor(draft.query, (query) => patch({ query }))
               : subTab === "headers"
-              ? keyValueTable(draft.headers, (headers) => patch({ headers }))
+              ? keyValueEditor(draft.headers, (headers) => patch({ headers }))
               : subTab === "body"
               ? (
                 <div className="flex min-h-0 flex-1 flex-col">

@@ -9,6 +9,8 @@ import {
   methodTone,
   parseApiTabKey,
   parseJsonBody,
+  parseKeyValues,
+  serializeKeyValues,
   slugify,
   statusTone,
 } from "./api-tab";
@@ -62,5 +64,22 @@ describe("api-tab", () => {
   it("judul tab memakai nama atau slug terakhir", () => {
     equal(apiTabTitle("Get user", "users/get-user"), "Get user");
     equal(apiTabTitle("  ", "users/get-user"), "get-user");
+  });
+
+  it("serialize/parse key-value bulk edit", () => {
+    const items = [
+      { key: "Accept", value: "application/json", enabled: true },
+      { key: "X-Debug", value: "1", enabled: false, secret: true },
+    ];
+    equal(serializeKeyValues(items), "Accept: application/json\n# X-Debug: 1");
+    expect(parseKeyValues("Accept: application/json\n# X-Debug: 1", items)).toEqual([
+      { key: "Accept", value: "application/json", enabled: true, secret: false },
+      { key: "X-Debug", value: "1", enabled: false, secret: true },
+    ]);
+    expect(parseKeyValues("q=hello world\ntoken=abc")).toEqual([
+      { key: "q", value: "hello world", enabled: true, secret: false },
+      { key: "token", value: "abc", enabled: true, secret: false },
+    ]);
+    expect(parseKeyValues("")).toEqual([]);
   });
 });

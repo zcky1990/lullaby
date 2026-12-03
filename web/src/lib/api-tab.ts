@@ -4,6 +4,7 @@
  * Tanpa import React supaya bisa diuji vitest dan dipakai baik oleh panel
  * maupun tab request.
  */
+import type { ApiKeyValue } from "@/lib/api-collections";
 
 /** Kunci tab request: `api:${projectId}:${collectionId}:${slug}`. */
 export function apiTabKey(projectId: string, collectionId: string, slug: string): string {
@@ -105,4 +106,58 @@ export function statusTone(status: number): string {
 export function apiTabTitle(name: string | undefined, slug: string): string {
   const trimmed = (name ?? "").trim();
   return trimmed || slug.split("/").pop() || slug;
+}
+
+/** Serialize params/headers ke teks bulk (`key: value`, disabled diawali `#`). */
+export function serializeKeyValues(items: ApiKeyValue[]): string {
+  return items
+    .filter((item) => item.key.trim() || item.value.trim())
+    .map((item) => {
+      const line = `${item.key}: ${item.value}`;
+      return item.enabled ? line : `# ${line}`;
+    })
+    .join("\n");
+}
+
+/**
+ * Parse teks bulk menjadi baris key/value.
+ * Baris kosong diabaikan; `# …` = disabled. Pemisah: `:` atau `=`.
+ * Flag `secret` dipertahankan dari `previous` bila key sama.
+ */
+export function parseKeyValues(
+  text: string,
+  previous: ApiKeyValue[] = [],
+): ApiKeyValue[] {
+  const secretByKey = new Map(
+    previous
+      .filter((item) => item.secret && item.key.trim())
+      .map((item) => [item.key, true as const]),
+  );
+  const rows: ApiKeyValue[] = [];
+  for (const rawLine of text.split(/\r?\n/)) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+    let enabled = true;
+    let body = trimmed;
+    if (body.startsWith("#")) {
+      enabled = false;
+      body = body.slice(1).trim();
+      if (!body) continue;
+    }
+    const colon = body.indexOf(":");
+    const eq = body.indexOf("=");
+    let sep = -1;
+    if (colon >= 0 && (eq < 0 || colon <= eq)) sep = colon;
+    else if (eq >= 0) sep = eq;
+    const key = (sep >= 0 ? body.slice(0, sep) : body).trim();
+    const value = sep >= 0 ? body.slice(sep + 1).trim() : "";
+    if (!key && !value) continue;
+    rows.push({
+      key,
+      value,
+      enabled,
+      secret: secretByKey.get(key) === true,
+    });
+  }
+  return rows;
 }
