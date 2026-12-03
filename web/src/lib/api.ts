@@ -1131,6 +1131,19 @@ export const api = {
       `/api/projects/${projectId}/git/unstage`,
       jsonInit("POST", { paths }),
     ),
+  gitDiscard: (projectId: string, paths: string[]) =>
+    request<{ ok: boolean; count: number }>(
+      `/api/projects/${projectId}/git/discard`,
+      jsonInit("POST", { paths }),
+    ),
+  gitApplyPatch: (
+    projectId: string,
+    payload: { path: string; patch: string; cached?: boolean; reverse?: boolean },
+  ) =>
+    request<{ ok: boolean }>(
+      `/api/projects/${projectId}/git/apply-patch`,
+      jsonInit("POST", payload),
+    ),
   gitCommit: (projectId: string, message: string) =>
     request<{ ok: boolean; output: string }>(
       `/api/projects/${projectId}/git/commit`,

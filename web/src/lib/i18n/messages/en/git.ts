@@ -72,4 +72,22 @@ export const git: MessageDict = {
   "git.tab.noPatch": "No patch for this commit.",
   "git.tab.badgeStaged": "staged",
   "git.tab.badgeWorkingTree": "working tree",
+
+  // Klik kanan file + partial staging (SourceTree-like)
+  "git.tab.menuStageFile": "Stage file",
+  "git.tab.menuUnstageFile": "Unstage file",
+  "git.tab.menuDiscardFile": "Reset changes…",
+  "git.tab.menuDeleteFile": "Remove file…",
+  "git.tab.confirmDiscardFile":
+    "Reset all changes in \"{path}\" to HEAD? This can't be undone.",
+  "git.tab.confirmDeleteFile":
+    "Remove untracked file \"{path}\" from disk? This can't be undone.",
+  "git.tab.discardDone": "{count} file(s) restored.",
+  "git.tab.stageHunk": "Stage hunk",
+  "git.tab.unstageHunk": "Unstage hunk",
+  "git.tab.discardHunk": "Discard hunk",
+  "git.tab.confirmDiscardHunk": "Discard this hunk from the working tree?",
+  "git.tab.hunkStaged": "Hunk staged.",
+  "git.tab.hunkUnstaged": "Hunk unstaged.",
+  "git.tab.hunkDiscarded": "Hunk discarded.",
 };

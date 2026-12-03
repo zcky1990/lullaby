@@ -18,6 +18,30 @@ Route: `/api/projects/:id/git/*` (`status`, `branches`, `log`, `diff`, `show`, `
 Path di-guard (`--` / reject escape). Jika folder bukan repo git, API mengembalikan error
 yang jelas.
 
+### Klik kanan + partial staging (SourceTree-like)
+
+Dua route tambahan dimount dari `main.ts` (`src/server/routes/git-actions.ts`) — bukan dari
+`router.ts`, jadi guard `handleCoreRequest` tidak berubah:
+
+| Method | Path | Fungsi |
+|---|---|---|
+| POST | `/api/projects/:id/git/discard` | `{ paths }` → tracked: `git restore --source=HEAD --staged --worktree`, untracked: hapus file dari disk. Balasan `{ ok, count }` |
+| POST | `/api/projects/:id/git/apply-patch` | `{ path, patch, cached?, reverse? }` → `git apply` patch unified diff satu file (`--cached` = index, `--reverse` = buang hunk) |
+
+`src/server/git-patch.ts` (pure, diuji `test/git-patch.test.ts`) mem-parse header patch dan
+menolak patch yang menyentuh file lain, rename, atau path escape — jadi endpoint `apply-patch`
+tidak bisa dipakai menulis file di luar `path` yang diminta.
+
+UI (`web/src/components/git/`):
+
+- `GitFileSection.tsx` — klik kanan file: **Stage/Unstage file** dan **Reset perubahan…**
+  (untracked → **Hapus file…**). Konfirmasi memakai `confirm()` sebelum reset/hapus.
+- `GitDiffView.tsx` — tiap hunk punya tombol saat hover header hunk: **Stage hunk**
+  (working tree), **Unstage hunk** (staged), **Discard hunk**. Parsing/building patch ada di
+  `web/src/lib/git-hunks.ts` (diuji `web/src/lib/git-hunks.test.ts`).
+- Partial staging otomatis dimatikan untuk diff file baru (`new file mode` / `--- /dev/null`),
+  file terhapus, dan binary; file untracked hanya bisa di-stage/hapus seluruhnya.
+
 **Clone** (Project Settings → Workspace): `POST …/git/clone` dengan
 `{ url, protocol?: "https"|"ssh" }`. Clone masuk ke `workspace_path` yang sudah diset
 (folder harus kosong). URL dinormalisasi ke HTTPS atau SSH; shorthand `org/repo`

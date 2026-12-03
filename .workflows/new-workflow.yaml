@@ -1,0 +1,5 @@
+name: new-workflow
+description: ""
+steps:
+  - id: hello
+    run: echo "Hello from new-workflow"

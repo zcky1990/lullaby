@@ -106,6 +106,11 @@ local run means a green PR.
   local/remotes/stashes) in the aside and `GitTab` (toolbar + File Status / History with file list |
   diff splitter + commit form) in the tab; routes under `/api/projects/:id/git/*`. Expects a git
   repository; returns a clear error otherwise.
+  Klik kanan pada file di tab Git membuka menu SourceTree-like (stage/unstage + reset perubahan:
+  untracked = hapus file, tracked = `git restore --source=HEAD`), dan hunk pada diff bisa
+  di-stage/unstage/dibuang per bagian (partial staging). Keduanya dilayani
+  `src/server/routes/git-actions.ts` (`POST …/git/discard`, `POST …/git/apply-patch`) yang dimount
+  dari `main.ts`, dengan guard path di `src/server/git-patch.ts`.
 - **Terminal**: `src/server/terminal.ts` upgrades `/api/projects/:id/terminal` to a WebSocket and
   runs an interactive shell (`zsh`/`bash`, query `shell=` or global `terminal_shell` in
   `app_settings`) in the project workspace via a real PTY (`@sigma/pty-ffi`) with resize support.

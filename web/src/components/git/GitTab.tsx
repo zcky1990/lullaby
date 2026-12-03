@@ -12,9 +12,11 @@ import {
   GitMerge,
   History,
   Minus,
-  Plus,
   RefreshCw,
+  Undo2,
 } from "lucide-react";
+import { GitDiffView, type GitHunkAction } from "@/components/git/GitDiffView";
+import { GitFileSection } from "@/components/git/GitFileSection";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -44,6 +46,7 @@ import {
   type GitFile,
   type GitStatus,
 } from "@/lib/api";
+import { buildHunkPatch, parseUnifiedDiff } from "@/lib/git-hunks";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
@@ -102,6 +105,7 @@ export function GitTab({
   const [committing, setCommitting] = useState(false);
   const [split, setSplit] = useState(readSplit);
   const [resizing, setResizing] = useState(false);
+  const [hunkBusy, setHunkBusy] = useState<number | null>(null);
   const [selectedCommit, setSelectedCommit] = useState<string | null>(null);
   const [commitDetail, setCommitDetail] = useState<GitCommitDetail | null>(null);
   const [commitLoading, setCommitLoading] = useState(false);
@@ -150,19 +154,33 @@ export function GitTab({
     }
   }, [split]);
 
-  const loadDiff = async (file: GitFile, isStaged: boolean) => {
+  const loadDiff = async (path: string, isStaged: boolean) => {
     if (!projectId) return;
-    setSelected({ path: file.path, staged: isStaged });
+    setSelected({ path, staged: isStaged });
     setDiffLoading(true);
     setDiffError(undefined);
     try {
-      const result = await api.gitDiff(projectId, file.path, isStaged);
+      const result = await api.gitDiff(projectId, path, isStaged);
       setDiff(result.diff || t("git.tab.noDiff"));
     } catch (e) {
       setDiffError((e as Error).message);
       setDiff("");
     } finally {
       setDiffLoading(false);
+    }
+  };
+
+  /** Muat ulang diff file terpilih setelah aksi (stage hunk / discard). */
+  const reloadDiff = async (target: { path: string; staged: boolean }) => {
+    if (!projectId) return;
+    try {
+      const result = await api.gitDiff(projectId, target.path, target.staged);
+      setDiff(result.diff || t("git.tab.noDiff"));
+      setDiffError(undefined);
+    } catch {
+      setDiff("");
+      setDiffError(undefined);
+      setSelected(null);
     }
   };
 
@@ -179,7 +197,7 @@ export function GitTab({
       return;
     }
     autoSelectKey.current = key;
-    void loadDiff(firstFile.file, firstFile.staged);
+    void loadDiff(firstFile.file.path, firstFile.staged);
   }, [view, projectId, firstFile, status, selected, staged, unstaged, untracked]);
 
   useEffect(() => {
@@ -228,6 +246,110 @@ export function GitTab({
       setActionError((e as Error).message);
     }
   };
+
+  /** Reset satu file: tracked → kembali ke HEAD, untracked → hapus dari disk. */
+  const discardFile = async (file: GitFile) => {
+    if (!projectId) return;
+    const message = file.untracked
+      ? t("git.tab.confirmDeleteFile", { path: file.path })
+      : t("git.tab.confirmDiscardFile", { path: file.path });
+    if (!confirm(message)) return;
+
+    setActionBusy("discard");
+    setActionError(undefined);
+    setActionNotice(undefined);
+    try {
+      const result = await api.gitDiscard(projectId, [file.path]);
+      setActionNotice(t("git.tab.discardDone", { count: result.count }));
+      await onRefresh();
+      if (file.untracked) {
+        if (selected?.path === file.path) {
+          setSelected(null);
+          setDiff("");
+          setDiffError(undefined);
+        }
+      } else {
+        await reloadDiff({ path: file.path, staged: false });
+      }
+    } catch (e) {
+      setActionError((e as Error).message);
+    } finally {
+      setActionBusy(null);
+    }
+  };
+
+  /** Apply patch hunk: `cached` = stage/unstage index, `reverse` = buang hunk. */
+  const applyHunk = async (
+    hunk: number,
+    options: { cached: boolean; reverse: boolean; notice: string },
+  ) => {
+    if (!projectId || !selected) return;
+    const patch = buildHunkPatch(parseUnifiedDiff(diff), [hunk]);
+    if (!patch) return;
+
+    const target = { path: selected.path, staged: selected.staged };
+    setHunkBusy(hunk);
+    setActionError(undefined);
+    setActionNotice(undefined);
+    try {
+      await api.gitApplyPatch(projectId, {
+        path: selected.path,
+        patch,
+        cached: options.cached,
+        reverse: options.reverse,
+      });
+      setActionNotice(options.notice);
+      await onRefresh();
+      await reloadDiff(target);
+    } catch (e) {
+      setActionError((e as Error).message);
+    } finally {
+      setHunkBusy(null);
+    }
+  };
+
+  const discardHunk = (hunk: number) => {
+    if (!confirm(t("git.tab.confirmDiscardHunk"))) return;
+    void applyHunk(hunk, {
+      cached: false,
+      reverse: true,
+      notice: t("git.tab.hunkDiscarded"),
+    });
+  };
+
+  const hunkActions: GitHunkAction[] = selected
+    ? selected.staged
+      ? [
+        {
+          label: t("git.tab.unstageHunk"),
+          icon: <Minus />,
+          run: (hunk) =>
+            void applyHunk(hunk, {
+              cached: true,
+              reverse: true,
+              notice: t("git.tab.hunkUnstaged"),
+            }),
+        },
+      ]
+      : [
+        {
+          label: t("git.tab.stageHunk"),
+          icon: <Check />,
+          run: (hunk) =>
+            void applyHunk(hunk, {
+              cached: true,
+              reverse: false,
+              notice: t("git.tab.hunkStaged"),
+            }),
+        },
+        {
+          label: t("git.tab.discardHunk"),
+          icon: <Undo2 />,
+          variant: "destructive",
+          run: (hunk) => discardHunk(hunk),
+        },
+      ]
+    : [];
 
   const commitNow = async () => {
     if (!message.trim()) return;
@@ -547,33 +669,36 @@ export function GitTab({
           {view === "changes" ? (
             <>
               <div className="min-h-0 flex-1 overflow-y-auto">
-                <FileSection
+                <GitFileSection
                   title={t("git.tab.stagedFiles")}
                   files={staged}
                   staged
                   selected={selected}
-                  onSelect={loadDiff}
-                  onAction={(paths) => stage(paths, true)}
+                  onSelect={(file, isStaged) => void loadDiff(file.path, isStaged)}
+                  onAction={(paths) => void stage(paths, true)}
+                  onDiscard={(file) => void discardFile(file)}
                   actionLabel={t("git.tab.unstage")}
-                  onAll={() => stage(staged.map((file) => file.path), true)}
+                  onAll={() => void stage(staged.map((file) => file.path), true)}
                 />
-                <FileSection
+                <GitFileSection
                   title={t("git.tab.unstagedFiles")}
                   files={unstaged}
                   selected={selected}
-                  onSelect={loadDiff}
-                  onAction={(paths) => stage(paths, false)}
+                  onSelect={(file, isStaged) => void loadDiff(file.path, isStaged)}
+                  onAction={(paths) => void stage(paths, false)}
+                  onDiscard={(file) => void discardFile(file)}
                   actionLabel={t("git.tab.stage")}
-                  onAll={() => stage(unstaged.map((file) => file.path), false)}
+                  onAll={() => void stage(unstaged.map((file) => file.path), false)}
                 />
-                <FileSection
+                <GitFileSection
                   title={t("git.tab.untrackedFiles")}
                   files={untracked}
                   selected={selected}
-                  onSelect={loadDiff}
-                  onAction={(paths) => stage(paths, false)}
+                  onSelect={(file, isStaged) => void loadDiff(file.path, isStaged)}
+                  onAction={(paths) => void stage(paths, false)}
+                  onDiscard={(file) => void discardFile(file)}
                   actionLabel={t("git.tab.stage")}
-                  onAll={() => stage(untracked.map((file) => file.path), false)}
+                  onAll={() => void stage(untracked.map((file) => file.path), false)}
                 />
                 {status?.clean ? (
                   <p className="px-3 py-6 text-center text-xs text-muted-foreground">
@@ -691,7 +816,7 @@ export function GitTab({
                 ) : diffError ? (
                   <p className="p-3 text-xs text-destructive">{diffError}</p>
                 ) : selected ? (
-                  <GitDiffView diff={diff} />
+                  <GitDiffView diff={diff} actions={hunkActions} busyHunk={hunkBusy} />
                 ) : (
                   <p className="p-6 text-center text-xs text-muted-foreground">
                     {t("git.tab.noFileSelected")}
@@ -776,129 +901,5 @@ function ToolbarButton({
       {icon}
       <span className="hidden sm:inline">{label}</span>
     </Button>
-  );
-}
-
-function GitDiffView({ diff }: { diff: string }) {
-  return (
-    <div className="bg-background py-1 font-mono text-[11px] leading-4">
-      {diff.split("\n").map((line, index) => (
-        <div
-          key={index}
-          className={cn(
-            "flex whitespace-pre-wrap break-all px-2",
-            line.startsWith("+") && !line.startsWith("+++") && "bg-emerald-500/10",
-            line.startsWith("-") && !line.startsWith("---") && "bg-red-500/10",
-            line.startsWith("@@") && "bg-sky-500/10",
-            line.startsWith("diff ") && "mt-2 bg-muted/40 font-semibold",
-          )}
-        >
-          <span className="w-5 shrink-0 text-center text-muted-foreground/60 select-none">
-            {line.startsWith("+") && !line.startsWith("+++")
-              ? "+"
-              : line.startsWith("-") && !line.startsWith("---")
-              ? "-"
-              : ""}
-          </span>
-          <span
-            className={cn(
-              line.startsWith("+") && !line.startsWith("+++") &&
-                "text-emerald-600 dark:text-emerald-400",
-              line.startsWith("-") && !line.startsWith("---") &&
-                "text-red-600 dark:text-red-400",
-              line.startsWith("@@") && "text-sky-600 dark:text-sky-400",
-              !line.startsWith("+") && !line.startsWith("-") && !line.startsWith("@@") &&
-                "text-muted-foreground",
-            )}
-          >
-            {line.startsWith("+") || line.startsWith("-") ? line.slice(1) : line}
-          </span>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function FileSection({
-  title,
-  files,
-  staged,
-  selected,
-  onSelect,
-  onAction,
-  actionLabel,
-  onAll,
-}: {
-  title: string;
-  files: GitFile[];
-  staged?: boolean;
-  selected: { path: string; staged: boolean } | null;
-  onSelect: (file: GitFile, staged: boolean) => void;
-  onAction: (paths: string[]) => void;
-  actionLabel: string;
-  onAll: () => void;
-}) {
-  const { t } = useI18n();
-  if (files.length === 0) return null;
-  const isStaged = Boolean(staged);
-  return (
-    <div className="flex flex-col border-b">
-      <div className="sticky top-0 z-[1] flex items-center justify-between gap-2 bg-[var(--sidebar)] px-2 py-1.5">
-        <span className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
-          {t("git.tab.sectionTitle", { title, count: files.length })}
-        </span>
-        <Button
-          size="sm"
-          variant="ghost"
-          className="h-6 px-2 text-[11px]"
-          onClick={onAll}
-          data-icon="inline-start"
-        >
-          {isStaged ? <Minus /> : <Plus />}
-          {t("git.tab.actionAll", { action: actionLabel })}
-        </Button>
-      </div>
-      {files.map((file) => {
-        const active = selected?.path === file.path && selected.staged === isStaged;
-        return (
-          <div
-            key={`${file.path}:${isStaged ? "s" : "w"}`}
-            className={cn(
-              "group flex items-center gap-1 px-1 py-0.5 text-xs hover:bg-accent/70",
-              active && "bg-accent",
-            )}
-          >
-            <button
-              type="button"
-              onClick={() => onSelect(file, isStaged)}
-              className="flex min-w-0 flex-1 items-center gap-2 rounded px-1 py-1 text-left"
-              title={file.path}
-            >
-              <span
-                className={cn(
-                  "w-4 shrink-0 text-center font-mono text-[10px] font-semibold",
-                  file.untracked && "text-amber-600 dark:text-amber-400",
-                  !file.untracked && isStaged && "text-emerald-600 dark:text-emerald-400",
-                  !file.untracked && !isStaged && "text-sky-600 dark:text-sky-400",
-                )}
-              >
-                {file.status.trim() || (file.untracked ? "?" : "M")}
-              </span>
-              <span className="truncate">{file.path}</span>
-            </button>
-            <Button
-              size="icon"
-              variant="ghost"
-              className="size-6 shrink-0 opacity-0 group-hover:opacity-100"
-              onClick={() => onAction([file.path])}
-              aria-label={`${actionLabel} ${file.path}`}
-              title={actionLabel}
-            >
-              {isStaged ? <Minus /> : <Check />}
-            </Button>
-          </div>
-        );
-      })}
-    </div>
   );
 }
