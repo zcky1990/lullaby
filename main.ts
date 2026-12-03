@@ -6,6 +6,7 @@ import { handleChatReviewRequest } from "./src/server/routes/chat-review.ts";
 import { handleChatRunRequest } from "./src/server/routes/chat-runs.ts";
 import { handleDocStudioRequest } from "./src/server/routes/doc-studio.ts";
 import { handleGitActionRequest } from "./src/server/routes/git-actions.ts";
+import { handlePreviewRequest } from "./src/server/routes/preview.ts";
 import { handleTerminalRequest } from "./src/server/routes/terminal.ts";
 import { handleRequest as handleCoreRequest } from "./src/server/router.ts";
 
@@ -45,12 +46,17 @@ const server = Deno.serve(
       });
     }
 
+    // PREVIEW-01: `/preview/<projectId>/<path>` menyajikan aset workspace apa
+    // adanya (bukan JSON) supaya `<iframe>` bisa memuat HTML + aset relatifnya.
+    // Didaftarkan **sebelum** router inti agar tidak tertelan SPA fallback
+    // `serveAsset()`; sengaja di luar prefix `/api` karena bukan JSON API.
     return (await handleChatRunRequest(req)) ??
       (await handleChatReviewRequest(req)) ??
       (await handleDocStudioRequest(req)) ??
       (await handleTerminalRequest(req)) ??
       (await handleBackupRequest(req)) ??
       (await handleGitActionRequest(req)) ??
+      (await handlePreviewRequest(req)) ??
       await handleCoreRequest(req);
   },
 );
@@ -59,7 +65,6 @@ const server = Deno.serve(
 if (server.addr.transport === "tcp") {
   setAppAddress({ hostname: server.addr.hostname, port: server.addr.port });
 }
-bootstrapBackground();
 bootstrapBackground();
 
 console.log(`Lullaby listening on 127.0.0.1:${opts.port ?? "(auto)"}`);

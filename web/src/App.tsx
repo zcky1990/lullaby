@@ -127,6 +127,7 @@ import {
 } from "@/lib/api";
 import { useEventSubscription } from "@/lib/events-provider";
 import { apiTabKey } from "@/lib/api-tab";
+import { isPreviewableHtml } from "@/lib/preview-url";
 
 const MonacoViewer = lazy(() => import("@/components/MonacoViewer"));
 const SearchableMarkdown = lazy(() =>
@@ -146,6 +147,8 @@ const ApiRequestTab = lazy(() =>
     default: module.ApiRequestTab,
   }))
 );
+// PREVIEW-04: preview HTML tetap chunk terpisah (PERF-9).
+const HtmlPreviewTab = lazy(() => import("@/components/HtmlPreviewTab"));
 
 const ACTIVE_PROJECT_KEY = "rnd.activeProjectId:v1";
 const PANEL_WIDTH_KEY = "rnd.panelWidth:v1";
@@ -568,7 +571,7 @@ export default function App() {
       const tab = tabs.find((item) => item.id === activeTabId);
       if (!tab || tab.kind !== "file") return;
       const path = tab.ref ?? tab.title;
-      if (!/\.(md|markdown|mdx)$/i.test(path)) return;
+      if (!/\.(md|markdown|mdx)$/i.test(path) && !isPreviewableHtml(path)) return;
       event.preventDefault();
       patchTab(tab.id, { preview: !tab.preview });
     };
@@ -653,18 +656,30 @@ export default function App() {
   );
 
   const openFile = useCallback(
-    async (path: string, reload = false, line?: number, keepMenu = false) => {
+    async (
+      path: string,
+      reload = false,
+      line?: number,
+      keepMenu = false,
+      preview?: boolean,
+    ) => {
       if (!currentId) return;
       if (!keepMenu) setMenu("files");
       const id = `file:${currentId}:${path}`;
       const existing = tabs.find((tab) => tab.id === id);
       if (existing && !existing.error && !reload) {
         if (line) patchTab(id, { line });
+        if (preview !== undefined) patchTab(id, { preview });
         setActiveTabId(id);
         return;
       }
       if (existing) {
-        patchTab(id, { loading: true, error: undefined, line });
+        patchTab(id, {
+          loading: true,
+          error: undefined,
+          line,
+          ...(preview === undefined ? {} : { preview }),
+        });
         setActiveTabId(id);
       } else {
         focusTab({
@@ -674,6 +689,7 @@ export default function App() {
           ref: path,
           loading: true,
           line,
+          preview: preview ?? false,
         }, keepMenu);
       }
       try {
@@ -1402,6 +1418,21 @@ export default function App() {
           ? <ReviewTab runId={review.runId} changes={review.changes} />
           : <Empty text="Tidak ada perubahan yang menunggu review." />;
       case "file":
+        // PREVIEW: .html/.htm bisa tampil sebagai browser, bukan hanya Monaco.
+        if (tab.preview && isPreviewableHtml(tab.ref ?? tab.title)) {
+          return (
+            <Suspense
+              fallback={<Skeleton className="h-full w-full rounded-none" />}
+            >
+              <HtmlPreviewTab
+                key={tab.id}
+                projectId={currentId}
+                path={tab.ref ?? tab.title}
+                onToggleSource={() => patchTab(tab.id, { preview: false })}
+              />
+            </Suspense>
+          );
+        }
         return (
           <FileTab
             key={tab.id}
@@ -1473,6 +1504,9 @@ export default function App() {
                     : null}
                   gitStatus={gitStatusData}
                   onOpenFile={openFile}
+                  onPreviewFile={(path) => {
+                    void openFile(path, true, undefined, false, true);
+                  }}
                   onWorkspaceChange={() => {
                     if (currentId) loadGit(currentId).catch(console.error);
                   }}
@@ -1770,6 +1804,7 @@ function FileTab({
   const [lspStatus, setLspStatus] = useState<LspStatusEvent>({ status: "off" });
   const path = tab.ref ?? tab.title;
   const isMarkdown = /\.(md|markdown|mdx)$/i.test(path);
+  const isHtmlPreview = isPreviewableHtml(path);
   const onLspStatusRef = useRef(onLspStatus);
   onLspStatusRef.current = onLspStatus;
 
@@ -1873,6 +1908,20 @@ function FileTab({
           <span className="truncate font-mono text-xs text-muted-foreground">
             {path}
           </span>
+          {isHtmlPreview
+            ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-6 gap-1 px-2 text-xs"
+                onClick={onTogglePreview}
+                title="Preview di browser (Cmd/Ctrl+Shift+V)"
+              >
+                {tab.preview ? <Code2 /> : <Eye />}
+                {tab.preview ? "Source" : "Preview"}
+              </Button>
+            )
+            : null}
           {tab.dirty
             ? (
               <span

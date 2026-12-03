@@ -25,6 +25,13 @@ export const chat: MessageDict = {
   "chat.changes.pathWithAction": "{path} ({action})",
   "chat.changes.openAria": "Buka {path} di tab",
 
+  // Salin jawaban / blok kode
+  "chat.message.copy": "Salin jawaban",
+  "chat.message.copied": "Tersalin",
+  "chat.message.copyFailed": "Gagal menyalin",
+  "chat.message.copyCode": "Salin kode",
+  "chat.message.codeCopied": "Kode tersalin",
+
   // Sesi chat
   "chat.sessions.new": "Chat baru",
   "chat.sessions.newPlaceholder": "Chat baru",

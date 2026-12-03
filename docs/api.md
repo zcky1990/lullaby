@@ -187,6 +187,26 @@ Response chat: `done` | `approval_required` | `error` | `cancelled`.
 
 `GET /*` → aset embedded; SPA fallback `index.html`. Cookie sesi diset pada respons HTML.
 
+## Preview (HTML di tab)
+
+`GET /api/projects/:id/files/content?path=` membalas JSON teks, bukan aset, jadi tidak bisa dipakai
+`<iframe>` untuk HTML yang membutuhkan aset relatif (`./style.css`, `<script src="app.js">`). Untuk
+itu ada route terpisah yang menyajikan file workspace apa adanya dengan Content-Type yang benar
+(`src/server/preview-mime.ts`). Didaftarkan di `main.ts` **sebelum** router utama dan **di luar**
+prefix `/api`, jadi tidak melewati gate `app_token` (hanya dapat diakses dari loopback).
+
+| Method       | Path                                   | Keterangan                                    |
+| ------------ | -------------------------------------- | --------------------------------------------- |
+| `GET`/`HEAD` | `/preview/:projectId/<path-relative>`  | File workspace apa adanya (method lain → 405) |
+
+- Path di-resolve di dalam root workspace (`resolveWithinRoot`): `..` dan symlink yang keluar root
+  ditolak; direktori dilayani sebagai `index.html`.
+- Dotfile (`.env`, `.git/**`) dan `node_modules` ditolak; backslash/karakter kontrol → 400/403.
+- Tanpa gate `app_token`, tetapi server hanya listen loopback. Header: `x-content-type-options:
+  nosniff`, `cache-control: no-store`, `referrer-policy: no-referrer`, CSP `frame-ancestors` hanya
+  origin aplikasi (± loopback).
+- Batas ukuran file 25 MB → 413.
+
 ## Menu API (api-collections)
 
 Semua endpoint di belakang gate auth `/api/*`, didaftarkan lewat

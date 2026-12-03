@@ -112,6 +112,21 @@ Jenis tab: `workspace` | `ticket` | `workflow` | `workflow-docs` | `cron` | `cro
 Menu Workflows membuka tab home; klik file workflow di panel membuka tab `workflow:<project>:<slug>`
 (dinamis). Menu Cron membuka singleton `cron` + panel jadwal.
 
+### Preview HTML di tab file
+
+Tab `file` untuk `.html`/`.htm` bisa tampil sebagai **source (Monaco)** atau **preview browser
+(`<iframe>`)**. Default tetap **manual**: file HTML dibuka sebagai teks sampai user meminta preview.
+
+- Klik kanan file di Explorer → **Buka sebagai preview (browser)**
+- Tombol **Preview** di header tab file
+- `Cmd/Ctrl+Shift+V` (shortcut yang sama dengan preview Markdown)
+
+URL dirakit `web/src/lib/preview-url.ts` (`isPreviewableHtml`, `previewUrl`, `previewSandbox`):
+sandbox **tidak pernah** memuat `allow-same-origin`, dan `allow-scripts` hanya diberikan bila
+preferensi `html_preview_scripts` aktif. Komponen `web/src/components/HtmlPreviewTab.tsx` (chunk
+lazy, dipasang ke `App.tsx` lewat `scripts/apply-html-preview.ts` / `deno task ui:html-preview`).
+Endpoint & batas keamanannya ada di `docs/api.md`; detail fitur di `docs/features/html-preview.md`.
+
 ### Klik kanan tab (menu VS Code)
 
 Klik kanan pada tab membuka context menu (`ContextMenu` shadcn, per tab di `TabsBar`):

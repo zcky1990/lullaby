@@ -10,6 +10,7 @@ import {
   Folder,
   FolderOpen,
   FolderPlus,
+  Globe,
   Pencil,
   RefreshCw,
   Scissors,
@@ -30,6 +31,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { useI18n } from "@/lib/i18n";
 import { api, type FileEntry, type GitStatus } from "@/lib/api";
 import { buildExplorerMarks, markForPath } from "@/lib/explorer-marks";
+import { isPreviewableHtml } from "@/lib/preview-url";
 import { useDirtyPaths } from "@/hooks/useDirtyPaths";
 import { cn } from "@/lib/utils";
 
@@ -39,6 +41,8 @@ export interface FileTreePanelProps {
   dirtyPaths?: ReadonlySet<string>;
   gitStatus?: GitStatus | null;
   onOpenFile: (path: string) => void;
+  /** Buka file HTML langsung sebagai preview browser (PREVIEW-06). */
+  onPreviewFile?: (path: string) => void;
   onWorkspaceChange?: () => void;
 }
 
@@ -79,6 +83,7 @@ export function FileTreePanel({
   dirtyPaths,
   gitStatus = null,
   onOpenFile,
+  onPreviewFile,
   onWorkspaceChange,
 }: FileTreePanelProps) {
   const { t } = useI18n();
@@ -793,6 +798,24 @@ export function FileTreePanel({
               ? t("explorer.tree.pasteWithName", { name: basenameOf(clipboard.path) })
               : t("explorer.tree.paste")}
           </ContextMenuItem>
+          {!isDir && isPreviewableHtml(entry.path) && onPreviewFile
+            ? (
+              <>
+                <ContextMenuSeparator />
+                <ContextMenuItem
+                  disabled={menuBusy}
+                  onSelect={() => {
+                    setFocusPath(entry.path);
+                    setFocusType("file");
+                    onPreviewFile(entry.path);
+                  }}
+                >
+                  <Globe />
+                  {t("preview.openInBrowser")}
+                </ContextMenuItem>
+              </>
+            )
+            : null}
           <ContextMenuSeparator />
           <ContextMenuItem
             variant="destructive"

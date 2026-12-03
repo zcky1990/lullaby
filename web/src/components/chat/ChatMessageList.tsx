@@ -10,6 +10,7 @@ import {
 import { Check, CircleAlert, FileCode2, FileText, Sparkles } from "lucide-react";
 import { ChatChangesList } from "@/components/ChatChangesList";
 import { ChatThinkingPanel } from "@/components/chat/ChatThinkingPanel";
+import { CopyButton } from "@/components/chat/CopyButton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -40,6 +41,10 @@ import { cn } from "@/lib/utils";
  *
  * Langkah agent dipisah dua blok: **proses berpikir** (collapsible, lihat
  * `ChatThinkingPanel`) dan **aksi tool/approval** yang selalu terlihat.
+ *
+ * Setiap jawaban assistant punya tombol **Salin** di bawah pesan (lihat
+ * `CopyButton`) supaya pengguna tidak perlu block-select seluruh jawaban yang
+ * panjang; blok kode punya tombol salin sendiri di `MarkdownView`.
  */
 const MarkdownView = lazy(() => import("@/components/MarkdownView"));
 
@@ -93,6 +98,8 @@ export const ChatMessageItem = memo(function ChatMessageItem({
   fontSize,
   onOpenFile,
 }: ChatMessageItemProps) {
+  const { t } = useI18n();
+
   return (
     <div
       className={cn(
@@ -161,6 +168,19 @@ export const ChatMessageItem = memo(function ChatMessageItem({
                   onOpenFile={onOpenFile}
                   className="mt-2"
                 />
+              )
+              : null}
+            {content
+              ? (
+                <div className="mt-1 flex items-center gap-1">
+                  <CopyButton
+                    text={content}
+                    label={t("chat.message.copy")}
+                    copiedLabel={t("chat.message.copied")}
+                    failedLabel={t("chat.message.copyFailed")}
+                    showLabel
+                  />
+                </div>
               )
               : null}
           </>

@@ -378,6 +378,38 @@ pengecualian yang memang perlu (`--allow-ffi` untuk PTY).
 `maskMcpServers`, `maskNotificationChannels`) dan gagal bila string `enc:v1:` atau pola key
 (`sk-`, `xoxb-`) muncul di respons. Murah dan mencegah regresi besar.
 
+### PREVIEW-1 — Isolasi origin preview HTML
+
+**Bukti**: route `GET /preview/:projectId/<path>` menyajikan file workspace apa adanya (di luar gate
+`app_token`, lihat `docs/api.md` §Preview), lalu `web/src/components/HtmlPreviewTab.tsx` memuatnya di
+`<iframe>` dengan sandbox dari `web/src/lib/preview-url.ts`. Sandbox **tidak pernah** memuat
+`allow-same-origin`, jadi dokumen berjalan di **opaque origin**: tidak bisa membaca cookie
+`app_token`, tidak bisa menyentuh DOM/storage aplikasi, dan `fetch` ke `/api` tidak akan membawa
+kredensial. `allow-scripts` hanya diberikan bila preferensi `html_preview_scripts` aktif.
+
+**Sisa risiko**:
+- Halaman yang butuh `localStorage`/cookie/`fetch` ber-credentials tidak berfungsi di preview
+  (by design, bukan bug — opaque origin membuat storage ditolak).
+- Dengan `html_preview_scripts` aktif, script halaman tetap jalan dan tetap bisa melakukan request
+  jaringan keluar (tidak ada `connect-src` yang membatasinya karena CSP global belum ada).
+  Kredensial aplikasi tetap aman: origin opaque tidak bisa memanggil `/api` dengan cookie.
+- Shell belum punya CSP, jadi belum ada `frame-src`/`frame-ancestors` di sisi shell — siapa pun bisa
+  membingkai shell di dalam halaman lain (clickjacking). Ini celah SEC-1, **belum** ditutup oleh
+  item ini. Respons preview sendiri hanya mengirim `frame-ancestors` (origin aplikasi + loopback)
+  plus `nosniff`, `cache-control: no-store`, dan `referrer-policy: no-referrer`.
+
+**Cara (hardening lanjutan)**:
+1. Sajikan preview dari **origin terpisah** dari shell (mis. shell di `localhost`, preview di
+   `127.0.0.1`, atau port khusus) supaya benar-benar beda site, lalu sempitkan `frame-ancestors`
+   hanya ke origin shell.
+2. Saat SEC-1 dikerjakan, tambahkan `frame-src http://127.0.0.1:* http://localhost:*` (dan
+   `frame-ancestors 'self'`) di CSP shell; `connect-src` preview yang ketat bisa ikut di sana.
+3. Pertimbangkan allowlist/opt-out per project untuk `html_preview_scripts` bila workspace berisi
+   HTML dari sumber tak dikenal.
+
+**Dampak**: preview bisa dipakai sehari-hari tanpa membuka jalur baca `app_token`; sisa pekerjaan
+hanya isolasi origin penuh + CSP shell, bukan perbaikan mendesak.
+
 ---
 
 ## 7. Data & backup

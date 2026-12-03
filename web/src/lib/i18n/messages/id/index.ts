@@ -10,6 +10,7 @@ import { git } from "./git";
 import { icons } from "./icons";
 import { language } from "./language";
 import { nav } from "./nav";
+import { preview } from "./preview";
 import { review } from "./review";
 import { settings } from "./settings";
 import { settingsAdvanced } from "./settingsAdvanced";
@@ -35,4 +36,5 @@ export const id: MessageDict = {
   ...tickets,
   ...workflow,
   ...api,
+  ...preview,
 };

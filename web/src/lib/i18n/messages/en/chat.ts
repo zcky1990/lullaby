@@ -26,6 +26,13 @@ export const chat: MessageDict = {
   "chat.changes.pathWithAction": "{path} ({action})",
   "chat.changes.openAria": "Open {path} in a tab",
 
+  // Copy answer / code block
+  "chat.message.copy": "Copy answer",
+  "chat.message.copied": "Copied",
+  "chat.message.copyFailed": "Copy failed",
+  "chat.message.copyCode": "Copy code",
+  "chat.message.codeCopied": "Code copied",
+
   // Chat sessions
   "chat.sessions.new": "New chat",
   "chat.sessions.newPlaceholder": "New chat",

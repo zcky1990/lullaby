@@ -30,6 +30,7 @@ pengguna maupun developer.
 | [features/background-runs.md](features/background-runs.md) | Run chat tetap jalan saat window ditutup: parkir window + reattach stream |
 | [features/chat-agent.md](features/chat-agent.md)     | Chat Plan/Build, tools, Review, skills, roles             |
 | [features/chat-thinking.md](features/chat-thinking.md) | Proses berpikir chat (collapsible) + aturan buka/tutup   |
+| [features/chat-copy.md](features/chat-copy.md)       | Tombol salin jawaban chat + blok kode (clipboard & fallback) |
 | [features/tab-layout.md](features/tab-layout.md)     | Urutan tab (drag & drop, `Alt+←/→`) + split view dua editor group (ala VS Code) |
 | [features/ui-scroll.md](features/ui-scroll.md)       | Scrollbar, scroll chaining, dan gutter (satu sumber di `scroll.css`) |
 | [features/icon-style.md](features/icon-style.md)     | Gaya ikon (garis/lembut/toon/piksel/neon) di Global Settings |
