@@ -91,6 +91,12 @@ export interface CatalogProvider {
    * urutan tampilan katalog). `null` bila katalog tidak memuat model apa pun.
    */
   defaultModel: string | null;
+  /**
+   * Gateway yang dipakai kalau provider ini **bukan** endpoint vendor asli
+   * (katalog OpenRouter: satu gateway untuk banyak vendor). `null`/tidak ada =
+   * provider dipanggil langsung memakai `baseUrl`-nya sendiri.
+   */
+  via?: string | null;
 }
 
 export interface CatalogSnapshot {
@@ -225,6 +231,8 @@ function normalizeProvider(raw: unknown, fallbackId: string): {
       // Model awal untuk zero-config: provider baru langsung bisa dipakai tanpa
       // memilih model (bisa diganti setelah provider tersimpan).
       defaultModel: models[0]?.id ?? null,
+      // models.dev memuat base URL asli tiap vendor → bukan lewat gateway.
+      via: null,
     },
     models,
   };

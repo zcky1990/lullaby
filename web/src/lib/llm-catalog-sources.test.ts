@@ -15,11 +15,14 @@ import {
 /**
  * Guard **sumber katalog** LLM di sisi web:
  * - sumber bisa dipilih di form (OpenRouter = utama, models.dev = alternatif);
+ * - katalog OpenRouter menurunkan provider dari prefix id model (`vendor/model`),
+ *   jadi provider berbagi `baseUrl` gateway dan dibedakan lewat prefix/nama;
  * - pilihan disimpan lewat `POST /api/llm/catalog/source`;
  * - cache index dipisah per sumber;
- * - picker model mencari provider tersimpan di semua sumber (baseUrl dulu);
  * - browser tidak pernah memanggil endpoint katalog langsung.
  */
+
+const OPENROUTER_GATEWAY = "https://openrouter.ai/api/v1";
 
 const provider = (patch: Partial<LlmCatalogProvider> = {}): LlmCatalogProvider => ({
   id: "anthropic",
@@ -34,14 +37,29 @@ const provider = (patch: Partial<LlmCatalogProvider> = {}): LlmCatalogProvider =
   ...patch,
 });
 
-const OPENROUTER = provider({
-  id: "openrouter",
-  name: "OpenRouter",
+/** Provider hasil derivasi katalog OpenRouter (satu gateway, banyak vendor). */
+const OPENROUTER_ANTHROPIC = provider({
+  id: "anthropic",
+  name: "Anthropic",
   dialect: "openai",
   npm: null,
-  baseUrl: "https://openrouter.ai/api/v1",
+  baseUrl: OPENROUTER_GATEWAY,
   env: ["OPENROUTER_API_KEY"],
+  modelCount: 12,
   defaultModel: "anthropic/claude-sonnet-4.5",
+  via: "OpenRouter",
+});
+
+const OPENROUTER_OPENAI = provider({
+  id: "openai",
+  name: "OpenAI",
+  dialect: "openai",
+  npm: null,
+  baseUrl: OPENROUTER_GATEWAY,
+  env: ["OPENROUTER_API_KEY"],
+  modelCount: 30,
+  defaultModel: "openai/gpt-5",
+  via: "OpenRouter",
 });
 
 const SOURCES: LlmCatalogSourcesResponse = {
@@ -96,7 +114,9 @@ function stubFetch(): string[] {
     urls.push(url);
     if (url.startsWith("/api/llm/catalog/sources")) return json(SOURCES);
     if (url.startsWith("/api/llm/catalog/source")) return json({ selected: "modelsdev" });
-    if (url.includes("source=openrouter")) return json(indexResponse([OPENROUTER], "openrouter"));
+    if (url.includes("source=openrouter")) {
+      return json(indexResponse([OPENROUTER_ANTHROPIC, OPENROUTER_OPENAI], "openrouter"));
+    }
     return json(indexResponse([provider()], "modelsdev"));
   });
   return urls;
@@ -117,7 +137,7 @@ describe("getCatalogIndex (cache per sumber)", () => {
 
     const openrouter = await getCatalogIndex({ source: "openrouter" });
     expect(openrouter.sourceId).toBe("openrouter");
-    expect(openrouter.providers[0].id).toBe("openrouter");
+    expect(openrouter.providers.map((item) => item.id)).toEqual(["anthropic", "openai"]);
     expect(urls).toHaveLength(1);
     expect(urls[0]).toContain("source=openrouter");
 
@@ -152,14 +172,35 @@ describe("findProviderAcrossSources", () => {
     expect(urls[2]).toContain("source=modelsdev");
   });
 
-  it("provider OpenRouter dikenali dari baseUrl (trailing slash diabaikan)", async () => {
+  it("provider hasil derivasi OpenRouter dikenali dari prefix id model", async () => {
     stubFetch();
+
     const found = await findProviderAcrossSources({
-      baseUrl: "https://openrouter.ai/api/v1/",
-      name: "OpenRouter",
+      baseUrl: `${OPENROUTER_GATEWAY}/`,
+      name: "OpenAI",
+      model: "openai/gpt-5",
     });
     expect(found?.sourceId).toBe("openrouter");
-    expect(found?.provider.name).toBe("OpenRouter");
+    expect(found?.provider.id).toBe("openai");
+    expect(found?.provider.via).toBe("OpenRouter");
+  });
+
+  it("provider gateway lama (nama 'OpenRouter') tetap dipetakan lewat prefix model", async () => {
+    stubFetch();
+
+    const found = await findProviderAcrossSources({
+      baseUrl: OPENROUTER_GATEWAY,
+      name: "OpenRouter",
+      model: "anthropic/claude-sonnet-4.5",
+    });
+    expect(found?.sourceId).toBe("openrouter");
+    expect(found?.provider.id).toBe("anthropic");
+  });
+
+  it("tanpa info model, baseUrl yang dipakai banyak provider tidak ditebak", async () => {
+    stubFetch();
+    // `selected` = openrouter; semua provider di sumber itu berbagi gateway.
+    expect(await findProviderAcrossSources({ baseUrl: OPENROUTER_GATEWAY })).toBeNull();
   });
 
   it("provider custom (tidak ada di katalog) → null", async () => {
@@ -210,6 +251,8 @@ describe("kamus sumber katalog tersedia di kedua bahasa", () => {
     "settings.llm.catalog.status",
     "settings.llm.catalog.staleHint",
     "settings.llm.catalog.error",
+    "settings.llm.catalog.via",
+    "settings.llm.catalog.viaHint",
   ];
 
   it("semua key ada di id dan en", () => {
@@ -243,6 +286,11 @@ describe("guard struktur UI (sumber katalog bisa dipilih)", () => {
     expect(picker).toContain("sourceHint");
     expect(picker).toContain("onSourceChange");
     expect(picker).toContain("<SelectItem key={source.id}");
+  });
+
+  it("provider gateway ditandai 'via' + key-nya dijelaskan", () => {
+    expect(picker).toContain("provider.via");
+    expect(form).toContain("viaHint");
   });
 
   it("picker model mencari provider di semua sumber + memakai sumber yang cocok", () => {

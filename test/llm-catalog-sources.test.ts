@@ -15,6 +15,9 @@ import {
   OPENROUTER_BASE_URL,
   OPENROUTER_MODELS_URL,
   pickDefaultModel,
+  prettifyVendor,
+  stripVendorPrefix,
+  vendorFromModelId,
 } from "../src/llm/openrouter.ts";
 import { handleLlmCatalogRequest } from "../src/server/routes/llm-catalog.ts";
 import { APP_TOKEN_HEADER, appToken } from "../src/server/session.ts";
@@ -22,7 +25,8 @@ import { APP_TOKEN_HEADER, appToken } from "../src/server/session.ts";
 /**
  * Guard **sumber katalog** LLM:
  * - `openrouter` (`https://openrouter.ai/api/v1/models`) sebagai sumber utama →
- *   satu provider berisi ratusan model, satu API key;
+ *   **daftar provider diturunkan dari prefix id model** (`vendor/model`), semua
+ *   dipanggil lewat satu gateway + satu API key;
  * - `modelsdev` tetap ada (banyak provider, API key masing-masing);
  * - snapshot/cache/seed dipisah per sumber sehingga tidak saling menimpa;
  * - pilihan sumber disimpan di `app_settings` (default OpenRouter).
@@ -53,6 +57,12 @@ const OPENROUTER_FIXTURE = {
       top_provider: { context_length: 200000, max_completion_tokens: 64000 },
       supported_parameters: ["tools", "reasoning", "temperature"],
       pricing: { prompt: "0.000003", completion: "0.000015" },
+    },
+    {
+      id: "anthropic/claude-haiku-4.5",
+      name: "Anthropic: Claude Haiku 4.5",
+      architecture: { output_modalities: ["text"] },
+      supported_parameters: ["tools"],
     },
     {
       id: "openai/gpt-5",
@@ -111,27 +121,30 @@ function memoryStore(): MemoryStore {
   return store;
 }
 
-Deno.test("openrouter: katalog dipetakan ke satu provider gateway", () => {
+Deno.test("openrouter: daftar provider diturunkan dari prefix id model", () => {
   const catalog = normalizeOpenRouterCatalog(OPENROUTER_FIXTURE);
-  equal(catalog.providers.length, 1);
 
-  const provider = catalog.providers[0];
-  equal(provider.id, "openrouter");
-  equal(provider.name, "OpenRouter");
-  // OpenRouter dipanggil sebagai endpoint OpenAI-compatible.
-  equal(provider.dialect, "openai");
-  equal(provider.baseUrl, OPENROUTER_BASE_URL);
-  deepEqual(provider.env, ["OPENROUTER_API_KEY"]);
-  // Tiga model chat (embedding, tanpa id, dan duplikat dibuang).
-  equal(provider.modelCount, 3);
+  // Tiga vendor chat (anthropic 2 model, google 1, openai 1) — embedding, entri
+  // tanpa id, dan duplikat dibuang.
+  deepEqual(catalog.providers.map((provider) => provider.id), ["anthropic", "google", "openai"]);
+  deepEqual(catalog.providers.map((provider) => provider.name), ["Anthropic", "Google", "OpenAI"]);
 
-  const models = catalog.models.openrouter ?? [];
-  deepEqual(
-    models.map((model) => model.id),
-    ["anthropic/claude-sonnet-4.5", "google/gemini-2.5-pro", "openai/gpt-5"],
-  );
-  // Zero-config: model awal bukan sekadar "model pertama" (yang alfabetis).
-  equal(provider.defaultModel, "anthropic/claude-sonnet-4.5");
+  const anthropic = catalog.providers[0];
+  equal(anthropic.modelCount, 2);
+  // Semua provider hasil derivasi tetap lewat gateway OpenRouter (OpenAI-compatible).
+  equal(anthropic.dialect, "openai");
+  equal(anthropic.baseUrl, OPENROUTER_BASE_URL);
+  deepEqual(anthropic.env, ["OPENROUTER_API_KEY"]);
+  equal(anthropic.via, "OpenRouter");
+  equal(anthropic.defaultModel, "anthropic/claude-sonnet-4.5");
+
+  const models = catalog.models.anthropic ?? [];
+  deepEqual(models.map((model) => model.id), [
+    "anthropic/claude-haiku-4.5",
+    "anthropic/claude-sonnet-4.5",
+  ]);
+  // Prefix vendor dibuang dari nama tampilan.
+  deepEqual(models.map((model) => model.name), ["Claude Haiku 4.5", "Claude Sonnet 4.5"]);
 
   const sonnet = models.find((model) => model.id === "anthropic/claude-sonnet-4.5")!;
   equal(sonnet.toolCall, true);
@@ -141,9 +154,49 @@ Deno.test("openrouter: katalog dipetakan ke satu provider gateway", () => {
   // Harga tidak disimpan (string per-token, tidak ditampilkan UI).
   equal(sonnet.cost, null);
 
-  const gpt = models.find((model) => model.id === "openai/gpt-5")!;
+  const gpt = (catalog.models.openai ?? [])[0];
+  equal(gpt.id, "openai/gpt-5");
+  equal(gpt.name, "GPT-5");
   equal(gpt.contextLimit, null);
   equal(gpt.reasoning, false);
+
+  // Provider diurutkan: model terbanyak dulu, lalu nama.
+  equal(catalog.providers[1].id, "google");
+  equal(catalog.providers[2].id, "openai");
+});
+
+Deno.test("openrouter: model tanpa prefix vendor masuk bucket 'other'", () => {
+  const catalog = normalizeOpenRouterCatalog({
+    data: [
+      { id: "no-vendor-model", name: "No Vendor", architecture: { output_modalities: ["text"] } },
+      { id: "meta-llama/llama-3.3-70b-instruct", name: "Meta: Llama 3.3", supported_parameters: ["tools"] },
+      { id: "x-ai/grok-4", name: "xAI: Grok 4", supported_parameters: ["tools"] },
+    ],
+  });
+
+  deepEqual(catalog.providers.map((provider) => provider.id), ["meta-llama", "other", "x-ai"]);
+  deepEqual(catalog.providers.map((provider) => provider.name), ["Meta Llama", "Other", "xAI"]);
+  deepEqual((catalog.models.other ?? []).map((model) => model.id), ["no-vendor-model"]);
+  // Vendor dikenal (xAI) disebut benar walau slug-nya `x-ai`.
+  equal(catalog.providers[2].name, "xAI");
+});
+
+Deno.test("openrouter: helper vendor (prefix, nama tampilan, buang prefix nama)", () => {
+  equal(vendorFromModelId("anthropic/claude-sonnet-4.5"), "anthropic");
+  equal(vendorFromModelId("ANTHROPIC/claude"), "anthropic");
+  equal(vendorFromModelId("tanpa-slash"), null);
+  equal(vendorFromModelId("/mulai-slash"), null);
+
+  equal(prettifyVendor("anthropic"), "Anthropic");
+  equal(prettifyVendor("x-ai"), "xAI");
+  equal(prettifyVendor("some-new-vendor"), "Some New Vendor");
+  equal(prettifyVendor("z-ai"), "Z.ai");
+
+  equal(stripVendorPrefix("Anthropic: Claude Sonnet 4.5", "Anthropic", "anthropic"), "Claude Sonnet 4.5");
+  equal(stripVendorPrefix("xAI: Grok 4", "xAI", "x-ai"), "Grok 4");
+  // Prefix bukan vendor-nya → dibiarkan.
+  equal(stripVendorPrefix("Llama: Special", "Meta Llama", "meta-llama"), "Llama: Special");
+  equal(stripVendorPrefix("Tanpa titik dua", "Anthropic", "anthropic"), "Tanpa titik dua");
 });
 
 Deno.test("openrouter: payload rusak/kosong tidak melempar", () => {
@@ -204,7 +257,9 @@ Deno.test("sumber katalog: daftar untuk UI + snapshot key unik", () => {
   equal(new Set(keys).size, keys.length, "snapshot tiap sumber harus terpisah");
   // Backward compat: snapshot models.dev memakai key lama.
   equal(catalogSource("modelsdev").storeKey, "llm_catalog_snapshot");
-  equal(catalogSource("openrouter").storeKey, "llm_catalog_snapshot_openrouter");
+  // OpenRouter: key v2 — snapshot v1 berbentuk satu provider gateway, sedangkan
+  // sekarang katalog dipecah per vendor.
+  equal(catalogSource("openrouter").storeKey, "llm_catalog_snapshot_openrouter_v2");
   // Nilai tak dikenal → definisi default (bukan undefined).
   equal(catalogSource("ngawur").id, "openrouter");
 });
@@ -233,8 +288,9 @@ Deno.test("sumber katalog: snapshot & cache dipisah per sumber", async () => {
   equal(openrouter.sourceUrl, OPENROUTER_MODELS_URL);
   equal(openrouter.source, "network");
   equal(openrouter.cacheHours, 24);
-  equal(openrouter.providers.length, 1);
-  equal(openrouter.providers[0].id, "openrouter");
+  equal(openrouter.providers.length, 3);
+  equal(openrouter.providers[0].id, "anthropic");
+  equal(openrouter.providers[0].via, "OpenRouter");
   ok(stores.openrouter.value?.includes("claude-sonnet-4.5"));
   equal(stores.modelsdev.value, null, "sumber lain tidak ikut tertulis");
 
@@ -243,7 +299,7 @@ Deno.test("sumber katalog: snapshot & cache dipisah per sumber", async () => {
   equal(modelsdev.source, "network");
   equal(modelsdev.providers.length, 2);
   ok(stores.modelsdev.value?.includes("anthropic"));
-  ok(stores.openrouter.value?.includes("openrouter"), "snapshot OpenRouter tidak tertimpa");
+  ok(stores.openrouter.value?.includes("claude-sonnet-4.5"), "snapshot OpenRouter tidak tertimpa");
 
   // Cache memori per sumber: panggilan kedua tidak menyentuh jaringan.
   await loadCatalogSource("openrouter", options);
@@ -308,8 +364,9 @@ Deno.test("route katalog: path lain → null, tanpa token → 401, metode salah 
     (await handleLlmCatalogRequest(authed("/api/llm/catalog", { method: "POST" })))?.status,
     405,
   );
+  // Provider hasil derivasi OpenRouter juga divalidasi sebagai resource read-only.
   equal(
-    (await handleLlmCatalogRequest(authed("/api/llm/catalog/openrouter", { method: "DELETE" })))
+    (await handleLlmCatalogRequest(authed("/api/llm/catalog/anthropic", { method: "DELETE" })))
       ?.status,
     405,
   );

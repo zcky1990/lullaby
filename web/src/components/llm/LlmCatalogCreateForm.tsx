@@ -35,9 +35,11 @@ type Tab = "catalog" | "custom";
  * provider, tempel API key, selesai.
  *
  * Sumber katalog bisa diganti dari dropdown:
- * - **OpenRouter** (utama) — satu provider berisi ratusan model (`anthropic/…`,
- *   `openai/…`, `google/…`). Karena hanya ada satu provider, form memilihnya
- *   otomatis sehingga cukup API key.
+ * - **OpenRouter** (utama) — provider diturunkan dari prefix id model
+ *   (`anthropic/…` → Anthropic, `openai/…` → OpenAI, `google/…` → Google, …).
+ *   Semua dipanggil lewat gateway OpenRouter dengan satu API key, sehingga baris
+ *   provider ditandai `· via OpenRouter` dan placeholder key-nya
+ *   `OPENROUTER_API_KEY`.
  * - **models.dev** — banyak provider, masing-masing dengan API key + base URL.
  *
  * Model tidak dipilih di sini: provider baru langsung memakai
@@ -111,7 +113,7 @@ export function LlmCatalogCreateForm({ onSave, onTest, onCancel }: Props) {
         if (!model && keep.defaultModel) setModel(keep.defaultModel);
         return;
       }
-      // Zero-config sumber OpenRouter: hanya satu provider → pilih otomatis.
+      // Sumber yang hanya punya satu provider (mis. seed offline) → pilih otomatis.
       const only = data.providers.length === 1 ? data.providers[0] : null;
       if (only && isSelectable(only)) {
         selectProvider(only, source);
@@ -287,7 +289,9 @@ export function LlmCatalogCreateForm({ onSave, onTest, onCancel }: Props) {
               className="h-8 text-xs"
             />
             <p className="text-[10px] text-muted-foreground">
-              {t("settings.llm.catalog.keyHint")}
+              {selectedProvider?.via
+                ? t("settings.llm.catalog.viaHint", { source: selectedProvider.via })
+                : t("settings.llm.catalog.keyHint")}
             </p>
           </div>
 

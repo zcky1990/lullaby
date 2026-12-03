@@ -37,13 +37,16 @@ interface Props {
 }
 
 /**
- * Dua dropdown: **sumber katalog** (`openrouter` → satu provider berisi ratusan
- * model, atau `models.dev` → banyak provider dengan API key masing-masing) dan
- * **provider** dari sumber tersebut.
+ * Dua dropdown: **sumber katalog** (`openrouter` → provider diturunkan dari prefix
+ * id model `vendor/model`, atau `models.dev` → banyak provider dengan API key
+ * masing-masing) dan **provider** dari sumber tersebut.
  *
  * Zero-config: tidak ada daftar panjang, pencarian manual, badge dialek, atau
  * harga — Radix `Select` sudah punya typeahead (ketik "anth" untuk melompat).
- * Provider yang wire format-nya belum didukung tampil disabled dengan penanda
+ *
+ * Provider yang dipanggil lewat gateway (katalog OpenRouter) ditandai
+ * `· via OpenRouter`, supaya jelas API key mana yang harus ditempel. Provider
+ * yang wire format-nya belum didukung tampil disabled dengan penanda
  * "belum didukung".
  */
 export function CatalogProviderPicker({
@@ -138,6 +141,9 @@ export function CatalogProviderPicker({
                 return (
                   <SelectItem key={provider.id} value={provider.id} disabled={!selectable}>
                     {provider.name}
+                    {provider.via
+                      ? ` · ${t("settings.llm.catalog.via", { source: provider.via })}`
+                      : ""}
                     {selectable ? null : ` · ${t("settings.llm.catalog.notSupported")}`}
                   </SelectItem>
                 );

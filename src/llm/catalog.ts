@@ -8,9 +8,11 @@
  * aplikasi ditutup.
  *
  * Kenapa OpenRouter jadi sumber utama:
- * - satu API key + satu base URL → akses ke ratusan model dari banyak vendor;
- * - daftar model publik (`/api/v1/models`) tanpa auth;
- * - OpenCode memakai pola yang sama (gateway sebagai satu provider).
+ * - daftar model publik (`/api/v1/models`) bisa dibaca **tanpa API key**;
+ * - id modelnya berformat `vendor/model`, jadi **daftar provider diturunkan dari
+ *   prefix id** (`anthropic`, `openai`, `google`, `deepseek`, `qwen`, …) dan
+ *   selalu mengikuti katalog terbaru tanpa hardcode;
+ * - satu API key gateway (`OPENROUTER_API_KEY`) dipakai untuk semua vendor itu.
  *
  * models.dev tetap tersedia karena di sana **setiap vendor punya API key
  * sendiri** (Anthropic langsung, Groq, DeepSeek, Ollama lokal, …) dengan base URL
@@ -46,6 +48,11 @@ export interface CatalogSourceDefinition {
  *
  * `storeKey` models.dev memakai key lama (`llm_catalog_snapshot`) supaya snapshot
  * yang sudah ada di mesin user tidak hilang setelah fitur sumber katalog datang.
+ *
+ * `storeKey` OpenRouter memakai suffix `_v2`: snapshot v1 berbentuk **satu**
+ * provider gateway (`openrouter`), sedangkan sekarang katalog dipecah per vendor.
+ * Key baru membuat snapshot bentuk lama otomatis diabaikan (sekali fetch ulang)
+ * tanpa perlu logika migrasi khusus.
  */
 export const CATALOG_SOURCES: readonly CatalogSourceDefinition[] = [
   {
@@ -53,7 +60,7 @@ export const CATALOG_SOURCES: readonly CatalogSourceDefinition[] = [
     label: "OpenRouter",
     url: OPENROUTER_MODELS_URL,
     docs: "https://openrouter.ai/docs",
-    storeKey: "llm_catalog_snapshot_openrouter",
+    storeKey: "llm_catalog_snapshot_openrouter_v2",
     normalize: normalizeOpenRouterCatalog,
   },
   {

@@ -24,10 +24,11 @@ interface Props {
  * kapan saja tanpa mengetik id model manual.
  *
  * Provider tersimpan tidak menyimpan id katalog, jadi pencocokan memakai
- * `baseUrl` (lalu nama) lewat `findProviderAcrossSources` — yang mencoba sumber
- * katalog pilihan user lebih dulu, lalu sumber lain. Dengan begitu provider
- * OpenRouter (`https://openrouter.ai/api/v1`) dan provider models.dev bisa hidup
- * berdampingan. Provider custom yang tidak ada di katalog mana pun tidak
+ * **prefix id model** (katalog OpenRouter memecah provider dari `vendor/model`),
+ * lalu `baseUrl` + nama, lalu nama saja — lihat `findCatalogProvider`. Sumber yang
+ * dipilih user dicoba lebih dulu, lalu sumber lain, sehingga provider hasil
+ * derivasi OpenRouter (`Anthropic`, `OpenAI`, …) dan provider models.dev bisa
+ * hidup berdampingan. Provider custom yang tidak ada di katalog mana pun tidak
  * menampilkan picker ini — form manual tetap tersedia.
  */
 export function ProviderModelPicker({ provider, onSave }: Props) {
@@ -40,6 +41,12 @@ export function ProviderModelPicker({ provider, onSave }: Props) {
   const [query, setQuery] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  /**
+   * Model saat picker dipasang — dipakai untuk mengenali vendor pemilik provider
+   * ini. Dibekukan agar memilih model tidak memicu pencarian ulang (baris provider
+   * di-remount lewat `key` setelah simpan, jadi nilai baru tetap terbaca).
+   */
+  const [anchorModel] = useState(provider.model);
 
   useEffect(() => {
     let cancelled = false;
@@ -53,6 +60,7 @@ export function ProviderModelPicker({ provider, onSave }: Props) {
       const found = await findProviderAcrossSources({
         baseUrl: provider.baseUrl,
         name: provider.name,
+        model: anchorModel,
       });
       if (cancelled) return;
       if (!found) {
@@ -74,7 +82,7 @@ export function ProviderModelPicker({ provider, onSave }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [provider.baseUrl, provider.name]);
+  }, [provider.baseUrl, provider.name, anchorModel]);
 
   if (unmatched) return null;
 

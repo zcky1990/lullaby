@@ -4,9 +4,12 @@ import { ApiError } from "@/lib/api-error";
  * Klien katalog provider/model LLM (lewat backend: `/api/llm/catalog*`).
  *
  * **Sumber katalog bisa dipilih** (pilihan disimpan di backend):
- * - `openrouter` — `https://openrouter.ai/api/v1/models` (utama). Satu API key
- *   untuk ratusan model dari banyak vendor; katalognya dipetakan menjadi satu
- *   provider `OpenRouter`.
+ * - `openrouter` — `https://openrouter.ai/api/v1/models` (utama). Endpoint ini
+ *   mengembalikan ratusan model dengan id `vendor/model`, sehingga **daftar
+ *   provider diturunkan dari prefix id** (`Anthropic`, `OpenAI`, `Google`,
+ *   `DeepSeek`, `Qwen`, …). Semua provider itu dipanggil lewat gateway
+ *   OpenAI-compatible `https://openrouter.ai/api/v1` dengan satu API key, dan
+ *   field `via` menandainya (`Anthropic · via OpenRouter`).
  * - `modelsdev` — `https://models.dev/api.json`: banyak provider, masing-masing
  *   dengan API key + base URL sendiri.
  *
@@ -18,8 +21,8 @@ import { ApiError } from "@/lib/api-error";
  * 1. **Tambah provider** → pilih sumber + provider + tempel API key. Model awal
  *    diambil dari `provider.defaultModel` (tidak ada pemilihan model/harga).
  * 2. **Setelah tersimpan** → model bisa diganti dari daftar katalog provider
- *    tersebut (`findProviderAcrossSources` mencocokkan `baseUrl`/nama yang
- *    tersimpan, mencoba sumber yang dipilih lalu sumber lain).
+ *    tersebut (`findProviderAcrossSources` mencocokkan id model berprefix/`baseUrl`
+ *    /nama yang tersimpan, mencoba sumber yang dipilih lalu sumber lain).
  */
 
 export type CatalogDialect = "openai" | "anthropic" | "unsupported";
@@ -56,6 +59,12 @@ export interface LlmCatalogProvider {
   modelCount: number;
   /** Model awal untuk provider baru; `null` bila katalog tidak memuat model. */
   defaultModel: string | null;
+  /**
+   * Gateway yang dipakai provider ini bila bukan endpoint vendor asli
+   * (katalog OpenRouter: `"OpenRouter"`). Kosong/`null` = provider dipanggil
+   * langsung ke `baseUrl`-nya.
+   */
+  via?: string | null;
 }
 
 export interface LlmCatalogModel {
@@ -324,36 +333,71 @@ export function normalizeBaseUrl(value: string | null | undefined): string {
   return (value ?? "").trim().toLowerCase().replace(/\/+$/, "");
 }
 
+/** Prefix vendor dari id model `vendor/model`; `null` bila id tanpa `/`. */
+export function vendorPrefix(model: string | null | undefined): string | null {
+  const value = (model ?? "").trim().toLowerCase();
+  const slash = value.indexOf("/");
+  if (slash <= 0) return null;
+  return value.slice(0, slash) || null;
+}
+
 /**
  * Cocokkan provider tersimpan (`llm_providers`) dengan entri katalog.
  *
- * Provider katalog disimpan tanpa kolom tambahan, jadi pencocokan memakai
- * `baseUrl` (paling akurat: base URL berasal dari `provider.api`) lalu nama.
+ * Urutan (paling akurat dulu):
+ * 1. **prefix id model** — katalog gateway (OpenRouter) memecah provider dari
+ *    `vendor/model`, jadi `anthropic/claude-sonnet-4.5` + baseUrl gateway harus
+ *    memilih provider `anthropic`, bukan provider pertama yang berbagi base URL;
+ * 2. **baseUrl + nama** — membedakan beberapa provider yang memakai gateway sama;
+ * 3. **baseUrl unik** — snapshot lama yang hanya punya satu provider per gateway;
+ * 4. **nama** — provider dipindah/di-proxy tapi namanya tetap.
+ *
  * `null` = provider custom (tidak ada di katalog) → jangan tampilkan model picker.
  */
 export function findCatalogProvider(
   providers: LlmCatalogProvider[],
-  target: { baseUrl?: string | null; name?: string | null },
+  target: { baseUrl?: string | null; name?: string | null; model?: string | null },
 ): LlmCatalogProvider | null {
   const baseUrl = normalizeBaseUrl(target.baseUrl);
-  if (baseUrl) {
-    const byUrl = providers.find((provider) => normalizeBaseUrl(provider.baseUrl) === baseUrl);
-    if (byUrl) return byUrl;
-  }
   const name = (target.name ?? "").trim().toLowerCase();
+
+  const prefix = vendorPrefix(target.model);
+  if (prefix) {
+    const byPrefix = providers.find((provider) =>
+      provider.id.trim().toLowerCase() === prefix &&
+      (!baseUrl || normalizeBaseUrl(provider.baseUrl) === baseUrl)
+    );
+    if (byPrefix) return byPrefix;
+  }
+
+  if (baseUrl && name) {
+    const byUrlAndName = providers.find((provider) =>
+      normalizeBaseUrl(provider.baseUrl) === baseUrl &&
+      provider.name.trim().toLowerCase() === name
+    );
+    if (byUrlAndName) return byUrlAndName;
+  }
+
+  if (baseUrl) {
+    const byUrl = providers.filter((provider) => normalizeBaseUrl(provider.baseUrl) === baseUrl);
+    // Beberapa provider bisa berbagi gateway (OpenRouter) → jangan menebak.
+    if (byUrl.length === 1) return byUrl[0];
+  }
+
   if (!name) return null;
   return providers.find((provider) => provider.name.trim().toLowerCase() === name) ?? null;
 }
 
 /**
  * Cari provider tersimpan di **semua sumber katalog**, mulai dari sumber yang
- * dipilih (lalu sumber lain). Dipakai `ProviderModelPicker` karena provider
- * `OpenRouter` dan provider models.dev bisa hidup berdampingan.
+ * dipilih (lalu sumber lain). Dipakai `ProviderModelPicker` karena provider hasil
+ * derivasi OpenRouter (`Anthropic`, `OpenAI`, …) dan provider models.dev bisa
+ * hidup berdampingan.
  *
  * Kegagalan satu sumber tidak menggagalkan pencarian (lanjut ke sumber lain).
  */
 export async function findProviderAcrossSources(
-  target: { baseUrl?: string | null; name?: string | null },
+  target: { baseUrl?: string | null; name?: string | null; model?: string | null },
   options: { source?: CatalogSourceId | null } = {},
 ): Promise<{ provider: LlmCatalogProvider; sourceId: CatalogSourceId } | null> {
   let order: CatalogSourceId[] = [];

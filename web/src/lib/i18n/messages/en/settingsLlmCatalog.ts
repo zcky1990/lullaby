@@ -1,11 +1,12 @@
 import type { MessageDict } from "../../types";
 
 /**
- * LLM zero-config: katalog provider/model (LLM-00).
+ * LLM zero-config: katalog provider/model (LLM-00, LLM-09).
  *
  * Sumber katalog bisa dipilih: **OpenRouter** (`openrouter.ai/api/v1/models`,
- * utama — satu API key untuk ratusan model) atau **models.dev** (banyak provider
- * dengan API key masing-masing).
+ * utama — daftar provider diturunkan dari prefix id model `vendor/model`, satu
+ * API key gateway) atau **models.dev** (banyak provider dengan API key
+ * masing-masing).
  *
  * Alur yang didukung: tambah provider = **pilih sumber + provider + tempel API
  * key** (model awal dari `defaultModel`), lalu model diganti dari katalog setelah
@@ -24,12 +25,15 @@ export const settingsLlmCatalog: MessageDict = {
   "settings.llm.catalog.sourceLabel": "Catalog source",
   "settings.llm.catalog.sourceMain": "main",
   "settings.llm.catalog.sourceHint":
-    "OpenRouter: one API key for hundreds of models from many vendors. models.dev: many providers, each with its own API key.",
+    "OpenRouter lists every vendor from its model ids (one API key for all). models.dev calls each vendor directly with its own API key.",
   "settings.llm.catalog.emptySource":
     "This catalog source returned no models — reload, or switch to another source.",
   "settings.llm.catalog.providerLabel": "Provider",
   "settings.llm.catalog.pickProvider": "Pick a provider…",
   "settings.llm.catalog.notSupported": "not supported yet",
+  "settings.llm.catalog.via": "via {source}",
+  "settings.llm.catalog.viaHint":
+    "These models are called through {source} — paste your {source} API key.",
   "settings.llm.catalog.searchModel": "Search model…",
   "settings.llm.catalog.modelEmpty": "No model matches that search.",
   "settings.llm.catalog.modelList": "Model list",

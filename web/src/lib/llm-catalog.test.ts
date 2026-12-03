@@ -16,10 +16,11 @@ import {
   type LlmCatalogProvider,
   normalizeBaseUrl,
   resetCatalogIndexCache,
+  vendorPrefix,
 } from "@/lib/llm-catalog";
 
 /**
- * Guard LLM-CATALOG (models.dev) — alur **zero-config**:
+ * Guard LLM-CATALOG — alur **zero-config**:
  * - tambah provider = pilih provider + API key (model dari `defaultModel`),
  * - model diganti dari katalog setelah provider tersimpan,
  * - harga/context limit tidak ditampilkan di UI,
@@ -188,6 +189,74 @@ describe("findCatalogProvider (provider tersimpan → entri katalog)", () => {
   });
 });
 
+describe("findCatalogProvider untuk katalog gateway (provider dari prefix id model)", () => {
+  const GATEWAY = "https://openrouter.ai/api/v1";
+  const gatewayProviders = [
+    provider({
+      id: "anthropic",
+      name: "Anthropic",
+      dialect: "openai",
+      npm: null,
+      baseUrl: GATEWAY,
+      env: ["OPENROUTER_API_KEY"],
+      modelCount: 12,
+      defaultModel: "anthropic/claude-sonnet-4.5",
+      via: "OpenRouter",
+    }),
+    provider({
+      id: "openai",
+      name: "OpenAI",
+      dialect: "openai",
+      npm: null,
+      baseUrl: GATEWAY,
+      env: ["OPENROUTER_API_KEY"],
+      modelCount: 30,
+      defaultModel: "openai/gpt-5",
+      via: "OpenRouter",
+    }),
+  ];
+
+  it("prefix id model menentukan provider (bukan provider pertama yang berbagi base URL)", () => {
+    expect(
+      findCatalogProvider(gatewayProviders, {
+        baseUrl: GATEWAY,
+        name: "OpenAI",
+        model: "openai/gpt-5",
+      })?.id,
+    ).toBe("openai");
+    // Prefix menang atas nama: data tersimpan tidak konsisten pun tetap benar.
+    expect(
+      findCatalogProvider(gatewayProviders, {
+        baseUrl: `${GATEWAY}/`,
+        name: "OpenAI",
+        model: "anthropic/claude-sonnet-4.5",
+      })?.id,
+    ).toBe("anthropic");
+  });
+
+  it("baseUrl saja tidak menebak saat banyak provider berbagi gateway", () => {
+    expect(findCatalogProvider(gatewayProviders, { baseUrl: GATEWAY })).toBeNull();
+  });
+
+  it("provider gateway lama (nama 'OpenRouter') tetap dikenali dari prefix model", () => {
+    expect(
+      findCatalogProvider(gatewayProviders, {
+        baseUrl: GATEWAY,
+        name: "OpenRouter",
+        model: "openai/gpt-5",
+      })?.id,
+    ).toBe("openai");
+  });
+
+  it("vendorPrefix hanya untuk id berformat vendor/model", () => {
+    expect(vendorPrefix("anthropic/claude-sonnet-4.5")).toBe("anthropic");
+    expect(vendorPrefix("openai/gpt-5")).toBe("openai");
+    expect(vendorPrefix("claude-sonnet-4-5")).toBeNull();
+    expect(vendorPrefix("")).toBeNull();
+    expect(vendorPrefix(null)).toBeNull();
+  });
+});
+
 describe("formatFetchedAt", () => {
   it("nilai rusak/epoch jadi —", () => {
     expect(formatFetchedAt("bukan tanggal")).toBe("—");
@@ -264,6 +333,8 @@ describe("kamus katalog tersedia di kedua bahasa", () => {
     "settings.llm.catalog.providerLabel",
     "settings.llm.catalog.pickProvider",
     "settings.llm.catalog.notSupported",
+    "settings.llm.catalog.via",
+    "settings.llm.catalog.viaHint",
     "settings.llm.catalog.searchModel",
     "settings.llm.catalog.modelEmpty",
     "settings.llm.catalog.modelList",
@@ -286,6 +357,11 @@ describe("kamus katalog tersedia di kedua bahasa", () => {
       expect(messages.id[key], `id:${key}`).toBeTruthy();
       expect(messages.en[key], `en:${key}`).toBeTruthy();
     }
+  });
+
+  it("label gateway memakai placeholder {source}", () => {
+    expect(messages.id["settings.llm.catalog.via"]).toContain("{source}");
+    expect(messages.en["settings.llm.catalog.viaHint"]).toContain("{source}");
   });
 });
 
@@ -317,6 +393,14 @@ describe("guard struktur UI (zero-config: provider + key saja)", () => {
     expect(picker).not.toContain("MAX_PROVIDER_ROWS");
   });
 
+  it("provider hasil derivasi gateway ditandai 'via' di dropdown", () => {
+    expect(picker).toContain("provider.via");
+    expect(picker).toContain("settings.llm.catalog.via");
+    // Form menjelaskan API key mana yang dipakai untuk provider gateway.
+    expect(form).toContain("selectedProvider?.via");
+    expect(form).toContain("settings.llm.catalog.viaHint");
+  });
+
   it("harga & context limit tidak ditampilkan", () => {
     for (const source of [picker, combobox, modelPicker]) {
       expect(source).not.toContain("formatCost");
@@ -330,6 +414,8 @@ describe("guard struktur UI (zero-config: provider + key saja)", () => {
     expect(llmSettings).toContain("<ProviderModelPicker");
     expect(modelPicker).toContain("findCatalogProvider");
     expect(modelPicker).toContain("fetchLlmCatalogModels(");
+    // Prefix id model ikut dikirim supaya provider gateway terpilih dengan benar.
+    expect(modelPicker).toContain("model: anchorModel");
   });
 
   it("katalog diambil lewat backend, bukan models.dev langsung", () => {

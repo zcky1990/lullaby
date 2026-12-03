@@ -1,11 +1,18 @@
 /**
  * Katalog dari API publik **OpenRouter** (`https://openrouter.ai/api/v1/models`).
  *
- * OpenRouter adalah gateway OpenAI-compatible: satu API key + satu base URL
- * memberi akses ke ratusan model dari banyak vendor (`anthropic/claude-sonnet-4.5`,
- * `openai/gpt-5`, `google/gemini-2.5-pro`, …). Karena itu katalog ini dipetakan
- * menjadi **satu provider** (`openrouter`) yang berisi semua model — persis
- * seperti OpenCode memperlakukan OpenRouter.
+ * Endpoint ini mengembalikan **ratusan model** dengan id berformat
+ * `vendor/model` (`anthropic/claude-sonnet-4.5`, `openai/gpt-5`,
+ * `google/gemini-2.5-pro`, …). Daftar **provider** diturunkan dari prefix id
+ * tersebut, jadi dropdown provider di UI terisi otomatis (Anthropic, OpenAI,
+ * Google, DeepSeek, Qwen, xAI, …) tanpa perlu hardcode dan tanpa API key.
+ *
+ * Semua provider hasil derivasi tetap dipanggil lewat **gateway OpenRouter**
+ * (`https://openrouter.ai/api/v1`, dialek OpenAI-compatible) dengan id model
+ * penuh (`anthropic/claude-sonnet-4.5`) dan **satu** API key
+ * (`OPENROUTER_API_KEY`). Field `via` di provider menandai hal itu supaya UI bisa
+ * menulis “Anthropic · via OpenRouter” dan tidak menipu user soal key mana yang
+ * harus ditempel.
  *
  * Bentuk payload (disederhanakan):
  *
@@ -30,20 +37,69 @@
  */
 import type { CatalogModel, CatalogProvider, NormalizedCatalog } from "./models-dev.ts";
 
-export const OPENROUTER_PROVIDER_ID = "openrouter";
-export const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 export const OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models";
+export const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
+/** Label gateway yang ditampilkan di UI (`Anthropic · via OpenRouter`). */
+export const OPENROUTER_LABEL = "OpenRouter";
+/** Nama variabel env gateway — hanya petunjuk input, nilainya tidak dibaca. */
+export const OPENROUTER_ENV = "OPENROUTER_API_KEY";
 
 /**
- * Urutan preferensi model awal. Provider OpenRouter punya ratusan model, jadi
- * "model pertama" tidak cukup: dipilih model umum yang mendukung tool calling
- * agar provider baru langsung bisa dipakai untuk chat agent.
+ * @deprecated Katalog OpenRouter kini dipecah menjadi satu provider per vendor
+ * (`anthropic`, `openai`, …). Konstanta ini dipertahankan supaya impor lama tidak
+ * pecah; tidak ada lagi provider bernama `openrouter` di katalog OpenRouter.
+ */
+export const OPENROUTER_PROVIDER_ID = "openrouter";
+
+/** Bucket untuk model yang id-nya tidak berprefix vendor. */
+export const OTHER_VENDOR = "other";
+
+/**
+ * Nama tampilan untuk vendor yang sering muncul. Slug lain dirapikan otomatis
+ * oleh `prettifyVendor` (`some-new-vendor` → `Some New Vendor`).
+ */
+const VENDOR_NAMES: Record<string, string> = {
+  anthropic: "Anthropic",
+  openai: "OpenAI",
+  google: "Google",
+  deepseek: "DeepSeek",
+  qwen: "Qwen",
+  "x-ai": "xAI",
+  "meta-llama": "Meta Llama",
+  meta: "Meta",
+  mistralai: "Mistral",
+  moonshotai: "Moonshot AI",
+  "z-ai": "Z.ai",
+  cohere: "Cohere",
+  amazon: "Amazon",
+  nvidia: "NVIDIA",
+  microsoft: "Microsoft",
+  perplexity: "Perplexity",
+  nousresearch: "Nous Research",
+  minimax: "MiniMax",
+  baidu: "Baidu",
+  bytedance: "ByteDance",
+  "ai21": "AI21",
+  liquid: "Liquid AI",
+  inception: "Inception",
+  "tngtech": "TNG Tech",
+  openrouter: "OpenRouter",
+  other: "Other",
+};
+
+/**
+ * Urutan preferensi model awal **di dalam satu vendor**. Model awal dipakai saat
+ * provider baru ditambahkan (zero-config: user tidak memilih model dulu).
  */
 const DEFAULT_MODEL_PREFERENCES: RegExp[] = [
-  /^anthropic\/claude-sonnet-4/,
-  /^anthropic\/claude-sonnet/,
-  /^openai\/gpt-/,
-  /^google\/gemini-/,
+  /\/claude-sonnet-4/,
+  /\/claude-sonnet/,
+  /\/gpt-5/,
+  /\/gemini-[^/]*pro/,
+  /\/gemini-/,
+  /\/grok-4/,
+  /\/deepseek-chat/,
+  /openrouter\/auto/,
 ];
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -64,6 +120,42 @@ function asStringArray(value: unknown): string[] {
   return Array.isArray(value)
     ? value.filter((item): item is string => typeof item === "string" && item.length > 0)
     : [];
+}
+
+/** `anthropic/claude-sonnet-4.5` → `anthropic`; tanpa `/` → `null`. */
+export function vendorFromModelId(id: string): string | null {
+  const slash = id.indexOf("/");
+  if (slash <= 0) return null;
+  const vendor = id.slice(0, slash).trim().toLowerCase();
+  return vendor || null;
+}
+
+/** `meta-llama` → `Meta Llama`, `x-ai` → `xAI`, `some-new-vendor` → `Some New Vendor`. */
+export function prettifyVendor(slug: string): string {
+  const known = VENDOR_NAMES[slug.toLowerCase()];
+  if (known) return known;
+  const words = slug.split(/[-_.\s]+/).filter(Boolean);
+  if (!words.length) return slug;
+  return words
+    .map((word) => word.length <= 2
+      ? word.toUpperCase()
+      : word[0].toUpperCase() + word.slice(1))
+    .join(" ");
+}
+
+/**
+ * Buang prefix vendor pada nama model OpenRouter
+ * (`Anthropic: Claude Sonnet 4.5` → `Claude Sonnet 4.5`) **hanya** kalau prefix itu
+ * memang cocok dengan vendor hasil derivasi. Nama lain dibiarkan apa adanya.
+ */
+export function stripVendorPrefix(name: string, vendorName: string, vendorSlug: string): string {
+  const match = /^([^:]{1,40}):\s+(.+)$/.exec(name);
+  if (!match) return name;
+  const squash = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const head = squash(match[1]);
+  if (!head) return name;
+  const candidates = [vendorName, prettifyVendor(vendorSlug), vendorSlug].map(squash);
+  return candidates.includes(head) ? match[2].trim() : name;
 }
 
 /** Model yang jelas bukan model chat (embedding, dsb) dibuang dari daftar. */
@@ -106,39 +198,61 @@ export function pickDefaultModel(models: CatalogModel[]): string | null {
 }
 
 /**
- * Normalisasi payload OpenRouter → satu provider `openrouter` + semua modelnya.
- * Defensif: model tanpa id dibuang, duplikat dibuang, payload kosong → katalog
- * kosong (bukan crash).
+ * Normalisasi payload OpenRouter → **satu provider per vendor**.
+ *
+ * - id model `vendor/model` → provider `vendor` (model tetap menyimpan id penuh
+ *   karena itu yang diterima gateway);
+ * - `baseUrl` semua provider = gateway OpenRouter, `env` = `OPENROUTER_API_KEY`,
+ *   `via` = `OpenRouter` (penanda bahwa key yang dipakai adalah key OpenRouter);
+ * - nama model dibersihkan dari prefix vendor agar daftar di UI ringkas;
+ * - provider diurutkan: model terbanyak dulu (vendor populer di atas), lalu nama;
+ * - defensif: model tanpa id dibuang, duplikat dibuang, non-chat dibuang, payload
+ *   kosong → katalog kosong (bukan crash).
  */
 export function normalizeOpenRouterCatalog(raw: unknown): NormalizedCatalog {
   const rows = asRecord(raw).data;
   const list = Array.isArray(rows) ? rows : [];
 
-  const models: CatalogModel[] = [];
+  const grouped = new Map<string, CatalogModel[]>();
   const seen = new Set<string>();
   for (const row of list) {
     if (!isChatModel(asRecord(asRecord(row).architecture))) continue;
     const model = normalizeModel(row);
     if (!model || seen.has(model.id)) continue;
     seen.add(model.id);
-    models.push(model);
+    const vendor = vendorFromModelId(model.id) ?? OTHER_VENDOR;
+    const bucket = grouped.get(vendor);
+    if (bucket) bucket.push(model);
+    else grouped.set(vendor, [model]);
   }
-  if (!models.length) return { providers: [], models: {} };
+  if (!grouped.size) return { providers: [], models: {} };
 
-  models.sort((a, b) => a.id.localeCompare(b.id));
+  const providers: CatalogProvider[] = [];
+  const models: Record<string, CatalogModel[]> = {};
 
-  const provider: CatalogProvider = {
-    id: OPENROUTER_PROVIDER_ID,
-    name: "OpenRouter",
-    dialect: "openai",
-    // Bukan paket AI SDK: OpenRouter dipanggil sebagai endpoint OpenAI-compatible.
-    npm: null,
-    baseUrl: OPENROUTER_BASE_URL,
-    docs: "https://openrouter.ai/docs",
-    env: ["OPENROUTER_API_KEY"],
-    modelCount: models.length,
-    defaultModel: pickDefaultModel(models),
-  };
+  for (const [vendor, group] of grouped) {
+    const name = prettifyVendor(vendor);
+    const display = group
+      .map((model) => ({ ...model, name: stripVendorPrefix(model.name, name, vendor) }))
+      .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
 
-  return { providers: [provider], models: { [OPENROUTER_PROVIDER_ID]: models } };
+    providers.push({
+      id: vendor,
+      name,
+      // Gateway OpenRouter selalu OpenAI-compatible.
+      dialect: "openai",
+      // Bukan paket AI SDK: dipanggil sebagai endpoint OpenAI-compatible.
+      npm: null,
+      baseUrl: OPENROUTER_BASE_URL,
+      docs: `https://openrouter.ai/models?q=${encodeURIComponent(vendor)}`,
+      env: [OPENROUTER_ENV],
+      modelCount: display.length,
+      defaultModel: pickDefaultModel(display),
+      via: OPENROUTER_LABEL,
+    });
+    models[vendor] = display;
+  }
+
+  providers.sort((a, b) => b.modelCount - a.modelCount || a.name.localeCompare(b.name));
+  return { providers, models };
 }
