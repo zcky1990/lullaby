@@ -52,9 +52,49 @@ Implementasi: `src/server/backup.ts` + `src/server/routes/backup.ts` (didaftarka
 | `POST`         | `/api/settings/mcp/tools`  | Discover tools satu server      |
 | `GET`/`POST`   | `/api/llm`                 | List / create provider          |
 | `PUT`/`DELETE` | `/api/llm/:id`             | Update / hapus                  |
+| `GET`          | `/api/llm/catalog/sources` | Daftar sumber katalog + pilihan tersimpan |
+| `POST`         | `/api/llm/catalog/source`  | `{ source }` simpan pilihan sumber |
+| `GET`          | `/api/llm/catalog?source=&refresh=` | Index provider katalog |
+| `GET`          | `/api/llm/catalog/:providerId?source=` | Provider + daftar model |
 | `GET`/`POST`   | `/api/roles`               | List / create role              |
 | `PUT`/`DELETE` | `/api/roles/:id`           | Update / hapus                  |
 | `POST`         | `/api/integrations/test`   | Health-check config             |
+
+### Katalog LLM (sumber bisa dipilih)
+
+Implementasi: `src/llm/catalog.ts` (registry sumber) + `src/llm/models-dev.ts` (loader generik) +
+`src/llm/openrouter.ts` + `src/server/routes/llm-catalog.ts` (didaftarkan dari `main.ts` sebelum
+router inti, jadi `router.ts` tidak berubah). Auth `app_token`.
+
+| Method | Path | Keterangan |
+| ------ | ---- | ---------- |
+| `GET` | `/api/llm/catalog/sources` | `{ selected, default, sources: [{ id, label, url, docs, default }] }` |
+| `POST` | `/api/llm/catalog/source` | Body `{ source }` → `{ selected }`; disimpan di `app_settings.llm_catalog_source` |
+| `GET` | `/api/llm/catalog[?source=&refresh=1]` | `{ providers[], fetchedAt, source, stale, sourceId, sourceLabel, sourceUrl, cacheHours }` (index tanpa model) |
+| `GET` | `/api/llm/catalog/:providerId[?source=]` | `{ provider, models[], …meta }` |
+
+- `source` (query) memilih **sumber katalog**:
+
+  | id | Endpoint | Bentuk |
+  | --- | --- | --- |
+  | `openrouter` (default) | `https://openrouter.ai/api/v1/models` | satu provider `openrouter` berisi ratusan model `vendor/model` |
+  | `modelsdev` | `https://models.dev/api.json` | banyak provider, masing-masing dengan `baseUrl` sendiri |
+
+  Tanpa `?source=` dipakai pilihan tersimpan (`app_settings.llm_catalog_source`, default
+  `openrouter`). Nilai tak dikenal → default; `models.dev` / `models-dev` diterima sebagai alias.
+- `source` (field respons, nama lama) = **asal data**: `network` (baru diambil), `snapshot`
+  (snapshot tersimpan per sumber), `seed` (daftar bawaan; OpenRouter sengaja kosong).
+  `stale: true` = katalog kedaluwarsa/offline. `sourceId`/`sourceLabel` = sumber katalog yang dipakai.
+- `?refresh=1` memaksa fetch ulang (tombol **Muat ulang** di UI).
+- `provider.dialect`: `openai` | `anthropic` | `unsupported`. Provider `unsupported` tidak bisa
+  dipilih di UI (wire format belum didukung).
+- `provider.defaultModel`: model awal untuk alur **zero-config**. Form tambah provider cukup
+  memilih sumber + provider + menempel API key; model ini yang dipakai sampai user menggantinya
+  dari daftar model katalog. Snapshot lama tanpa field ini tetap dipakai (diisi dari model pertama).
+- Cache: memori + snapshot, TTL 24 jam **per sumber**; timeout 10 s; payload > 8 MB ditolak.
+- Katalog OpenRouter tidak menyimpan harga (`pricing.*` berupa string per-token) dan membuang model
+  non-chat (embedding).
+- Tidak ada secret di respons. Detail: [features/llm-catalog.md](features/llm-catalog.md).
 
 ### Chat tools (`/api/settings/chat-tools`)
 
@@ -84,7 +124,7 @@ memori setelah selesai. Field yang tidak dikirim saat `PUT` mempertahankan nilai
 | `POST` | `/api/projects/:id/files`                      | Buat file/folder `{ type, parent?, name }`     |
 | `DELETE` | `/api/projects/:id/files`                    | Hapus file/folder `{ path }`                   |
 | `POST` | `/api/projects/:id/files/move`                 | Pindah/rename `{ from, parent?, name? }`       |
-| `POST` | `/api/projects/:id/files/copy`                 | Salin `{ from, parent?, name? }`                |
+| `POST` | `/api/projects/:id/files/copy`                 | Salin `{ from, parent?, name? }`               |
 | `GET`  | `/api/projects/:id/files/index`                | Indeks semua file workspace (untuk Quick Open) |
 | `GET`  | `/api/projects/:id/files/find?q=&case=&regex=` | Cari teks di file workspace                    |
 | `GET`  | `/api/projects/:id/files/content?path=`        | Baca file                                      |

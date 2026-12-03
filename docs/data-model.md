@@ -29,6 +29,21 @@ Satu baris per `(project_id, kind)`.
 
 `name`, `provider`, `model`, `base_url`, `api_key` (terenkripsi at-rest), `mode`.
 
+`provider` menyimpan **dialek wire** (`openai` | `anthropic`) yang dipakai `src/server/chat/llm.ts`,
+bukan id katalog. Saat provider ditambahkan dari katalog (sumber bisa dipilih, default OpenRouter),
+pemetaannya:
+
+| Sumber katalog | `provider` | `model` | `base_url` |
+| --- | --- | --- | --- |
+| **OpenRouter** (`openrouter.ai/api/v1/models`) | `openai` | id model gateway (`anthropic/claude-sonnet-4.5`) | `https://openrouter.ai/api/v1` |
+| models.dev `@ai-sdk/anthropic` | `anthropic` | id model (`claude-sonnet-4-5`) | `https://api.anthropic.com/v1` |
+| models.dev `@ai-sdk/openai-compatible`, `@ai-sdk/openai`, … | `openai` | id model | `provider.api` dari katalog |
+
+Metadata katalog (context limit, harga, daftar env) hanya dipakai di UI saat memilih — tidak
+disimpan di tabel ini (v1). Tidak ada kolom id katalog: pemetaan provider tersimpan → katalog
+dilakukan runtime lewat `base_url`/nama (`findProviderAcrossSources`). Detail:
+[features/llm-catalog.md](features/llm-catalog.md).
+
 ### `roles` (global)
 
 `name`, `description`, `persona`, `provider_id` (nullable → `llm_providers`).
@@ -103,7 +118,13 @@ Key-value global.
 | `auto_build_on_in_progress` | `"true"` / `"false"` |
 | `notifications` | JSON: `{ channels: [{ id, name, type, enabled, webhookUrl }] }` (`webhookUrl` terenkripsi) |
 | `terminal_shell` | `"zsh"` / `"bash"` |
+| `llm_catalog_source` | `openrouter` (default) / `modelsdev` — sumber katalog LLM pilihan user |
+| `llm_catalog_snapshot` | JSON `{ fetchedAt, providers[], models{} }` — snapshot sumber **models.dev** untuk mode offline |
+| `llm_catalog_snapshot_openrouter` | JSON `{ fetchedAt, providers[], models{} }` — snapshot sumber **OpenRouter** |
 | `secrets_encrypted_v1` | `"true"` setelah migrasi plaintext → ciphertext |
+
+Snapshot katalog disimpan **per sumber** (key berbeda) supaya memilih sumber tidak menimpa cache
+sumber lain. Detail: [features/llm-catalog.md](features/llm-catalog.md).
 
 ## Secrets at-rest
 

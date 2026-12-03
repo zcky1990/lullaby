@@ -36,6 +36,7 @@ pengguna maupun developer.
 | [features/tab-header-compact.md](features/tab-header-compact.md) | Header tab file/dokumen versi padat (tombol 22 px, ikon 13 px) |
 | [features/ui-scroll.md](features/ui-scroll.md)       | Scrollbar, scroll chaining, dan gutter (satu sumber di `scroll.css`) |
 | [features/icon-style.md](features/icon-style.md)     | Gaya ikon (garis/lembut/toon/piksel/neon) di Global Settings |
+| [features/llm-catalog.md](features/llm-catalog.md)   | LLM zero-config dari katalog models.dev (cache 24 jam + snapshot/seed offline) |
 | [features/autoskill.md](features/autoskill.md)       | Slash `/autoskill` → npx autoskills di workspace          |
 | [features/code-review.md](features/code-review.md)   | Builtin `/code-review` (Plan + git context)               |
 | [features/git-terminal.md](features/git-terminal.md) | Git CLI UI dan terminal PTY                               |

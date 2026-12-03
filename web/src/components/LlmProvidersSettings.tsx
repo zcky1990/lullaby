@@ -1,4 +1,6 @@
 import { ChevronDown, Plus } from "lucide-react";
+import { LlmCatalogCreateForm } from "@/components/llm/LlmCatalogCreateForm";
+import { ProviderModelPicker } from "@/components/llm/ProviderModelPicker";
 import { LlmProviderForm } from "@/components/LlmProviderForm";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -66,7 +68,21 @@ export function LlmProvidersSettings({
               <ChevronDown className="size-4 shrink-0" />
             </Button>
           </CollapsibleTrigger>
-          <CollapsibleContent className="border-t p-3">
+          <CollapsibleContent className="flex flex-col gap-4 border-t p-3">
+            {/* Zero-config: model dipilih dari katalog setelah provider ada.
+                Picker mencari provider ini di semua sumber katalog (OpenRouter /
+                models.dev) lewat `findProviderAcrossSources`. */}
+            <ProviderModelPicker
+              provider={provider}
+              onSave={(model) =>
+                onSaveLlm(provider.id, {
+                  name: provider.name,
+                  provider: provider.provider,
+                  model,
+                  baseUrl: provider.baseUrl ?? undefined,
+                  mode: provider.mode,
+                })}
+            />
             <LlmProviderForm
               provider={provider}
               onSave={(payload) => onSaveLlm(provider.id, payload)}
@@ -86,10 +102,11 @@ export function LlmProvidersSettings({
             </Button>
           </CollapsibleTrigger>
           <CollapsibleContent className="border-t p-3">
-            <LlmProviderForm
+            {/* LLM-CATALOG: tambah provider = pilih **sumber katalog** + provider +
+                API key. Provider custom tetap lewat tab "Custom" di dalam form. */}
+            <LlmCatalogCreateForm
               onSave={(payload) => onSaveLlm(null, payload)}
               onTest={onTestLlm}
-              onDelete={async () => onAddProvider(false)}
               onCancel={() => onAddProvider(false)}
             />
           </CollapsibleContent>

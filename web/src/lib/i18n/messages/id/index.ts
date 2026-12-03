@@ -14,6 +14,7 @@ import { preview } from "./preview";
 import { review } from "./review";
 import { settings } from "./settings";
 import { settingsAdvanced } from "./settingsAdvanced";
+import { settingsLlmCatalog } from "./settingsLlmCatalog";
 import { terminal } from "./terminal";
 import { tickets } from "./tickets";
 import { workflow } from "./workflow";
@@ -32,6 +33,7 @@ export const id: MessageDict = {
   ...review,
   ...settings,
   ...settingsAdvanced,
+  ...settingsLlmCatalog,
   ...terminal,
   ...tickets,
   ...workflow,

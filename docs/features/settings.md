@@ -8,7 +8,11 @@ Aside + tab. Section collapsible di `SettingsView`:
 | ------------ | -------------------------------------------------------------------------------------------------------------- |
 | Workspace    | `workspace_path`, `document_path` (+ native folder picker); **Clone repository** ke path workspace (HTTPS/SSH) |
 | Integrations | Document (Docmost/Notion/Confluence), Ticket (Jira), Code (GitHub)                                             |
-| Activity     | Feed event project                                                                                             |
+| Backup       | Backup & restore project                                                                                        |
+
+Section **Activity** sudah dihapus dari Project Settings: `SettingsView` tidak lagi merender
+`ActivityFeed` dan daftar section hanya Workspace / Integrations / Backup. Feed event global tetap
+ada lewat SSE (`GET /api/events`).
 
 ## Global Settings
 
@@ -17,7 +21,7 @@ Section nav di aside (`GlobalSettingsPanel`):
 | Section             | Isi                                                                              |
 | ------------------- | -------------------------------------------------------------------------------- |
 | Appearance & Editor | Tema, font aplikasi/chat, ukuran font chat, ikon (ukuran, ketebalan, **gaya**), Monaco theme |
-| LLM Providers       | CRUD provider global                                                             |
+| LLM Providers       | CRUD provider global + tambah dari **katalog** (sumber bisa dipilih: OpenRouter utama / models.dev) — [llm-catalog.md](llm-catalog.md) |
 | Roles               | Persona + optional provider                                                      |
 | Prompts             | Override system prompt Build, Plan, dan generate-ticket                          |
 | MCP                 | Server stdio/http; default progressive (`list_mcp_tools`/`call_mcp_tool`); inject penuh opsional |
@@ -27,6 +31,35 @@ Section nav di aside (`GlobalSettingsPanel`):
 | Notifications       | Daftar channel webhook; dipakai step `action: notification` — [notifications.md](notifications.md) |
 | Terminal            | Default shell (`zsh` / `bash`) untuk session baru                                |
 | About               | Info aplikasi                                                                    |
+
+## LLM Providers (zero-config)
+
+Tombol **Provider** membuka form dua tab:
+
+| Tab | Isi |
+| --- | --- |
+| **Katalog** | Dropdown **Sumber katalog** (OpenRouter · utama / models.dev) → dropdown **Provider** → tempel API key → Simpan / Test Connection |
+| **Custom** | Form lama: `provider`, `model`, `baseUrl`, `apiKey` manual |
+
+- Sumber **OpenRouter** (`https://openrouter.ai/api/v1/models`) memetakan seluruh katalognya menjadi
+  **satu** provider gateway (ratusan model `vendor/model`, satu API key), jadi form memilih
+  provider-nya otomatis. Sumber **models.dev** menyediakan banyak provider dengan API key masing-masing.
+- Pilihan sumber disimpan (`app_settings.llm_catalog_source`) sehingga bertahan setelah app ditutup.
+- Menambah provider **tidak** memilih model: provider baru memakai `defaultModel` dari katalog
+  (models.dev: model pertama; OpenRouter: model populer yang mendukung tool calling).
+- Setelah provider tersimpan, bagian **Model** di baris provider menampilkan daftar model katalog
+  provider tersebut (searchable, hanya nama + id) dan menyimpan pilihan tanpa mengirim API key.
+  Pencocokan ke katalog memakai `base_url`/nama dan mencoba sumber pilihan lebih dulu
+  (`findProviderAcrossSources`).
+- Harga, context limit, dan badge kapabilitas **tidak ditampilkan** di UI.
+- Daftar provider/model diambil backend (browser tidak memanggil endpoint katalog langsung) dengan
+  cache 24 jam **per sumber** + snapshot di `app_settings.llm_catalog_snapshot[_openrouter]`
+  (fallback seed bawaan untuk models.dev; OpenRouter sengaja kosong karena daftarnya cepat berubah).
+- Provider dengan wire format yang belum didukung (Google/Bedrock/Vertex/Azure/Cohere) ditandai
+  **Belum didukung** dan tidak bisa dipilih.
+- API key tetap ditempel user dan disimpan terenkripsi; v1 tidak membaca key dari env.
+- Detail alur, endpoint katalog, pemetaan provider tersimpan → katalog, urutan cache, dan batasan:
+  [llm-catalog.md](llm-catalog.md).
 
 ## Prompts (override)
 
