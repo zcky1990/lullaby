@@ -1451,6 +1451,7 @@ export default function App() {
             menu === "global") &&
           (
             <aside
+              data-app-aside
               style={{ width: panelWidth }}
               className="relative flex min-h-0 shrink-0 flex-col overflow-hidden border-r border-border/50 bg-[var(--sidebar)]/70 backdrop-blur-xl"
             >

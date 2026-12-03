@@ -16,6 +16,7 @@ pengguna maupun developer.
 | [getting-started.md](getting-started.md)             | Instalasi, perintah dev/build, checklist kualitas         |
 | [architecture.md](architecture.md)                   | Arsitektur proses, modul backend/frontend, keamanan lokal |
 | [ui.md](ui.md)                                       | Shell UI (activity bar, panel, tab, chat, terminal)       |
+| [features/ui-shadcn.md](features/ui-shadcn.md)        | Komponen UI shadcn: konfigurasi, inventaris, aturan pakai, guard |
 | [data-model.md](data-model.md)                       | SQLite, `app_settings`, path data aplikasi                |
 | [api.md](api.md)                                     | Peta endpoint HTTP / WebSocket                            |
 | [features/desktop-window.md](features/desktop-window.md) | `Deno.BrowserWindow` terverifikasi: opsi, judul, geometri, matriks platform |
@@ -25,7 +26,7 @@ pengguna maupun developer.
 | [features/api-client.md](features/api-client.md)     | Menu API: HTTP client lokal + collection git (worktree/repo project) |
 | [features/api-chat-tools.md](features/api-chat-tools.md) | Tool chat AI untuk collection API: baca collection + tambah sample (local & git) |
 | [features/api-collection-folder-picker.md](features/api-collection-folder-picker.md) | Pemilih folder native di wizard Setup Git Menu API |
-| [features/api-commit-dialog.md](features/api-commit-dialog.md) | Dialog Commit Menu API full screen (portal, daftar file berubah + pesan) |
+| [features/api-commit-dialog.md](features/api-commit-dialog.md) | Dialog Commit Menu API full screen (portal, komponen shadcn, daftar file + pesan) |
 | [features/background-runs.md](features/background-runs.md) | Run chat tetap jalan saat window ditutup: parkir window + reattach stream |
 | [features/chat-agent.md](features/chat-agent.md)     | Chat Plan/Build, tools, Review, skills, roles             |
 | [features/chat-thinking.md](features/chat-thinking.md) | Proses berpikir chat (collapsible) + aturan buka/tutup   |

@@ -21,6 +21,12 @@ export interface GitFileEntry {
   path: string;
 }
 
+/**
+ * Varian `Badge` shadcn untuk kode status. Semantik (token tema), bukan warna
+ * hardcoded, supaya ikut berubah di light/dark dan semua color preset.
+ */
+export type GitFileBadgeVariant = "outline" | "secondary" | "destructive" | "success";
+
 /** `XY path` (porcelain) — spasi/tab sebagai pemisah, kode maksimal 2 huruf. */
 const CODE_PATTERN = /^([ MADRCU?!]{1,2})[ \t]+(.+)$/;
 
@@ -47,7 +53,31 @@ export function collectGitFiles(entries: string[]): GitFileEntry[] {
   return [...byPath.values()].sort((a, b) => a.path.localeCompare(b.path));
 }
 
-/** Warna badge kode status (senada dengan panel Git, bukan warna acak). */
+/**
+ * Varian `Badge` untuk kode status: `A` hijau (success), `M` netral (secondary),
+ * `D` merah (destructive), sisanya outline. Dipakai menggantikan kelas warna
+ * manual (`gitFileTone`) di komponen shadcn.
+ */
+export function gitFileBadgeVariant(code: string): GitFileBadgeVariant {
+  switch (code.trim().toUpperCase()) {
+    case "A":
+      return "success";
+    case "M":
+    case "R":
+      return "secondary";
+    case "D":
+      return "destructive";
+    default:
+      return "outline";
+  }
+}
+
+/**
+ * Kelas warna teks untuk kode status.
+ *
+ * @deprecated tampilan kode status sekarang memakai `Badge` +
+ * `gitFileBadgeVariant()`; fungsi ini disisakan untuk pemakaian teks biasa.
+ */
 export function gitFileTone(code: string): string {
   switch (code.toUpperCase()) {
     case "A":

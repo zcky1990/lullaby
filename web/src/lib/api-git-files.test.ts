@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { collectGitFiles, gitFileTone, splitGitFileEntry } from "./api-git-files";
+import {
+  collectGitFiles,
+  gitFileBadgeVariant,
+  gitFileTone,
+  splitGitFileEntry,
+} from "./api-git-files";
 
 /**
  * Helper status git dipakai dialog commit full screen: entri `git status` harus
@@ -63,6 +68,22 @@ describe("collectGitFiles", () => {
 
   it("daftar kosong tetap kosong", () => {
     expect(collectGitFiles([])).toEqual([]);
+  });
+});
+
+describe("gitFileBadgeVariant", () => {
+  it("memetakan kode status ke varian Badge semantik", () => {
+    expect(gitFileBadgeVariant("A")).toBe("success");
+    expect(gitFileBadgeVariant("D")).toBe("destructive");
+    expect(gitFileBadgeVariant("M")).toBe("secondary");
+    expect(gitFileBadgeVariant("R")).toBe("secondary");
+    expect(gitFileBadgeVariant("??")).toBe("outline");
+    expect(gitFileBadgeVariant("")).toBe("outline");
+  });
+
+  it("tahan terhadap spasi dan huruf kecil", () => {
+    expect(gitFileBadgeVariant(" a ")).toBe("success");
+    expect(gitFileBadgeVariant("d")).toBe("destructive");
   });
 });
 

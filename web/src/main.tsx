@@ -5,9 +5,14 @@ import { ThemeProvider } from "@/components/ThemeProvider";
 import { EventsProvider } from "@/lib/events-provider";
 import { I18nProvider } from "@/lib/i18n";
 import { applyLayoutMode, installLayoutShortcut, readLayoutMode } from "@/lib/layout-mode";
+import { installShellInsetObserver } from "@/lib/shell-insets";
 import { installZoomShortcuts } from "@/lib/zoom";
 import "@/index.css";
 import "@/focus-layout.css";
+// Layer (stacking) shell + bentuk dialog (`fullscreen` / `shell`). Diimpor
+// setelah `index.css` supaya `#root { isolation: isolate }` dan aturan
+// `[data-fullscreen]` / `[data-shell]` tidak tertimpa tema — lihat `layers.css`.
+import "@/layers.css";
 // Chrome jendela di tab bar (LOCAL-C7E1A4 rev. 2): menggantikan `titlebar.css`
 // yang sudah tidak dipakai (lihat komentar di berkas itu).
 import "@/chrome.css";
@@ -37,3 +42,6 @@ createRoot(container).render(
     </ThemeProvider>
   </React.StrictMode>,
 );
+
+// Setelah shell mount: ukur inset chrome untuk dialog `shell` (commit API, dll.).
+installShellInsetObserver();

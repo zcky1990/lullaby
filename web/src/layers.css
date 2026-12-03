@@ -1,0 +1,74 @@
+/*
+ * Layer (stacking) & bentuk dialog (`fullscreen` / `shell`).
+ *
+ * Kenapa berkas ini ada (bug "dialog cuma menutupi sidebar + konten"):
+ *
+ * 1. **Chrome shell vs overlay portal.** `Dialog`/`Select`/`DropdownMenu` Radix
+ *    me-render isinya lewat portal ke `document.body`, sedangkan seluruh shell
+ *    aplikasi (title bar, activity bar, aside panel, chat sidebar, status bar)
+ *    hidup di dalam `#root`. Selama `#root` tidak membentuk stacking context
+ *    sendiri, elemen chrome yang punya `position` + `z-index` (rail transisi di
+ *    `index.css` memakai `z-index: 30`, `aside` panel `relative`, dll.) bisa
+ *    menang tumpukan terhadap overlay portal — hasilnya overlay hanya "terlihat"
+ *    di area yang tidak tertutup chrome (sidebar + konten), sementara title bar,
+ *    status bar, chat sidebar, dan rail menu tetap di atasnya.
+ *
+ *    `isolation: isolate` membuat `#root` menjadi **satu** stacking context.
+ *    Konsekuensinya: apa pun `z-index` yang dipakai chrome di dalamnya, seluruh
+ *    isi `#root` selalu berada di bawah elemen portal yang menempel di `body`.
+ *    Ini tidak mengubah layout/scroll sama sekali - `isolation` hanya urusan
+ *    tumpukan.
+ *
+ * 2. **Geometri.** `fullscreen` memakai `inset: 0` (seluruh window). `shell`
+ *    memakai `--shell-inset-*` dari `web/src/lib/shell-insets.ts` agar title /
+ *    activity / aside / chat / status tetap terlihat (commit Menu API).
+ *
+ * Diimpor dari `web/src/main.tsx` setelah `index.css`.
+ */
+
+#root {
+  isolation: isolate;
+}
+
+/*
+ * Dialog layar penuh: menutupi seluruh viewport. Border/radius/padding dimatikan
+ * karena permukaan ini bukan kartu, melainkan pengganti sementara seluruh window.
+ */
+[data-slot="dialog-content"][data-fullscreen="true"] {
+  position: fixed;
+  inset: 0;
+  width: auto;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  transform: none;
+  border-width: 0;
+  border-radius: 0;
+  padding: 0;
+}
+
+/*
+ * Dialog **shell**: mengisi area kerja saja — title bar, activity bar, aside,
+ * chat sidebar, dan status bar tetap terlihat. Inset dari
+ * `web/src/lib/shell-insets.ts` (`--shell-inset-*`).
+ */
+[data-slot="dialog-overlay"][data-shell="true"],
+[data-slot="dialog-content"][data-shell="true"] {
+  position: fixed;
+  top: var(--shell-inset-top, 0px);
+  right: var(--shell-inset-right, 0px);
+  bottom: var(--shell-inset-bottom, 0px);
+  left: var(--shell-inset-left, 0px);
+  width: auto;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  transform: none;
+}
+
+[data-slot="dialog-content"][data-shell="true"] {
+  border-radius: 0;
+  padding: 0;
+}

@@ -20,9 +20,9 @@
  * **Sumber git**: collection hasil `clone` menampilkan badge `clone`; branch-nya
  * bisa diganti lewat dialog branch (worktree/clone saja, bukan git project).
  *
- * **Commit** memakai dialog **full screen** (`ApiCommitDialog`) — bukan modal
- * kecil lagi — supaya daftar file yang berubah + pesan panjang punya ruang, dan
- * supaya dialog tidak terkurung container panel (dirender lewat portal Radix).
+ * **Commit** memakai dialog **shell** (`ApiCommitDialog`) — mengisi area kerja
+ * tanpa menutupi title bar / activity / aside / chat / status — daftar file +
+ * pesan punya ruang, dan tidak terkurung container panel (portal Radix).
  *
  * Semua dialog di-`lazy()` supaya tidak masuk chunk utama.
  */
@@ -222,7 +222,7 @@ export function ApiPanel({ projectId, onOpenRequest }: ApiPanelProps) {
       );
   }, [collections, search]);
 
-  /** Collection yang sedang di-commit (untuk judul dialog full screen). */
+  /** Collection yang sedang di-commit (untuk judul dialog shell). */
   const commitTarget = useMemo(
     () =>
       commitFor
@@ -826,7 +826,7 @@ export function ApiPanel({ projectId, onOpenRequest }: ApiPanelProps) {
         : null}
 
       {/*
-        Commit: dialog **full screen** (portal Radix), bukan modal kecil di panel.
+        Commit: dialog **shell** (portal Radix), bukan modal kecil di panel.
         Panel hanya menyimpan id collection yang sedang di-commit; dialog sendiri
         memuat `git-status` dan menangani `git-commit`.
       */}

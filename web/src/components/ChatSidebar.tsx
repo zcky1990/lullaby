@@ -1099,6 +1099,7 @@ export function ChatSidebar({
 
   return (
     <aside
+      data-chat-sidebar
       style={{ width }}
       className={cn(
         "relative flex shrink-0 flex-col border-l border-border/50 bg-[var(--sidebar)]/70 backdrop-blur-xl",

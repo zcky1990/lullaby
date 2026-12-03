@@ -62,27 +62,20 @@ describe("Menu API: dialog tidak meluber", () => {
     expect(read("components/api/ApiBranchesDialog.tsx")).toContain("break-all");
   });
 
-  it("dialog commit full screen (portal), bukan modal kecil di dalam panel", () => {
+  it("dialog commit shell (portal), bukan modal kecil di dalam panel", () => {
     const commit = read("components/api/ApiCommitDialog.tsx");
     // `DialogContent` Radix me-render lewat portal ke document.body, jadi tidak
     // terkurung container panel/sidebar.
     expect(commit).toContain("<DialogContent");
     expect(commit).toContain("showCloseButton={false}");
-    // Full screen: menutupi viewport, tanpa max-width & tanpa translate tengah.
-    for (
-      const cls of [
-        "top-0",
-        "left-0",
-        "h-dvh",
-        "max-w-none",
-        "translate-x-0",
-        "translate-y-0",
-        "rounded-none",
-        "p-0",
-      ]
-    ) {
-      expect(commit, `ApiCommitDialog: ${cls}`).toContain(cls);
-    }
+    // Area kerja shell = prop `shell` (bukan fullscreen yang menutupi chrome).
+    expect(commit).toContain("\n        shell\n");
+    expect(commit).not.toContain("\n        fullscreen\n");
+    expect(commit).not.toContain("h-dvh");
+    const dialog = read("components/ui/dialog.tsx");
+    expect(dialog).toContain("shell?: boolean");
+    expect(dialog).toContain('data-shell={layout === "shell" ? "true" : undefined}');
+    expect(dialog).toContain("SHELL_CLASSES");
     // Aturan dialog lain tetap berlaku: area scroll dibatasi + teks di-break.
     expect(commit).toContain("overflow-y-auto");
     expect(commit).toContain("min-h-0");

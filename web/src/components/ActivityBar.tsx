@@ -182,7 +182,10 @@ export function ActivityBar({
 
   return (
     <>
-      <nav className="flex w-12 shrink-0 flex-col items-center border-r border-border/50 bg-[var(--activitybar)]/70 py-2 backdrop-blur-xl">
+      <nav
+        data-activity-bar
+        className="flex w-12 shrink-0 flex-col items-center border-r border-border/50 bg-[var(--activitybar)]/70 py-2 backdrop-blur-xl"
+      >
         <div className="flex w-full flex-col items-center gap-0.5">
           {main.map((item) => (
             <MenuButton
