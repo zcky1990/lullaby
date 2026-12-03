@@ -20,6 +20,10 @@
  * **Sumber git**: collection hasil `clone` menampilkan badge `clone`; branch-nya
  * bisa diganti lewat dialog branch (worktree/clone saja, bukan git project).
  *
+ * **Commit** memakai dialog **full screen** (`ApiCommitDialog`) — bukan modal
+ * kecil lagi — supaya daftar file yang berubah + pesan panjang punya ruang, dan
+ * supaya dialog tidak terkurung container panel (dirender lewat portal Radix).
+ *
  * Semua dialog di-`lazy()` supaya tidak masuk chunk utama.
  */
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
@@ -90,6 +94,11 @@ const ApiBranchesDialog = lazy(() =>
     default: module.ApiBranchesDialog,
   }))
 );
+const ApiCommitDialog = lazy(() =>
+  import("@/components/api/ApiCommitDialog").then((module) => ({
+    default: module.ApiCommitDialog,
+  }))
+);
 
 const API_REQUEST_MIME = "application/x-rnd-api-request";
 
@@ -138,7 +147,6 @@ export function ApiPanel({ projectId, onOpenRequest }: ApiPanelProps) {
   const [newName, setNewName] = useState("");
   const [newStorage, setNewStorage] = useState<ApiStorage>("local");
   const [commitFor, setCommitFor] = useState<string | null>(null);
-  const [commitMessage, setCommitMessage] = useState("chore(api): update collection");
   const [setupFor, setSetupFor] = useState<string | null>(null);
   const [branchesFor, setBranchesFor] = useState<string | null>(null);
   const [envFor, setEnvFor] = useState<string | null>(null);
@@ -213,6 +221,15 @@ export function ApiPanel({ projectId, onOpenRequest }: ApiPanelProps) {
         state.collection.name.toLowerCase().includes(needle)
       );
   }, [collections, search]);
+
+  /** Collection yang sedang di-commit (untuk judul dialog full screen). */
+  const commitTarget = useMemo(
+    () =>
+      commitFor
+        ? collections.find((state) => state.collection.id === commitFor)?.collection ?? null
+        : null,
+    [collections, commitFor],
+  );
 
   const call = async (key: string, action: () => Promise<unknown>) => {
     setBusy(key);
@@ -594,10 +611,7 @@ export function ApiPanel({ projectId, onOpenRequest }: ApiPanelProps) {
                               size="icon"
                               className="size-5"
                               title={t("api.panel.commit")}
-                              onClick={() => {
-                                setCommitFor(collection.id);
-                                setCommitMessage(`chore(api): update ${collection.name}`);
-                              }}
+                              onClick={() => setCommitFor(collection.id)}
                             >
                               <GitCommitHorizontal className="size-3" />
                             </Button>
@@ -811,38 +825,23 @@ export function ApiPanel({ projectId, onOpenRequest }: ApiPanelProps) {
         )
         : null}
 
+      {/*
+        Commit: dialog **full screen** (portal Radix), bukan modal kecil di panel.
+        Panel hanya menyimpan id collection yang sedang di-commit; dialog sendiri
+        memuat `git-status` dan menangani `git-commit`.
+      */}
       {commitFor
         ? (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-            <div className="max-h-[calc(100dvh-2rem)] w-full max-w-sm overflow-y-auto rounded-lg border border-border bg-background p-4">
-              <p className="mb-2 text-sm font-semibold break-words">{t("api.commit.title")}</p>
-              <Input
-                autoFocus
-                value={commitMessage}
-                onChange={(event) => setCommitMessage(event.target.value)}
-                placeholder={t("api.commit.message")}
-                className="mb-3 h-8 text-xs"
-              />
-              <div className="flex justify-end gap-2">
-                <Button variant="ghost" size="sm" onClick={() => setCommitFor(null)}>
-                  {t("api.common.cancel")}
-                </Button>
-                <Button
-                  size="sm"
-                  disabled={!commitMessage.trim() || busy === "commit"}
-                  onClick={() => {
-                    if (!projectId || !commitFor) return;
-                    void call("commit", async () => {
-                      await apiClientApi.gitCommit(projectId, commitFor, commitMessage.trim());
-                      setCommitFor(null);
-                    });
-                  }}
-                >
-                  {t("api.commit.submit")}
-                </Button>
-              </div>
-            </div>
-          </div>
+          <Suspense fallback={null}>
+            <ApiCommitDialog
+              projectId={projectId}
+              collectionId={commitFor}
+              collectionName={commitTarget?.name ?? commitFor}
+              initialMessage={`chore(api): update ${commitTarget?.name ?? "collection"}`}
+              onClose={() => setCommitFor(null)}
+              onCommitted={() => void load()}
+            />
+          </Suspense>
         )
         : null}
     </div>

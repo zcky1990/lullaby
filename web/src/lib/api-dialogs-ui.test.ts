@@ -21,6 +21,10 @@ import { describe, expect, it } from "vitest";
  *    pilihan protokol SSH/HTTPS + input URL clone, dan folder tujuan clone
  *    divalidasi sebelum setup. Panel wajib menampilkan badge `clone` dan tombol
  *    ganti branch (dialog branch di-`lazy()`).
+ * 6. **Dialog commit full screen** — commit dulu modal kecil `fixed inset-0` di
+ *    dalam panel (terlihat "cuma di sidebar" karena container panel memakai
+ *    transform/zoom). Sekarang wajib `DialogContent` (portal Radix) yang
+ *    mengisi seluruh viewport, dan panel tidak lagi merender modal sendiri.
  *
  * Path dicari dari cwd (`web/` atau root repo) seperti test guard lain supaya
  * tidak bergantung pada `import.meta.url` di jsdom.
@@ -58,10 +62,49 @@ describe("Menu API: dialog tidak meluber", () => {
     expect(read("components/api/ApiBranchesDialog.tsx")).toContain("break-all");
   });
 
-  it("modal commit di panel ikut dibatasi", () => {
+  it("dialog commit full screen (portal), bukan modal kecil di dalam panel", () => {
+    const commit = read("components/api/ApiCommitDialog.tsx");
+    // `DialogContent` Radix me-render lewat portal ke document.body, jadi tidak
+    // terkurung container panel/sidebar.
+    expect(commit).toContain("<DialogContent");
+    expect(commit).toContain("showCloseButton={false}");
+    // Full screen: menutupi viewport, tanpa max-width & tanpa translate tengah.
+    for (
+      const cls of [
+        "top-0",
+        "left-0",
+        "h-dvh",
+        "max-w-none",
+        "translate-x-0",
+        "translate-y-0",
+        "rounded-none",
+        "p-0",
+      ]
+    ) {
+      expect(commit, `ApiCommitDialog: ${cls}`).toContain(cls);
+    }
+    // Aturan dialog lain tetap berlaku: area scroll dibatasi + teks di-break.
+    expect(commit).toContain("overflow-y-auto");
+    expect(commit).toContain("min-h-0");
+    expect(commit).toContain("break-words");
+
+    // Panel hanya membuka dialog (lazy); modal `fixed inset-0` lama sudah hilang.
     const panel = read("components/api/ApiPanel.tsx");
-    expect(panel).toContain("max-h-[calc(100dvh-2rem)]");
-    expect(panel).toContain("overflow-y-auto");
+    expect(panel).toContain('import("@/components/api/ApiCommitDialog")');
+    expect(panel).toContain("<ApiCommitDialog");
+    expect(panel).not.toContain("fixed inset-0 z-50");
+    expect(panel).not.toContain("commitMessage");
+  });
+
+  it("dialog commit memuat status sendiri dan tetap terbuka setelah commit", () => {
+    const commit = read("components/api/ApiCommitDialog.tsx");
+    expect(commit).toContain("apiClientApi.gitStatus(");
+    expect(commit).toContain("apiClientApi.gitCommit(");
+    // Setelah commit: refresh status + tampilkan hash, bukan langsung menutup.
+    expect(commit).toContain("api.commit.done");
+    expect(commit).toContain("collectGitFiles(");
+    // Keyboard: Cmd/Ctrl+Enter untuk commit.
+    expect(commit).toContain("event.metaKey || event.ctrlKey");
   });
 });
 

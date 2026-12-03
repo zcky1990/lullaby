@@ -25,6 +25,7 @@ pengguna maupun developer.
 | [features/api-client.md](features/api-client.md)     | Menu API: HTTP client lokal + collection git (worktree/repo project) |
 | [features/api-chat-tools.md](features/api-chat-tools.md) | Tool chat AI untuk collection API: baca collection + tambah sample (local & git) |
 | [features/api-collection-folder-picker.md](features/api-collection-folder-picker.md) | Pemilih folder native di wizard Setup Git Menu API |
+| [features/api-commit-dialog.md](features/api-commit-dialog.md) | Dialog Commit Menu API full screen (portal, daftar file berubah + pesan) |
 | [features/background-runs.md](features/background-runs.md) | Run chat tetap jalan saat window ditutup: parkir window + reattach stream |
 | [features/chat-agent.md](features/chat-agent.md)     | Chat Plan/Build, tools, Review, skills, roles             |
 | [features/chat-thinking.md](features/chat-thinking.md) | Proses berpikir chat (collapsible) + aturan buka/tutup   |
