@@ -33,6 +33,18 @@ export const chat: MessageDict = {
   "chat.message.copyCode": "Copy code",
   "chat.message.codeCopied": "Code copied",
 
+  // Plan mode result: view / build / save
+  "chat.plan.view": "View plan",
+  "chat.plan.viewHint": "Open the full plan in a dialog",
+  "chat.plan.dialogHint": "Plan mode output — copy it, build it, or save it to {dir}.",
+  "chat.plan.build": "Build",
+  "chat.plan.buildHint": "Continue in Build mode with this plan as context",
+  "chat.plan.save": "Save to {dir}",
+  "chat.plan.saving": "Saving…",
+  "chat.plan.saved": "Saved",
+  "chat.plan.saveFailed": "Save failed",
+  "chat.plan.savedTo": "Saved to {path}",
+
   // Chat sessions
   "chat.sessions.new": "New chat",
   "chat.sessions.newPlaceholder": "New chat",

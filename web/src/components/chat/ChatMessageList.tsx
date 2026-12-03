@@ -11,6 +11,7 @@ import { Check, CircleAlert, FileCode2, FileText, Sparkles } from "lucide-react"
 import { ChatChangesList } from "@/components/ChatChangesList";
 import { ChatThinkingPanel } from "@/components/chat/ChatThinkingPanel";
 import { CopyButton } from "@/components/chat/CopyButton";
+import { PlanActions } from "@/components/chat/PlanActions";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -45,6 +46,9 @@ import { cn } from "@/lib/utils";
  * Setiap jawaban assistant punya tombol **Salin** di bawah pesan (lihat
  * `CopyButton`) supaya pengguna tidak perlu block-select seluruh jawaban yang
  * panjang; blok kode punya tombol salin sendiri di `MarkdownView`.
+ *
+ * Jawaban **Plan mode** (`plan: true`) dapat baris aksi tambahan —
+ * lihat/build/simpan — dari `PlanActions`.
  */
 const MarkdownView = lazy(() => import("@/components/MarkdownView"));
 
@@ -60,6 +64,8 @@ export interface ChatEntry {
   role: "user" | "assistant";
   content: string;
   skillName?: string;
+  /** `true` bila entri assistant ini hasil **Plan mode**. */
+  plan?: boolean;
   changes?: FileChange[];
   attachments?: DisplayAttachment[];
 }
@@ -81,6 +87,10 @@ interface ChatMessageItemProps {
   changes?: FileChange[];
   fontFamily: string;
   fontSize: number;
+  /** `true` = jawaban Plan mode: tampilkan aksi lihat/build/simpan plan. */
+  plan?: boolean;
+  /** Project aktif untuk aksi plan (simpan ke `docs/plan`, build). */
+  projectId?: string | null;
   onOpenFile: (path: string) => void;
 }
 
@@ -89,6 +99,7 @@ interface ChatMessageItemProps {
  * render), sehingga `memo` benar-benar memblokir render ulang pesan lama.
  */
 export const ChatMessageItem = memo(function ChatMessageItem({
+  id,
   role,
   content,
   skillName,
@@ -96,6 +107,8 @@ export const ChatMessageItem = memo(function ChatMessageItem({
   changes,
   fontFamily,
   fontSize,
+  plan,
+  projectId,
   onOpenFile,
 }: ChatMessageItemProps) {
   const { t } = useI18n();
@@ -167,6 +180,15 @@ export const ChatMessageItem = memo(function ChatMessageItem({
                   changes={changes}
                   onOpenFile={onOpenFile}
                   className="mt-2"
+                />
+              )
+              : null}
+            {plan && content
+              ? (
+                <PlanActions
+                  entryId={id}
+                  projectId={projectId ?? null}
+                  content={content}
                 />
               )
               : null}
@@ -299,6 +321,7 @@ interface ChatMessageListProps {
   permissionBusy: string | null;
   fontFamily: string;
   fontSize: number;
+  projectId: string | null;
   onOpenFile: (path: string) => void;
   onDecidePermission: (step: ChatStep, decision: "once" | "always" | "deny") => void;
 }
@@ -314,6 +337,7 @@ export const ChatMessageList = memo(function ChatMessageList({
   permissionBusy,
   fontFamily,
   fontSize,
+  projectId,
   onOpenFile,
   onDecidePermission,
 }: ChatMessageListProps) {
@@ -408,6 +432,8 @@ export const ChatMessageList = memo(function ChatMessageList({
                 changes={entry.changes}
                 fontFamily={fontFamily}
                 fontSize={fontSize}
+                plan={entry.plan}
+                projectId={projectId}
                 onOpenFile={onOpenFile}
               />
             ))}

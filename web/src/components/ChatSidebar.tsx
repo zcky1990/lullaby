@@ -69,6 +69,12 @@ import {
   WORKSPACE_PATH_MIME,
   type ChatDragPayload,
 } from "@/lib/chat-drag";
+import {
+  buildPlanImplementPrompt,
+  buildPlanMarkdown,
+  isPlanLike,
+  planAttachmentName,
+} from "@/lib/chat-plan";
 import { describeDeferredReview, readDeferredReview } from "@/lib/chat-review";
 import { fetchProjectChatReview } from "@/lib/chat-review-api";
 import { shouldApplyChatSessionLoad } from "@/lib/chat-sessions-load";
@@ -79,6 +85,7 @@ import {
   type EditorSnippet,
 } from "@/lib/editor-snippet";
 import { useEventSubscription } from "@/lib/events-provider";
+import { PLAN_BUILD_EVENT, type PlanBuildDetail } from "@/lib/plan-events";
 import { CHAT_RESPONSE_EVENT, dispatchChangesApplied, dispatchReview } from "@/lib/review-events";
 import {
   AUTOSKILL_COMMAND,
@@ -706,6 +713,9 @@ export function ChatSidebar({
             id: crypto.randomUUID(),
             role: "assistant",
             content: message,
+            // Plan mode: jawaban ini adalah rencana → transkrip menampilkan
+            // aksi lihat/build/simpan plan (`PlanActions`).
+            plan: lastModeRef.current === "plan",
             changes: response.changes ?? [],
           },
         ]);
@@ -748,6 +758,10 @@ export function ChatSidebar({
   roleIdRef.current = roleId;
   const variantRef = useRef(variant);
   variantRef.current = variant;
+  /** Mode run terakhir yang dikirim, dipakai `handleResponse` saat menandai plan. */
+  const lastModeRef = useRef<ChatMode>("build");
+  const sessionIdRef = useRef<string | null>(sessionId);
+  sessionIdRef.current = sessionId;
 
   useEffect(() => {
     const handler = (event: Event) => {
@@ -792,6 +806,7 @@ export function ChatSidebar({
 
         const content = buildAutoBuildPrompt(detail);
         setMode("build");
+        lastModeRef.current = "build";
         try {
           localStorage.setItem("rnd.chatMode:v1", "build");
         } catch {
@@ -836,6 +851,87 @@ export function ChatSidebar({
     };
     window.addEventListener(AUTO_BUILD_EVENT, handler);
     return () => window.removeEventListener(AUTO_BUILD_EVENT, handler);
+  }, []);
+
+  /**
+   * **Build dari plan** (pola Cursor).
+   *
+   * Tombol *Build* pada jawaban Plan mode ada di transkrip (di dalam
+   * `ChatMessageItem` yang di-`memo`), jadi ia hanya mengirim niat lewat
+   * `PLAN_BUILD_EVENT` — bukan callback baru per pesan. Di sini plan dijalankan
+   * sebagai run **build** baru: mode diganti, plan dilampirkan sebagai teks
+   * (`plan/<stamp>-<slug>.md`) supaya transkrip tetap ringkas, lalu stream yang
+   * sama seperti `send()` dipakai.
+   */
+  useEffect(() => {
+    const handler = (event: Event) => {
+      const detail = (event as CustomEvent<PlanBuildDetail>).detail;
+      if (!detail?.content?.trim()) return;
+      void (async () => {
+        if (sendingRef.current || pendingRef.current) return;
+        const activeProjectId = projectIdRef.current;
+        if (!activeProjectId || detail.projectId !== activeProjectId) return;
+        if (providersRef.current.length === 0) {
+          setError("Belum ada provider LLM (Global Settings → LLM Providers).");
+          return;
+        }
+
+        setMode("build");
+        lastModeRef.current = "build";
+        try {
+          localStorage.setItem("rnd.chatMode:v1", "build");
+        } catch {
+          // ignore
+        }
+        setError(undefined);
+        setAttachments([]);
+        setSelectedSkill(null);
+        setPending(null);
+        setReviewOffer(null);
+        setInput("");
+        resetSteps();
+        dispatchReview(null, null);
+
+        const content = buildPlanImplementPrompt(detail.title);
+        const planName = planAttachmentName(detail.title, new Date());
+        const outgoing: ChatAttachment = {
+          type: "text",
+          name: planName,
+          mime: "text/markdown",
+          data: buildPlanMarkdown(detail.content, { title: detail.title }),
+        };
+        setEntries((current) => [
+          ...current,
+          {
+            id: crypto.randomUUID(),
+            role: "user",
+            content,
+            attachments: [{ name: planName, type: "text" }],
+          },
+        ]);
+        setSending(true);
+        const controller = new AbortController();
+        streamAbortRef.current = controller;
+        try {
+          const response = await api.chatStream(activeProjectId, {
+            providerId: providerIdRef.current || undefined,
+            sessionId: sessionIdRef.current ?? undefined,
+            roleId: roleIdRef.current ?? undefined,
+            variant: variantRef.current,
+            mode: "build",
+            messages: [{ role: "user", content, attachments: [outgoing] }],
+          }, { onStep: mergeStep, signal: controller.signal });
+          responseRef.current(response);
+        } catch (e) {
+          if (!controller.signal.aborted) setError(formatApiError(e));
+        } finally {
+          if (streamAbortRef.current === controller) streamAbortRef.current = null;
+          setSending(false);
+        }
+      })();
+    };
+    window.addEventListener(PLAN_BUILD_EVENT, handler);
+    return () => window.removeEventListener(PLAN_BUILD_EVENT, handler);
   }, []);
 
   useEffect(() => {
@@ -990,6 +1086,7 @@ export function ChatSidebar({
     const content = bodyText.trim() || (skillName ? `Ikuti skill /${skillName}.` : "Lihat lampiran.");
     const effectiveMode: ChatMode = skillName === "code-review" ? "plan" : mode;
     if (skillName === "code-review" && mode !== "plan") setMode("plan");
+    lastModeRef.current = effectiveMode;
     const outgoing: ChatAttachment[] = attachments.map((item) =>
       item.type === "workspace" ? { type: "workspace", name: item.name, path: item.path ?? "" } : {
         type: item.type,
@@ -1104,6 +1201,9 @@ export function ChatSidebar({
           id: crypto.randomUUID(),
           role: message.role,
           content: message.content,
+          // Riwayat tidak menyimpan mode per pesan: plan lama dikenali dari
+          // bentuknya supaya aksi lihat/build/simpan tetap tersedia.
+          plan: message.role === "assistant" && isPlanLike(message.content),
           changes: message.changes,
         })),
       );
@@ -1250,6 +1350,7 @@ export function ChatSidebar({
         permissionBusy={permissionBusy}
         fontFamily={chatFontFamily}
         fontSize={chatFontSize}
+        projectId={projectId}
         onOpenFile={openChangedFile}
         onDecidePermission={decidePermission}
       />

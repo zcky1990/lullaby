@@ -32,6 +32,7 @@ pengguna maupun developer.
 | [features/chat-thinking.md](features/chat-thinking.md) | Proses berpikir chat (collapsible) + aturan buka/tutup   |
 | [features/chat-copy.md](features/chat-copy.md)       | Tombol salin jawaban chat + blok kode (clipboard & fallback) |
 | [features/chat-compact-paste.md](features/chat-compact-paste.md) | Seleksi editor → chat (paste atau `Cmd/Ctrl+L`) jadi `file.ts:1-10`; kode tetap terlampir |
+| [features/chat-plan.md](features/chat-plan.md)       | Hasil Plan mode: lihat plan, **Build**, dan simpan ke `docs/plan/` |
 | [features/tab-layout.md](features/tab-layout.md)     | Urutan tab (drag & drop, `Alt+←/→`) + split view dua editor group (ala VS Code) |
 | [features/tab-header-compact.md](features/tab-header-compact.md) | Header tab file/dokumen versi padat (tombol 22 px, ikon 13 px) |
 | [features/ui-scroll.md](features/ui-scroll.md)       | Scrollbar, scroll chaining, dan gutter (satu sumber di `scroll.css`) |
@@ -50,6 +51,11 @@ pengguna maupun developer.
 | [automation.md](automation.md)                       | Auto-build saat To Do → In Progress                       |
 | [improvements.md](improvements.md)                   | Backlog peningkatan: performa, arsitektur, CI, docs drift |
 | [perf-best-practices-checklist.md](perf-best-practices-checklist.md) | Checklist eksekusi performa & best practices (baseline, bukti, DoD) |
+
+## Arsip plan dari chat
+
+Hasil **Plan mode** yang disimpan lewat tombol *Simpan ke docs/plan* masuk ke
+[`plan/`](plan/README.md) (bukan ke akar folder ini), supaya dokumen fitur tetap rapi.
 
 ## Desain historis
 

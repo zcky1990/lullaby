@@ -32,6 +32,18 @@ export const chat: MessageDict = {
   "chat.message.copyCode": "Salin kode",
   "chat.message.codeCopied": "Kode tersalin",
 
+  // Hasil mode Plan: lihat / build / simpan
+  "chat.plan.view": "Lihat plan",
+  "chat.plan.viewHint": "Buka plan penuh di dialog",
+  "chat.plan.dialogHint": "Hasil mode Plan — bisa disalin, di-build, atau disimpan ke {dir}.",
+  "chat.plan.build": "Build",
+  "chat.plan.buildHint": "Lanjut di mode Build dengan plan ini sebagai konteks",
+  "chat.plan.save": "Simpan ke {dir}",
+  "chat.plan.saving": "Menyimpan…",
+  "chat.plan.saved": "Tersimpan",
+  "chat.plan.saveFailed": "Gagal menyimpan",
+  "chat.plan.savedTo": "Tersimpan di {path}",
+
   // Sesi chat
   "chat.sessions.new": "Chat baru",
   "chat.sessions.newPlaceholder": "Chat baru",
