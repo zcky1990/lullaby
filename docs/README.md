@@ -33,6 +33,7 @@ pengguna maupun developer.
 | [features/chat-copy.md](features/chat-copy.md)       | Tombol salin jawaban chat + blok kode (clipboard & fallback) |
 | [features/chat-compact-paste.md](features/chat-compact-paste.md) | Seleksi editor → chat (paste atau `Cmd/Ctrl+L`) jadi `file.ts:1-10`; kode tetap terlampir |
 | [features/tab-layout.md](features/tab-layout.md)     | Urutan tab (drag & drop, `Alt+←/→`) + split view dua editor group (ala VS Code) |
+| [features/tab-header-compact.md](features/tab-header-compact.md) | Header tab file/dokumen versi padat (tombol 22 px, ikon 13 px) |
 | [features/ui-scroll.md](features/ui-scroll.md)       | Scrollbar, scroll chaining, dan gutter (satu sumber di `scroll.css`) |
 | [features/icon-style.md](features/icon-style.md)     | Gaya ikon (garis/lembut/toon/piksel/neon) di Global Settings |
 | [features/autoskill.md](features/autoskill.md)       | Slash `/autoskill` → npx autoskills di workspace          |

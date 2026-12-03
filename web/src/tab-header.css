@@ -1,0 +1,92 @@
+/**
+ * Header tab **file** & **dokumen** — varian padat.
+ *
+ * Baris judul di tab File dan tab Document (path/judul + tombol Simpan,
+ * Generate ticket, Edit, Sync, Preview) memakai setelan bawaan komponen:
+ * `py-2`, tombol `size="sm"` / `h-7`, ikon 16 px. Akibatnya baris itu memakan
+ * ±45 px tinggi layar dan mendorong editor/preview ke bawah — padahal isinya
+ * hanya satu baris teks + beberapa tombol.
+ *
+ * Hook presentasional dipasang oleh `TabWorkspace` sebagai **atribut** (bukan
+ * elemen pembungkus baru, supaya rantai layout flex + `overflow-hidden` tidak
+ * berubah): `data-tab-chrome="compact"` + `data-tab-kind="file" | "document"`.
+ * Semua aturan di bawah hanya berlaku untuk dua jenis tab itu; jenis lain
+ * (workspace, ticket, review, api, git, …) tidak tersentuh.
+ *
+ * Penjaga (semua wajib lolos, kalau tidak → aturan **inert**):
+ * - `:has(button)` — anak pertama tab harus benar-benar baris aksi;
+ * - `:not([class*="h-full"])` — pembungkus setinggi tab bukan header;
+ * - `:not([class*="flex-1"])` — area isi (flex-1) bukan header;
+ * - `:not([class*="overflow"])` — scroller/area baca bukan header. Ini yang
+ *   mencegah aturan menyentuh wadah isi dokumen kalau struktur tab ternyata
+ *   `root → scroller → header`: lebih baik tanpa efek daripada teks dokumen
+ *   ikut menyusut.
+ *
+ * Tidak ada `!important`: selektor sengaja lebih spesifik daripada utilitas
+ * Tailwind (`h-7`, `size-4`, `text-xs`), dan berkas ini diimpor paling akhir
+ * oleh `main.tsx`, jadi komponen tetap bisa menimpanya secara lokal.
+ *
+ * Guard: `web/src/lib/tab-header-compact.test.ts`.
+ */
+
+/* 1 — baris header: padding vertikal & jarak antar tombol dirapatkan. */
+[data-tab-chrome="compact"]:is([data-tab-kind="file"], [data-tab-kind="document"])
+  > :first-child > :first-child:has(button):not([class*="h-full"]):not([class*="flex-1"]):not([class*="overflow"]),
+[data-tab-chrome="compact"]:is([data-tab-kind="file"], [data-tab-kind="document"])
+  > :first-child:has(> button):not([class*="h-full"]):not([class*="flex-1"]):not([class*="overflow"]) {
+  padding-block: 3px;
+  gap: 4px;
+}
+
+/* 2 — tombol aksi: tinggi 22 px (dari 28–32 px), ikut menyusut lebarnya. */
+[data-tab-chrome="compact"]:is([data-tab-kind="file"], [data-tab-kind="document"])
+  > :first-child > :first-child:has(button):not([class*="h-full"]):not([class*="flex-1"]):not([class*="overflow"])
+  :is(button, [role="button"], [role="combobox"]),
+[data-tab-chrome="compact"]:is([data-tab-kind="file"], [data-tab-kind="document"])
+  > :first-child:has(> button):not([class*="h-full"]):not([class*="flex-1"]):not([class*="overflow"])
+  :is(button, [role="button"], [role="combobox"]) {
+  width: auto;
+  min-width: 22px;
+  height: 22px;
+  min-height: 22px;
+  padding-inline: 6px;
+  border-radius: 5px;
+  font-size: 11px;
+  line-height: 1.2;
+  gap: 4px;
+}
+
+/* 3 — ikon di dalam tombol header: 13 px (dari 16 px). */
+[data-tab-chrome="compact"]:is([data-tab-kind="file"], [data-tab-kind="document"])
+  > :first-child > :first-child:has(button):not([class*="h-full"]):not([class*="flex-1"]):not([class*="overflow"])
+  :is(button, [role="button"], [role="combobox"]) svg,
+[data-tab-chrome="compact"]:is([data-tab-kind="file"], [data-tab-kind="document"])
+  > :first-child:has(> button):not([class*="h-full"]):not([class*="flex-1"]):not([class*="overflow"])
+  :is(button, [role="button"], [role="combobox"]) svg {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+
+/* 4 — judul/path/status di header. */
+[data-tab-chrome="compact"]:is([data-tab-kind="file"], [data-tab-kind="document"])
+  > :first-child > :first-child:has(button):not([class*="h-full"]):not([class*="flex-1"]):not([class*="overflow"])
+  :is(span, p, a, h1, h2, h3, strong, code),
+[data-tab-chrome="compact"]:is([data-tab-kind="file"], [data-tab-kind="document"])
+  > :first-child:has(> button):not([class*="h-full"]):not([class*="flex-1"]):not([class*="overflow"])
+  :is(span, p, a, h1, h2, h3, strong, code) {
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+/* 5 — input inline (mis. ganti judul dokumen) ikut tinggi tombol. */
+[data-tab-chrome="compact"]:is([data-tab-kind="file"], [data-tab-kind="document"])
+  > :first-child > :first-child:has(button):not([class*="h-full"]):not([class*="flex-1"]):not([class*="overflow"])
+  :is(input, textarea),
+[data-tab-chrome="compact"]:is([data-tab-kind="file"], [data-tab-kind="document"])
+  > :first-child:has(> button):not([class*="h-full"]):not([class*="flex-1"]):not([class*="overflow"])
+  :is(input, textarea) {
+  height: 22px;
+  padding-block: 2px;
+  font-size: 11px;
+}

@@ -23,6 +23,10 @@ import "@/scroll.css";
 // `stroke-width` gabungan menang atas aturan lama di sana — lihat header
 // `web/src/icons.css`.
 import "@/icons.css";
+// Header tab file/dokumen versi padat. Butuh hook `data-tab-chrome` +
+// `data-tab-kind` dari `TabWorkspace`; diimpor paling akhir supaya bisa
+// menimpa utilitas Tailwind pada tombol/ikon header (lihat `tab-header.css`).
+import "@/tab-header.css";
 
 installZoomShortcuts();
 installLayoutShortcut();

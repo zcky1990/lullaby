@@ -168,7 +168,13 @@ export function TabWorkspace({ workspace, renderTab, fallback }: Props) {
   }, [split, focusGroup, splitOpen]);
 
   const paneContent = (tab: EditorTab | null, stripCount: number) => (
-    <div className={tabContentClass(tab?.kind)}>
+    <div
+      className={tabContentClass(tab?.kind)}
+      // Hook presentasional (tanpa elemen pembungkus tambahan): `tab-header.css`
+      // memadatkan baris judul + tombol + ikon khusus tab file/dokumen.
+      data-tab-kind={tab?.kind}
+      data-tab-chrome={tab ? "compact" : undefined}
+    >
       {tab
         ? renderTab(tab)
         : (
