@@ -8,6 +8,7 @@ import { handleDocStudioRequest } from "./src/server/routes/doc-studio.ts";
 import { handleGitActionRequest } from "./src/server/routes/git-actions.ts";
 import { handleLlmCatalogRequest } from "./src/server/routes/llm-catalog.ts";
 import { handlePreviewRequest } from "./src/server/routes/preview.ts";
+import { handleReportsRequest } from "./src/server/routes/reports.ts";
 import { handleTerminalRequest } from "./src/server/routes/terminal.ts";
 import { handleRequest as handleCoreRequest } from "./src/server/router.ts";
 
@@ -54,6 +55,9 @@ const server = Deno.serve(
     //
     // LLM-CATALOG: `/api/llm/catalog[/:providerId]` juga didaftarkan di sini
     // supaya `router.ts` (yang memetakan `/api/llm/:id`) tidak perlu diubah.
+    //
+    // REPORTS: `/api/reports/timeline` + `/api/reports/daily` (timeline aktivitas
+    // & sleep report) mengikuti pola yang sama.
     return (await handleChatRunRequest(req)) ??
       (await handleChatReviewRequest(req)) ??
       (await handleDocStudioRequest(req)) ??
@@ -62,6 +66,7 @@ const server = Deno.serve(
       (await handleGitActionRequest(req)) ??
       (await handlePreviewRequest(req)) ??
       (await handleLlmCatalogRequest(req)) ??
+      (await handleReportsRequest(req)) ??
       await handleCoreRequest(req);
   },
 );

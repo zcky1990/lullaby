@@ -11,6 +11,7 @@ import { icons } from "./icons";
 import { language } from "./language";
 import { nav } from "./nav";
 import { preview } from "./preview";
+import { reports } from "./reports";
 import { review } from "./review";
 import { settings } from "./settings";
 import { settingsAdvanced } from "./settingsAdvanced";
@@ -31,6 +32,7 @@ export const en: MessageDict = {
   ...git,
   ...icons,
   ...review,
+  ...reports,
   ...settings,
   ...settingsAdvanced,
   ...settingsLlmCatalog,

@@ -37,7 +37,7 @@ pengguna maupun developer.
 | [features/tab-header-compact.md](features/tab-header-compact.md) | Header tab file/dokumen versi padat (tombol 22 px, ikon 13 px) |
 | [features/ui-scroll.md](features/ui-scroll.md)       | Scrollbar, scroll chaining, dan gutter (satu sumber di `scroll.css`) |
 | [features/icon-style.md](features/icon-style.md)     | Gaya ikon (garis/lembut/toon/piksel/neon) di Global Settings |
-| [features/llm-catalog.md](features/llm-catalog.md)   | LLM zero-config dari katalog models.dev (cache 24 jam + snapshot/seed offline) |
+| [features/llm-catalog.md](features/llm-catalog.md)   | LLM zero-config: pilih sumber katalog (OpenRouter utama / models.dev), pilih provider + API key, daftar model setelah provider tersimpan |
 | [features/autoskill.md](features/autoskill.md)       | Slash `/autoskill` → npx autoskills di workspace          |
 | [features/code-review.md](features/code-review.md)   | Builtin `/code-review` (Plan + git context)               |
 | [features/git-terminal.md](features/git-terminal.md) | Git CLI UI dan terminal PTY                               |
@@ -46,16 +46,19 @@ pengguna maupun developer.
 | [features/workflows.md](features/workflows.md)       | Workflow YAML (DAG), runner, history, UI graph            |
 | [features/workflow-cron.md](features/workflow-cron.md) | Cron schedule + event trigger, menu Cron                |
 | [features/notifications.md](features/notifications.md) | Channel global + step `action: notification`          |
+| [features/reports.md](features/reports.md)           | Timeline aktivitas, ringkasan harian ("sleep report"), dan rotasi file backup |
 | [features/integrations.md](features/integrations.md) | Konfigurasi & test integrasi                              |
 | [features/settings.md](features/settings.md)         | Project Settings vs Global Settings                       |
 | [automation.md](automation.md)                       | Auto-build saat To Do → In Progress                       |
 | [improvements.md](improvements.md)                   | Backlog peningkatan: performa, arsitektur, CI, docs drift |
+| [plan/roadmap-fitur-produk.md](plan/roadmap-fitur-produk.md) | Roadmap fitur produk (Gelombang 1–3) + EPIC `PROD-00` |
 | [perf-best-practices-checklist.md](perf-best-practices-checklist.md) | Checklist eksekusi performa & best practices (baseline, bukti, DoD) |
 
 ## Arsip plan dari chat
 
 Hasil **Plan mode** yang disimpan lewat tombol *Simpan ke docs/plan* masuk ke
-[`plan/`](plan/README.md) (bukan ke akar folder ini), supaya dokumen fitur tetap rapi.
+[`plan/`](plan/README.md) (bukan ke akar folder ini), supaya dokumen fitur tetap rapi. Folder itu
+juga memuat [roadmap fitur produk](plan/roadmap-fitur-produk.md).
 
 ## Desain historis
 

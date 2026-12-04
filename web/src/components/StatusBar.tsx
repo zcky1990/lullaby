@@ -1,7 +1,16 @@
-import { Braces, GitBranch } from "lucide-react";
+import { lazy, Suspense, useState } from "react";
+import { Activity, Braces, GitBranch } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import type { LspStatusEvent } from "@/lib/lsp";
 import { cn } from "@/lib/utils";
+
+/**
+ * Dialog laporan dimuat terpisah (Gelombang 1 roadmap: timeline aktivitas,
+ * ringkasan harian, dan rotasi backup) supaya tidak menambah chunk utama.
+ */
+const ReportsDialog = lazy(() =>
+  import("@/components/ReportsDialog").then((module) => ({ default: module.ReportsDialog }))
+);
 
 interface Props {
   projectName?: string;
@@ -37,6 +46,7 @@ export function StatusBar({
   lspLanguage,
 }: Props) {
   const { t } = useI18n();
+  const [reportsOpen, setReportsOpen] = useState(false);
   const lspText = lspStatus ? lspLabel(lspStatus.status, t) : null;
   const lspTitle = [lspText, lspLanguage, lspStatus?.message].filter(Boolean).join(" · ");
 
@@ -69,10 +79,25 @@ export function StatusBar({
             <Braces className="size-3.5" aria-hidden />
           </span>
         ) : null}
+        <button
+          type="button"
+          onClick={() => setReportsOpen(true)}
+          title={t("reports.open")}
+          aria-label={t("reports.open")}
+          aria-haspopup="dialog"
+          className="inline-flex items-center gap-1 rounded px-1 py-0.5 transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none"
+        >
+          <Activity className="size-3.5" aria-hidden />
+        </button>
         <span>UTF-8</span>
         <span>LF</span>
         <span>Lullaby</span>
       </div>
+      {reportsOpen ? (
+        <Suspense fallback={null}>
+          <ReportsDialog open={reportsOpen} onOpenChange={setReportsOpen} />
+        </Suspense>
+      ) : null}
     </footer>
   );
 }

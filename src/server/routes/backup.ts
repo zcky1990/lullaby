@@ -8,11 +8,22 @@ import {
   buildProjectBackup,
   validateBackupBundle,
 } from "../backup.ts";
-import { appDataDir, ensureAppDataDir } from "../../core/paths.ts";
+import {
+  backupsDir,
+  clampBackupKeep,
+  listBackupFiles,
+  pruneBackupFiles,
+  saveBackupFile,
+} from "../backup-rotation.ts";
+import { ensureAppDataDir } from "../../core/paths.ts";
 import { HttpError, isAuthorized, json, readJson, record } from "../http.ts";
 
 const GLOBAL_BACKUP_PATH = "/api/backup/global";
 const PROJECT_BACKUP_PATTERN = /^\/api\/projects\/([^/]+)\/backup$/;
+/** Daftar file backup yang sudah tersimpan di `<data dir>/backups`. */
+const BACKUP_FILES_PATH = "/api/backup/files";
+/** Simpan backup global + rotasi "sisakan N terakhir" (DATA-3). */
+const GLOBAL_ROTATE_PATH = "/api/backup/global/rotate";
 
 /** `?secrets=1` menyertakan nilai rahasia (api key, token, webhook) di file backup. */
 function wantsSecrets(url: URL): boolean {
@@ -30,14 +41,32 @@ function parseMode(value: unknown): BackupMode {
   return value === "replace" ? "replace" : "merge";
 }
 
+function truthy(value: unknown): boolean {
+  return value === true || value === "1" || value === "true";
+}
+
 /**
- * Route backup/restore. Mengembalikan `null` bila path bukan milik modul ini,
- * sehingga `handleRequest` di router tetap menangani route lain.
+ * Route backup/restore + rotasi. Mengembalikan `null` bila path bukan milik
+ * modul ini, sehingga `handleRequest` di router tetap menangani route lain.
  */
 export async function handleBackupRequest(req: Request): Promise<Response | null> {
   const url = new URL(req.url);
   const { pathname } = url;
   const method = req.method.toUpperCase();
+
+  if (pathname === BACKUP_FILES_PATH) {
+    if (!isAuthorized(req)) return json({ error: "unauthorized" }, 401);
+    if (method !== "GET") return json({ error: "method_not_allowed" }, 405);
+    const dir = backupsDir();
+    return json({ dir, files: await listBackupFiles(dir) });
+  }
+
+  if (pathname === GLOBAL_ROTATE_PATH) {
+    if (!isAuthorized(req)) return json({ error: "unauthorized" }, 401);
+    if (method !== "POST") return json({ error: "method_not_allowed" }, 405);
+    return await rotateGlobalBackup(req);
+  }
+
   const isGlobal = pathname === GLOBAL_BACKUP_PATH;
   const projectMatch = PROJECT_BACKUP_PATTERN.exec(pathname);
   if (!isGlobal && !projectMatch) return null;
@@ -56,7 +85,7 @@ export async function handleBackupRequest(req: Request): Promise<Response | null
       const filename = backupFilename(scope, projectId);
 
       if (wantsSave(url)) {
-        const dir = join(appDataDir(), "backups");
+        const dir = join(backupsDir());
         await ensureAppDataDir();
         await Deno.mkdir(dir, { recursive: true });
         const path = join(dir, filename);
@@ -107,4 +136,49 @@ export async function handleBackupRequest(req: Request): Promise<Response | null
   }
 
   return json({ error: "method_not_allowed" }, 405);
+}
+
+/**
+ * Simpan backup global lalu pangkas folder ke `keep` file terbaru.
+ *
+ * Body: `{ keep?: number, includeSecrets?: boolean }` — `keep` dibatasi 1..100
+ * (default 7). Dipakai tombol "Backup + rotasi" di UI dan workflow terjadwal.
+ */
+async function rotateGlobalBackup(req: Request): Promise<Response> {
+  let body: unknown = {};
+  try {
+    body = await readJson(req);
+  } catch (error) {
+    if (error instanceof HttpError) return json(error.body, error.status);
+    return json({ error: "invalid_json" }, 400);
+  }
+  const payload = (body ?? {}) as { keep?: unknown; includeSecrets?: unknown; secrets?: unknown };
+  const keep = clampBackupKeep(payload.keep);
+  const includeSecrets = truthy(payload.includeSecrets) || truthy(payload.secrets);
+
+  try {
+    const bundle = await buildGlobalBackup({ includeSecrets });
+    const dir = backupsDir();
+    const name = backupFilename("global", null);
+    const saved = await saveBackupFile(dir, name, JSON.stringify(bundle, null, 2));
+    const pruned = await pruneBackupFiles(dir, keep);
+    await record("backup.rotated", {
+      scope: "global",
+      includeSecrets,
+      keep,
+      path: saved.path,
+      bytes: saved.bytes,
+      pruned: pruned.length,
+    });
+    return json({
+      ok: true,
+      dir,
+      keep,
+      saved: { name, path: saved.path, bytes: saved.bytes },
+      pruned,
+      files: await listBackupFiles(dir),
+    });
+  } catch (error) {
+    return json({ error: (error as Error).message }, 500);
+  }
 }
