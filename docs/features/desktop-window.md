@@ -174,6 +174,24 @@ Diverifikasi ada: `show()`, `hide()`, `focus()`, `close()`, `reload()`, `isClose
 **Tidak** ada `minimize()` / `maximize()` di daftar terdokumentasi - lihat
 [Kontrol jendela](#kontrol-jendela-binding) untuk konsekuensinya.
 
+### Window diparkir / disembunyikan (BG-2, BG-4)
+
+Menutup window saat masih ada run chat berjalan tidak mematikan proses: `parkWindow()` (minimize,
+fallback `hide()`) dan `backgroundWindow()` (`hide()` ke tray) melaporkan
+`setWindowHidden(true)` ke `src/server/chat/background.ts`, sedangkan `showWindow()` (menu tray, dock
+reopen, dan `POST /api/instance/open-window` lewat `showMainWindow()`) melaporkan
+`setWindowHidden(false)`. Laporan itu yang dibaca `isWindowHidden()` /
+`shouldNotifyRunEnd()` untuk memutuskan apakah notifikasi akhir run chat dikirim — detail di
+`docs/features/background-runs.md` (BG-4).
+
+Tray dibuat lewat `Deno.Tray` (dijaga `typeof` + `try/catch`; `trayId === 0` = backend tanpa status
+area, ikon gagal dibaca = tray dianggap tidak ada) dengan menu **Show window**,
+**Running sessions (n)**, **Cancel all runs** (`cancelAllChatRuns()`), **Quit** (`Deno.exit(0)`).
+Tray disiapkan malas — hanya saat mode `chat_background_mode=background` benar-benar dipakai — dan
+tanpa tray mode `background` jatuh ke `parkWindow()` supaya tidak pernah ada proses tanpa window yang
+bisa dipulihkan. Selama window tersembunyi, `setInterval` 30 detik menyegarkan menu tray sekaligus
+menjaga runtime tetap hidup.
+
 ## Judul window
 
 Dokumentasi memuat `win.setTitle("...")`. Alur sekarang (satu sumber teks:

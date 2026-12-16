@@ -4,6 +4,7 @@ import {
   activeChatRunCount,
   cancelAllChatRuns,
   chatBackgroundMode,
+  setWindowHidden,
   shouldBackgroundWindow,
   shouldKeepProcessAlive,
 } from "../server/chat/background.ts";
@@ -463,6 +464,7 @@ function parkWindow(win: Deno.BrowserWindow): boolean {
   if (typeof api.minimize === "function") {
     try {
       api.minimize();
+      setWindowHidden(true);
       return true;
     } catch {
       // backend tanpa minimize; coba hide
@@ -471,6 +473,7 @@ function parkWindow(win: Deno.BrowserWindow): boolean {
   if (typeof api.hide === "function") {
     try {
       api.hide();
+      setWindowHidden(true);
       return true;
     } catch {
       // menyerah: lebih baik keluar daripada meninggalkan proses tanpa window
@@ -615,6 +618,8 @@ function showWindow(win: Deno.BrowserWindow): boolean {
   } catch {
     return false;
   }
+  // BG-4: window terlihat lagi → akhir run tidak perlu dinotifikasi.
+  setWindowHidden(false);
   stopBackgroundKeepAlive();
   refreshTrayMenu();
   return true;
@@ -656,6 +661,7 @@ function backgroundWindow(win: Deno.BrowserWindow): boolean {
   } catch {
     return false;
   }
+  setWindowHidden(true);
   startBackgroundKeepAlive();
   refreshTrayMenu();
   return true;

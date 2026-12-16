@@ -200,6 +200,12 @@ Tombol **Chat** di title bar membuka panel; tombol yang sama (state aktif) menut
 - Aksi **Kerjakan tiket** di dialog detail tiket
 - Collapsible **Perubahan file** setelah chat selesai
 - Proses berpikir model + langkah tool = panel collapsible (`docs/features/chat-thinking.md`)
+- Banner run background (`ChatBackgroundRunBanner`, di atas composer): "Run masih berjalan di
+  background · N langkah" + tombol **Hentikan run** / **Keluar sekarang** saat run masih jalan
+  sementara window diparkir/di-hide (`docs/features/background-runs.md`)
+- Mode saat aplikasi ditutup dipilih di **Global Settings → Tools → kartu "Saat aplikasi
+  ditutup"**: `Select` (`id="chat-background-mode"`) berisi `park` (default) / `background` / `off`
+  dengan teks bantuan yang mengikuti pilihan
 
 ### Drag & drop ke chat
 

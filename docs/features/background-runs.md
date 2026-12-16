@@ -1,4 +1,4 @@
-# Run chat yang tetap jalan saat window ditutup (REL-3 / BG-1…BG-3)
+# Run chat yang tetap jalan saat window ditutup (REL-3 / BG-1…BG-4)
 
 Menutup window Lullaby saat masih ada run chat berjalan **tidak** membunuh run
 itu. Window diparkir atau disembunyikan ke tray, proses tetap hidup, dan langkah
@@ -28,6 +28,18 @@ Setting disimpan lewat `PUT /api/settings/chat-tools` (`chatBackgroundMode`) dan
 langsung berlaku tanpa restart (nilainya di-cache di modul, tidak lewat SQLite —
 lapisan desktop tidak boleh menyentuh DB). `GET /api/settings/chat-tools`
 mengembalikan mode efektif.
+
+Mode tidak lagi API-only: **Global Settings → Tools** punya kartu **"Saat aplikasi
+ditutup" / "When the app is closed"** (`web/src/components/ChatToolsSettings.tsx`)
+berisi `Select` (`id="chat-background-mode"`, `aria-label`
+`settings.tools.backgroundModeAria`) dengan pilihan `park` (default),
+`background`, `off`, plus teks bantuan yang ikut berubah sesuai pilihan. Perubahan
+langsung dikirim lewat `PUT /api/settings/chat-tools`, jadi tidak perlu restart.
+i18n key: `settings.tools.backgroundTitle`,
+`settings.tools.backgroundDescription`, `settings.tools.backgroundModeAria`,
+`settings.tools.backgroundMode.{off,park,background}` dan
+`settings.tools.backgroundModeHint.{off,park,background}` di kamus
+`web/src/lib/i18n/messages/{en,id}/background.ts`.
 
 ## Perilaku
 
@@ -72,6 +84,14 @@ menjalankan server + penulis SQLite kedua:
 
 - `src/server/chat/background.ts` — `chatBackgroundMode()`,
   `shouldKeepProcessAlive()`, `shouldBackgroundWindow()`, `cancelAllChatRuns()`.
+- `shouldNotifyRunEnd()` (`background.ts`) — BG-4: `true` hanya bila mode **bukan**
+  `off` **dan** window sedang tersembunyi; satu-satunya penentu apakah notifikasi
+  akhir run dikirim.
+- `setWindowHidden()` / `isWindowHidden()` (`background.ts`) — dilaporkan lapisan
+  desktop (`src/desktop/window.ts`): `true` dari `parkWindow()`/`backgroundWindow()`,
+  `false` dari `showWindow()`.
+- `forceDeferReview()` (`background.ts`) — BG-4: mode `background` selalu menunda
+  Review ke akhir run (`writeReviewMode: "before"` diabaikan).
 - `activeRunCount()` (`src/server/chat/state.ts`) hanya menghitung run yang
   **benar-benar bekerja**: run yang menunggu persetujuan tulis (`pendingChanges`)
   atau sudah selesai tidak dihitung.
@@ -134,6 +154,62 @@ memakai parser yang sama:
 `POST /api/projects/:id/chat` tidak berubah: run tidak dibatalkan saat klien
 memutus koneksi, dan langkahnya tidak hilang karena tersimpan di ring buffer run.
 
+## Notifikasi akhir run (BG-4)
+
+Run yang selesai saat tidak ada yang menonton dulu tidak memberi kabar apa pun.
+Sekarang hasilnya dikirim ke channel notifikasi yang sudah ada
+(Global Settings → Notifications):
+
+- `src/server/chat/finish-notify.ts` — `notifyRunFinished(run, result)` (pengirim,
+  fire-and-forget) dan `runFinishedMessage(result, { projectName })` (teks murni,
+  bisa diuji tanpa DB/jaringan).
+- Dipanggil dari `src/server/chat/agent.ts` di `finishRun()` dan di blok `catch`
+  (status `error`), jadi semua status akhir run ikut terkirim.
+
+Kapan dikirim — ditentukan `shouldNotifyRunEnd()`
+(`src/server/chat/background.ts`): mode **bukan** `off` **dan** window sedang
+tersembunyi.
+
+| Mode | Window terlihat | Window tersembunyi |
+| --- | --- | --- |
+| `off` | tidak dikirim | tidak dikirim |
+| `park` | tidak dikirim | **dikirim** |
+| `background` | tidak dikirim | **dikirim** |
+
+"Window tersembunyi" dilaporkan lapisan desktop: `setWindowHidden(true)` dipanggil
+`parkWindow()`/`backgroundWindow()`, `setWindowHidden(false)` dipanggil
+`showWindow()` (`src/desktop/window.ts`). Jumlah subscriber stream **tidak** dipakai
+sebagai penanda — `hide()` tidak memutus webview, jadi stream tetap menempel walau
+tak ada yang melihat layarnya.
+
+Isi pesan (`runFinishedMessage()`, ringkasan jawaban dipotong 200 karakter):
+
+| Status | Teks |
+| --- | --- |
+| `done` | `✅ Chat selesai · <project>: <ringkasan>` |
+| `error` | `❌ Chat gagal · <project>: <error>` |
+| `cancelled` | `⏹ Chat dihentikan · <project>` |
+| `approval_required` | `⏸ Chat menunggu persetujuan · <project>` |
+
+Tanpa nama project, `<project>` jatuh ke `project`.
+
+Pengiriman memakai `broadcastNotification()` (baru) di
+`src/server/notifications/send.ts` → **semua** channel aktif di Global Settings →
+Notifications (`enabled` + punya `webhookUrl`). Payload notifikasi sekarang punya
+field opsional `event` (default `workflow.notification`), dan channel `webhook`
+menerima `event: "chat.run.finished"` beserta `runId`, `projectId`, `projectName`.
+Channel Discord tetap hanya `{ content }`.
+
+Sifatnya **best-effort**: `notifyRunFinished()` tidak pernah melempar dan tidak
+ditunggu; kegagalan satu channel hanya masuk log (`log.warn`), tidak menggagalkan
+atau memperlambat run.
+
+Konsekuensi lain dari "tanpa penonton": `forceDeferReview()` (`background.ts`)
+dipakai di `advance()` (`agent.ts`) sebagai
+`deferReview = settings.writeReviewMode === "end" || forceDeferReview()`. Di mode
+`background` pilihan `writeReviewMode: "before"` diabaikan — write langsung
+diterapkan lalu di-review di akhir, supaya run bisa selesai tanpa ditunggui.
+
 ## Batasan
 
 - `minimize()`/`hide()`/`show()` tidak terdokumentasi resmi di API
@@ -151,24 +227,40 @@ memutus koneksi, dan langkahnya tidak hilang karena tersimpan di ring buffer run
   `deny` setelah timeout izin 10 menit (`PERMISSION_TIMEOUT_MS`), bukan
   menggantung selamanya. Mode review `before` juga menunggu accept/reject tanpa
   penonton — pakai mode review `end` (default) untuk run yang ditinggal.
-- Notifikasi OS saat run background selesai belum ada.
+- Notifikasi akhir run **bukan** notifikasi OS/tray native: pesannya dikirim ke
+  channel Global Settings → Notifications (Discord/webhook) dan **hanya** saat
+  window tersembunyi (`shouldNotifyRunEnd()`), jadi run yang selesai sementara
+  window terlihat tidak menghasilkan notifikasi apa pun.
+- Mode `background` mengabaikan `writeReviewMode: "before"` (`forceDeferReview()`):
+  write langsung diterapkan lalu di-review di akhir, karena tidak ada penonton yang
+  bisa menyetujui hunk di tengah run.
 
 ## Verifikasi
 
 ```bash
 deno task check                       # termasuk src/desktop/window.ts
 deno test -A test/chat-run-stream.test.ts
-deno test -A test/background-runs.test.ts
+deno test -A test/background-runs.test.ts   # termasuk shouldNotifyRunEnd, forceDeferReview, runFinishedMessage
 deno test -A test/desktop-window.test.ts
 npm --prefix web run test             # chat-run-stream.test.ts
 ```
 
-Manual: set `chat_background_mode=background` (PUT /api/settings/chat-tools) →
+Manual: set `chat_background_mode=background` (Global Settings → Tools →
+"Saat aplikasi ditutup", atau `PUT /api/settings/chat-tools`) →
 mulai run panjang → tutup window → proses hidup + tray muncul → klik tray
 "Show window" (atau buka app lagi; instance kedua hanya menampilkan window) →
 langkah baru tetap masuk → reload webview saat run berjalan → banner
 "Run masih berjalan" muncul dan langkah lama diputar ulang → **Hentikan run** /
 **Keluar sekarang** / tray **Quit**.
+
+Manual (BG-4): buka **Global Settings → Tools**, ganti mode di kartu "Saat aplikasi
+ditutup" (mis. `park` → `background`) → pastikan teks bantuan di bawah `Select`
+ikut berubah dan nilainya tersimpan tanpa restart → isi minimal satu channel aktif
+di **Global Settings → Notifications** → mulai run panjang → tutup window
+(diparkir/di-hide) → saat run selesai, channel menerima
+`✅ Chat selesai · <project>: …` (webhook: `event: "chat.run.finished"`) → klik tray
+"Show window" → jalankan run lain **tanpa** menutup window → tidak ada notifikasi
+yang dikirim.
 
 ## Terkait
 

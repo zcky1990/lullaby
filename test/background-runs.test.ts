@@ -4,14 +4,16 @@ import type { InstanceInfo } from "../src/core/instance.ts";
 import type { Run } from "../src/server/chat/types.ts";
 
 /**
- * BG-1/BG-2/BG-3 — run chat benar-benar jalan tanpa window terlihat.
+ * BG-1/BG-2/BG-3/BG-4 — run chat benar-benar jalan tanpa window terlihat.
  *
  * Yang dikunci di sini:
  * 1. `chatBackgroundMode` (`off` | `park` | `background`) + master switch lama
  *    `keepRunningOnClose` (dan override env-nya),
  * 2. `cancelAllChatRuns()` untuk menu tray "Cancel all runs",
  * 3. berkas `instance.json` (single-instance): mode 0600, isi, hapus,
- * 4. probe `/api/health` + `POST /api/instance/open-window` ke instance hidup.
+ * 4. probe `/api/health` + `POST /api/instance/open-window` ke instance hidup,
+ * 5. BG-4: notifikasi akhir run hanya saat window tersembunyi + mode
+ *    `background` memaksa review di akhir (`forceDeferReview()`).
  */
 
 const dataDir = await Deno.makeTempDir();
@@ -67,6 +69,7 @@ function resetState(): void {
 function resetPolicy(): void {
   background.setKeepRunningOnClose(true);
   background.setChatBackgroundMode(null);
+  background.setWindowHidden(false);
 }
 
 /**
@@ -152,6 +155,85 @@ Deno.test("background: cancelAllChatRuns membatalkan semua run aktif", () => {
   equal(finished.cancelled, undefined, "run yang sudah selesai tidak disentuh");
   equal(background.activeChatRunCount(), 0);
   resetState();
+});
+
+Deno.test("background: notifikasi akhir run hanya saat window tersembunyi (BG-4)", () => {
+  resetPolicy();
+  equal(background.isWindowHidden(), false);
+  equal(background.shouldNotifyRunEnd(), false, "window terlihat: tidak perlu notifikasi");
+
+  background.setWindowHidden(true);
+  equal(background.shouldNotifyRunEnd(), true, "mode park + window tersembunyi");
+
+  background.setChatBackgroundMode("background");
+  equal(background.shouldNotifyRunEnd(), true, "mode background + window tersembunyi");
+
+  background.setChatBackgroundMode("off");
+  equal(background.shouldNotifyRunEnd(), false, "mode off: fitur mati, tidak ada notifikasi");
+
+  resetPolicy();
+  equal(background.shouldNotifyRunEnd(), false);
+});
+
+Deno.test("background: mode background memaksa review di akhir (BG-4)", () => {
+  resetPolicy();
+  equal(
+    background.forceDeferReview(),
+    false,
+    "default park: writeReviewMode pengguna dipakai apa adanya",
+  );
+
+  background.setChatBackgroundMode("background");
+  equal(background.forceDeferReview(), true, "tanpa penonton: write di-review di akhir");
+
+  background.setChatBackgroundMode("off");
+  equal(background.forceDeferReview(), false);
+  resetPolicy();
+});
+
+Deno.test("finish-notify: teks notifikasi mengikuti status run", async () => {
+  const { runFinishedMessage } = await import("../src/server/chat/finish-notify.ts");
+
+  const done = runFinishedMessage(
+    {
+      status: "done",
+      message: "Semua file sudah ditulis.",
+      sessionId: "s1",
+      changes: [],
+      createdTickets: [],
+    },
+    { projectName: "Lullaby" },
+  );
+  ok(done.includes("Chat selesai"), done);
+  ok(done.includes("Lullaby"), "nama project dipakai di pesan");
+  ok(done.includes("Semua file sudah ditulis."), "ringkasan jawaban ikut dikirim");
+
+  const failed = runFinishedMessage(
+    { status: "error", error: "model tidak bisa dihubungi", sessionId: "s1" },
+    { projectName: null },
+  );
+  ok(failed.includes("Chat gagal"), failed);
+  ok(failed.includes("project"), "tanpa nama project dipakai fallback");
+
+  const stopped = runFinishedMessage({
+    status: "cancelled",
+    message: "Chat dihentikan.",
+    sessionId: "s1",
+  });
+  ok(stopped.includes("Chat dihentikan"), stopped);
+
+  const long = runFinishedMessage(
+    {
+      status: "done",
+      message: "x".repeat(500),
+      sessionId: "s1",
+      changes: [],
+      createdTickets: [],
+    },
+    { projectName: "Lullaby" },
+  );
+  ok(long.length < 300, `ringkasan harus dipotong, panjang=${long.length}`);
+  ok(long.includes("…"), "pemotongan ditandai elipsis");
 });
 
 Deno.test("instance: berkas instance.json ditulis 0600, dibaca, lalu dihapus", async () => {

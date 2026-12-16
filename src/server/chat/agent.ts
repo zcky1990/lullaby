@@ -30,6 +30,8 @@ import { scheduleSkillLearn } from "./skill-learn.ts";
 import { describeToolCall, emitChatStep, summarizeToolResult } from "./steps.ts";
 import { deleteRun, pruneRuns, setRun } from "./state.ts";
 import { finishRunStream } from "./run-stream.ts";
+import { notifyRunFinished } from "./finish-notify.ts";
+import { forceDeferReview } from "./background.ts";
 import {
   loadMcpChatTools,
   type McpChatMode,
@@ -221,6 +223,7 @@ async function cancelledResponse(run: Run): Promise<ChatResponse> {
  */
 async function finishRun(run: Run, response: ChatResponse): Promise<ChatResponse> {
   finishRunStream(run, response);
+  notifyRunFinished(run, response);
   if (response.status === "done" && run.pendingChanges.size > 0) {
     emitChatStep(run, {
       id: "review-deferred",
@@ -270,7 +273,9 @@ export async function advance(run: Run): Promise<ChatResponse> {
       }),
       ...mcp.defs,
     ];
-    const deferReview = settings.writeReviewMode === "end";
+    // BG-4: di mode `background` tidak ada penonton yang bisa menyetujui Review
+    // mode `before`, jadi write selalu diterapkan lalu di-review di akhir.
+    const deferReview = settings.writeReviewMode === "end" || forceDeferReview();
     const applyWrites = settings.autoApproveWrites || deferReview;
     const maxSteps = settings.maxSteps;
     for (let step = 0; shouldContinueSteps(step, maxSteps); step++) {
@@ -562,6 +567,7 @@ export async function advance(run: Run): Promise<ChatResponse> {
       error: (error as Error).message,
       sessionId: run.sessionId,
     });
+    notifyRunFinished(run, { status: "error", error: (error as Error).message, sessionId: run.sessionId });
     await persistChatRun(run, "interrupted");
     deleteRun(run.id);
     return { status: "error", error: (error as Error).message, sessionId: run.sessionId };

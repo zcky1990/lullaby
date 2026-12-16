@@ -1,0 +1,18 @@
+import type { MessageDict } from "../../types";
+
+/** Global Settings → Tools: mode "tutup aplikasi saat run chat masih berjalan" (BG-2/BG-4). */
+export const background: MessageDict = {
+  "settings.tools.backgroundTitle": "Saat aplikasi ditutup",
+  "settings.tools.backgroundDescription":
+    "Hanya berlaku saat masih ada run chat yang bekerja: tanpa run aktif, menutup window selalu mengakhiri proses.",
+  "settings.tools.backgroundModeAria": "Mode saat aplikasi ditutup",
+  "settings.tools.backgroundMode.off": "Keluar dari aplikasi",
+  "settings.tools.backgroundMode.park": "Minimize window",
+  "settings.tools.backgroundMode.background": "Sembunyikan ke tray (background)",
+  "settings.tools.backgroundModeHint.off":
+    "Menutup window mengakhiri proses dan mematikan chat yang sedang berjalan.",
+  "settings.tools.backgroundModeHint.park":
+    "Default: window di-minimize (di-hide bila minimize tidak ada) dan run lanjut; tampilkan window lagi untuk menempel ulang.",
+  "settings.tools.backgroundModeHint.background":
+    "Window disembunyikan ke tray (Show window / Running sessions / Cancel all runs / Quit). Selama window tersembunyi, write file selalu di-review di akhir dan hasil run dikirim ke channel di Global Settings → Notifications. Tanpa tray, otomatis jatuh ke minimize.",
+};

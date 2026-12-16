@@ -17,6 +17,7 @@ import { Switch } from "@/components/ui/switch";
 import { useI18n } from "@/lib/i18n";
 import {
   api,
+  type ChatBackgroundMode,
   type ChatToolCatalogEntry,
   type ChatToolsSettingsResponse,
   type WriteReviewMode,
@@ -25,6 +26,25 @@ import {
 const REVIEW_MODES: Array<{ id: WriteReviewMode; labelKey: string }> = [
   { id: "end", labelKey: "settings.tools.reviewModeAfter" },
   { id: "before", labelKey: "settings.tools.reviewModeBefore" },
+];
+
+/** BG-2: perilaku saat window ditutup sementara run chat masih berjalan. */
+const BACKGROUND_MODES: Array<{ id: ChatBackgroundMode; labelKey: string; hintKey: string }> = [
+  {
+    id: "park",
+    labelKey: "settings.tools.backgroundMode.park",
+    hintKey: "settings.tools.backgroundModeHint.park",
+  },
+  {
+    id: "background",
+    labelKey: "settings.tools.backgroundMode.background",
+    hintKey: "settings.tools.backgroundModeHint.background",
+  },
+  {
+    id: "off",
+    labelKey: "settings.tools.backgroundMode.off",
+    hintKey: "settings.tools.backgroundModeHint.off",
+  },
 ];
 
 const DEFAULT_REVIEW_KEEP_HOURS = 24;
@@ -36,6 +56,7 @@ type SavePatch = {
   maxSteps?: number | null;
   writeReviewMode?: WriteReviewMode;
   reviewKeepHours?: number;
+  chatBackgroundMode?: ChatBackgroundMode;
 };
 
 export function ChatToolsSettings() {
@@ -47,6 +68,7 @@ export function ChatToolsSettings() {
   const [maxStepsDraft, setMaxStepsDraft] = useState("");
   const [reviewKeepHours, setReviewKeepHours] = useState(DEFAULT_REVIEW_KEEP_HOURS);
   const [reviewKeepDraft, setReviewKeepDraft] = useState(String(DEFAULT_REVIEW_KEEP_HOURS));
+  const [chatBackgroundMode, setChatBackgroundMode] = useState<ChatBackgroundMode>("park");
   const [tools, setTools] = useState<ChatToolCatalogEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -84,6 +106,7 @@ export function ChatToolsSettings() {
     const keep = res.reviewKeepHours ?? DEFAULT_REVIEW_KEEP_HOURS;
     setReviewKeepHours(keep);
     setReviewKeepDraft(String(keep));
+    setChatBackgroundMode(res.chatBackgroundMode ?? "park");
     setTools(res.tools);
   };
 
@@ -98,6 +121,7 @@ export function ChatToolsSettings() {
         maxSteps: patch.maxSteps !== undefined ? patch.maxSteps : maxSteps,
         writeReviewMode: patch.writeReviewMode ?? writeReviewMode,
         reviewKeepHours: patch.reviewKeepHours ?? reviewKeepHours,
+        chatBackgroundMode: patch.chatBackgroundMode ?? chatBackgroundMode,
       };
       const res = await api.saveChatToolsSettings(payload);
       applyResponse(res);
@@ -140,6 +164,12 @@ export function ChatToolsSettings() {
     }
     void save({ reviewKeepHours: parsed });
   };
+
+  const backgroundHintKey = chatBackgroundMode === "off"
+    ? "settings.tools.backgroundModeHint.off"
+    : chatBackgroundMode === "background"
+    ? "settings.tools.backgroundModeHint.background"
+    : "settings.tools.backgroundModeHint.park";
 
   return (
     <section className="flex w-full flex-col gap-4">
@@ -305,6 +335,47 @@ export function ChatToolsSettings() {
                   {t("settings.tools.unlimited")}
                 </Button>
               </div>
+            </div>
+
+            {/* BG-2: window ditutup saat run chat masih berjalan. */}
+            <div className="flex flex-col gap-2 rounded-md border p-4">
+              <Label htmlFor="chat-background-mode" className="text-xs font-medium">
+                {t("settings.tools.backgroundTitle")}
+              </Label>
+              <p className="text-xs text-muted-foreground">
+                {t("settings.tools.backgroundDescription")}
+              </p>
+              <Select
+                value={chatBackgroundMode}
+                onValueChange={(value) =>
+                  void save({
+                    chatBackgroundMode: value === "background"
+                      ? "background"
+                      : value === "off"
+                      ? "off"
+                      : "park",
+                  })}
+                disabled={busy}
+              >
+                <SelectTrigger
+                  id="chat-background-mode"
+                  size="sm"
+                  className="h-8 w-full text-xs"
+                  aria-label={t("settings.tools.backgroundModeAria")}
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    {BACKGROUND_MODES.map((mode) => (
+                      <SelectItem key={mode.id} value={mode.id} className="text-xs">
+                        {t(mode.labelKey)}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">{t(backgroundHintKey)}</p>
             </div>
 
             <div className="flex flex-col gap-2 rounded-md border p-4">

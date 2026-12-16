@@ -1,6 +1,7 @@
 import type { MessageDict } from "../../types";
 import { api } from "./api";
 import { app } from "./app";
+import { background } from "./background";
 import { chat } from "./chat";
 import { common } from "./common";
 import { docStudio } from "./docStudio";
@@ -45,4 +46,5 @@ export const en: MessageDict = {
   ...workflow,
   ...api,
   ...preview,
+  ...background,
 };

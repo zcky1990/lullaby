@@ -12,6 +12,8 @@ export interface ChannelSendResult {
 
 export interface NotifyMessagePayload {
   text: string;
+  /** Nama event untuk channel `webhook` (default: `workflow.notification`). */
+  event?: string;
   projectId?: string;
   projectName?: string;
   slug?: string;
@@ -30,7 +32,7 @@ function buildBody(
   }
   if (channel.type === "webhook") {
     return {
-      event: "workflow.notification",
+      event: payload.event ?? "workflow.notification",
       text,
       projectId: payload.projectId ?? null,
       projectName: payload.projectName ?? null,
@@ -113,6 +115,28 @@ export async function sendNotificationByChannelRef(
     });
   }
   return result;
+}
+
+/**
+ * Kirim satu pesan ke **semua** channel aktif (`enabled` + punya `webhookUrl`).
+ *
+ * Dipakai event yang tidak menyebut nama channel, mis. run chat yang selesai di
+ * background (BG-4). Tidak pernah melempar: kegagalan satu channel hanya
+ * dilaporkan di hasil.
+ */
+export async function broadcastNotification(
+  payload: NotifyMessagePayload,
+): Promise<ChannelSendResult[]> {
+  let channels: NotificationChannelInput[] = [];
+  try {
+    const settings = await readNotificationSettings();
+    channels = settings.channels.filter((channel) => channel.enabled && channel.webhookUrl);
+  } catch (error) {
+    log.debug("gagal membaca channel notifikasi", { error: String(error) });
+    return [];
+  }
+  if (!channels.length) return [];
+  return await Promise.all(channels.map((channel) => sendToChannel(channel, payload)));
 }
 
 export async function testNotificationChannels(

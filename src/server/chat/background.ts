@@ -32,6 +32,8 @@ export type ChatBackgroundMode = "off" | "park" | "background";
 
 let enabled = true;
 let mode: ChatBackgroundMode | null = null;
+/** true = window sedang tidak terlihat (di-minimize/di-hide ke tray). */
+let windowHidden = false;
 
 /** Parse nilai setting; default `true` (fitur ini yang diminta pengguna). */
 export function parseKeepRunningOnClose(raw: string | null | undefined): boolean {
@@ -122,4 +124,35 @@ export function cancelAllChatRuns(): number {
   } catch {
     return 0;
   }
+}
+
+/**
+ * Dilaporkan lapisan desktop saat window di-minimize/di-hide (`parkWindow`,
+ * `backgroundWindow`) atau tampil lagi (`showWindow`).
+ */
+export function setWindowHidden(hidden: boolean): void {
+  windowHidden = hidden;
+}
+
+export function isWindowHidden(): boolean {
+  return windowHidden;
+}
+
+/**
+ * BG-4: notifikasi akhir run hanya dikirim saat tidak ada yang menonton.
+ *
+ * Sengaja tidak memakai jumlah subscriber stream: `hide()` tidak memutus webview,
+ * jadi stream tetap menempel walaupun pengguna tidak melihat layarnya.
+ */
+export function shouldNotifyRunEnd(): boolean {
+  return chatBackgroundMode() !== "off" && windowHidden;
+}
+
+/**
+ * BG-4: di mode `background` tidak ada penonton yang bisa menyetujui Review mode
+ * `before`, jadi write selalu diterapkan lalu di-review di akhir
+ * (`writeReviewMode: "end"`), supaya run bisa selesai tanpa ditunggui.
+ */
+export function forceDeferReview(): boolean {
+  return chatBackgroundMode() === "background";
 }
