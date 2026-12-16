@@ -1,0 +1,218 @@
+/**
+ * Mode daemon headless (BG-5).
+ *
+ * BG-1…BG-4 membuat run chat tetap hidup saat window **disembunyikan**
+ * (minimize/hide + tray) — tetapi prosesnya tetap proses yang sama dengan
+ * window. Begitu pengguna Quit dari tray, `POST /quit?force=1`, atau Cmd+Q,
+ * run ikut mati.
+ *
+ * BG-5 memisahkan keduanya:
+ *
+ * - `lullaby --daemon` menjalankan `bootstrap()` + `Deno.serve` +
+ *   `instance.json` **tanpa** `createMainWindow()` (lihat `main.ts`),
+ * - proses window menjadi thin client: tidak listen apa pun, hanya membuka
+ *   window yang memuat `http://127.0.0.1:<port>` milik daemon
+ *   (`createSecondaryWindow({ url })` di `src/desktop/window.ts`),
+ * - menutup window = thin client keluar; daemon + run chat tetap hidup,
+ * - daemon dimatikan lewat `POST /api/instance/shutdown` (auth `x-app-token`).
+ *
+ * Modul ini sengaja **murni** (tanpa `Deno.BrowserWindow`): flag parsing, spawn
+ * detached, log berkas, dan helper probe bisa diuji dengan `deno test` biasa.
+ */
+
+import { fileURLToPath } from "node:url";
+import {
+  type InstanceInfo,
+  probeInstance,
+  readInstanceFile,
+  requestShutdown,
+  writeInstanceFile,
+} from "./instance.ts";
+import { daemonLogPath } from "./paths.ts";
+
+/** Flag CLI untuk menjalankan proses sebagai daemon headless. */
+export const DAEMON_FLAG = "--daemon";
+/** Flag CLI untuk men-spawn daemon detached lalu keluar (dipakai skrip/launcher). */
+export const SPAWN_DAEMON_FLAG = "--spawn-daemon";
+/** Override env supaya daemon bisa dijalankan tanpa flag CLI. */
+export const DAEMON_ENV = "LULLABY_DAEMON";
+
+/** Jeda keepalive daemon (runtime tanpa window wajib punya async work hidup). */
+export const DAEMON_KEEPALIVE_MS = 30_000;
+/** Berapa lama menunggu daemon benar-benar berhenti setelah shutdown. */
+export const INSTANCE_SHUTDOWN_WAIT_MS = 2500;
+/** Log daemon diputar (rename ke `.1`) setelah melewati batas ini. */
+export const MAX_DAEMON_LOG_BYTES = 2 * 1024 * 1024;
+
+const TRUE_WORDS = new Set(["1", "true", "yes", "on", "enabled"]);
+
+/** `true` bila argumen proses memuat `--daemon` (atau `--daemon=true`). */
+export function parseDaemonFlag(args: readonly string[]): boolean {
+  return args.some((arg) => {
+    const value = arg.trim().toLowerCase();
+    return value === DAEMON_FLAG || value === "--daemon=true" || value === "--daemon=1";
+  });
+}
+
+/** `true` bila argumen proses memuat `--spawn-daemon`. */
+export function parseSpawnDaemonFlag(args: readonly string[]): boolean {
+  return args.some((arg) => arg.trim().toLowerCase() === SPAWN_DAEMON_FLAG);
+}
+
+/**
+ * Mode daemon diminta lewat flag CLI **atau** env `LULLABY_DAEMON=1`.
+ * `env` diterima sebagai parameter supaya bisa diuji tanpa menyentuh proses.
+ */
+export function daemonRequested(args: readonly string[], env?: string | null): boolean {
+  if (parseDaemonFlag(args)) return true;
+  return TRUE_WORDS.has((env ?? "").trim().toLowerCase());
+}
+
+/**
+ * Argumen `Deno.Command` untuk menjalankan daemon.
+ *
+ * - Binary desktop (`Lullaby`, `lullaby.exe`): entrypoint tertanam di binary,
+ *   jadi cukup `["--daemon"]`.
+ * - Dev (`deno run main.ts`): `Deno.execPath()` adalah binary `deno`, sehingga
+ *   skrip utama + izinnya harus disebut ulang.
+ */
+export function daemonSpawnArgs(execPath: string, mainModule: string): string[] {
+  const base = execPath.split(/[\\/]/).pop() ?? execPath;
+  if (!/^deno(\.exe)?$/i.test(base)) return [DAEMON_FLAG];
+  const script = mainModule.startsWith("file:") ? fileURLToPath(mainModule) : mainModule;
+  return ["run", "-A", script, DAEMON_FLAG];
+}
+
+export interface DaemonSpawnResult {
+  pid: number | null;
+  error?: string;
+}
+
+function rotateLog(path: string): void {
+  try {
+    const stat = Deno.statSync(path);
+    if (stat.size < MAX_DAEMON_LOG_BYTES) return;
+  } catch {
+    return; // berkas belum ada
+  }
+  try {
+    Deno.removeSync(`${path}.1`);
+  } catch {
+    // belum ada log lama
+  }
+  try {
+    Deno.renameSync(path, `${path}.1`);
+  } catch {
+    // gagal memutar: lanjut append ke berkas yang sama
+  }
+}
+
+/**
+ * Spawn daemon detached:
+ * `new Deno.Command(Deno.execPath(), { args: ["--daemon"], detached: true })`.
+ *
+ * stdout/stderr `null` karena induknya langsung keluar; daemon menulis lognya
+ * sendiri ke `<appData>/daemon.log` lewat `installDaemonLog()`.
+ */
+export function spawnDetachedDaemon(options: { args?: string[] } = {}): DaemonSpawnResult {
+  try {
+    const args = options.args ?? daemonSpawnArgs(Deno.execPath(), Deno.mainModule);
+    const child = new Deno.Command(Deno.execPath(), {
+      args,
+      stdin: "null",
+      stdout: "null",
+      stderr: "null",
+      detached: true,
+    }).spawn();
+    child.unref();
+    return { pid: child.pid };
+  } catch (error) {
+    return { pid: null, error: (error as Error).message };
+  }
+}
+
+function formatLogArg(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (value instanceof Error) return `${value.name}: ${value.message}`;
+  try {
+    return JSON.stringify(value) ?? String(value);
+  } catch {
+    return String(value);
+  }
+}
+
+/**
+ * Alihkan `console.*` ke berkas log daemon.
+ *
+ * Wajib di mode daemon: proses di-spawn `detached`, jadi stdout induknya hilang
+ * (atau menunjuk `/dev/null`) dan seluruh jejak run/workflow ikut lenyap.
+ * `src/core/logger.ts` memakai `console.log`/`console.error` tepat saat emit,
+ * jadi penimpaan ini juga menangkap `log.info()` dkk.
+ *
+ * Best-effort: gagal membuka berkas → `false` dan console tetap apa adanya.
+ */
+export function installDaemonLog(path = daemonLogPath()): boolean {
+  try {
+    rotateLog(path);
+    const file = Deno.openSync(path, { create: true, append: true, write: true, mode: 0o600 });
+    const encoder = new TextEncoder();
+    const write = (level: string, args: unknown[]) => {
+      const line = `[${new Date().toISOString()}] ${level} ${args.map(formatLogArg).join(" ")}\n`;
+      try {
+        file.writeSync(encoder.encode(line));
+      } catch {
+        // disk penuh / berkas dipindah: log tidak boleh menjatuhkan proses
+      }
+    };
+    console.log = (...args: unknown[]) => write("INFO", args);
+    console.warn = (...args: unknown[]) => write("WARN", args);
+    console.error = (...args: unknown[]) => write("ERROR", args);
+    console.debug = (...args: unknown[]) => write("DEBUG", args);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** URL loopback milik instance (dipakai thin client untuk memuat UI daemon). */
+export function instanceUrl(info: InstanceInfo): string {
+  return `http://127.0.0.1:${info.port}/`;
+}
+
+/**
+ * Timer keepalive daemon.
+ *
+ * Dua tugas: menjaga runtime tetap hidup (proses tanpa window dan tanpa async
+ * work akan keluar sendiri) dan memulihkan `instance.json` bila berkasnya
+ * hilang/terhapus sementara daemon masih melayani.
+ */
+export function startDaemonKeepAlive(
+  info: InstanceInfo,
+  intervalMs = DAEMON_KEEPALIVE_MS,
+): () => void {
+  const timer = setInterval(() => {
+    const current = readInstanceFile();
+    if (!current || current.pid !== info.pid || current.port !== info.port) {
+      writeInstanceFile(info);
+    }
+  }, intervalMs);
+  return () => clearInterval(timer);
+}
+
+/**
+ * Matikan instance lalu **tunggu** sampai benar-benar berhenti (`/api/health`
+ * berhenti menjawab). Dipakai thin client / skrip: `POST /api/instance/shutdown`
+ * saja tidak cukup karena respons bisa hilang saat server menutup koneksi.
+ */
+export async function shutdownInstance(
+  info: InstanceInfo,
+  waitMs = INSTANCE_SHUTDOWN_WAIT_MS,
+): Promise<boolean> {
+  await requestShutdown(info);
+  const deadline = Date.now() + waitMs;
+  while (Date.now() < deadline) {
+    if (!(await probeInstance(info, 250))) return true;
+    await new Promise((resolve) => setTimeout(resolve, 120));
+  }
+  return false;
+}
