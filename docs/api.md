@@ -239,6 +239,7 @@ Prefix: `/api/projects/:id/git/`
 | `POST`         | `/api/chat/change-all`                 | Keep/revert semua                                      |
 | `GET`          | `/api/projects/:id/chat/sessions`      | List sesi                                              |
 | `GET`/`DELETE` | `/api/projects/:id/chat/sessions/:sid` | Detail / hapus                                         |
+| `POST` | `/api/projects/:id/chat/sessions/bulk-delete` | Hapus banyak sesi chat sekaligus (`{ sessionIds }`) |
 | `GET` | `/api/chat/runs/active` | Semua run chat aktif (ringkasan) |
 | `GET` | `/api/projects/:id/chat/runs` | Run aktif milik project + run `resumable` (BG-6, dari `chat_runs`) |
 | `GET` | `/api/projects/:id/chat/runs/:runId` | Snapshot run: status, `lastSeq`, langkah, `result` |
@@ -268,6 +269,12 @@ Response chat: `done` | `approval_required` | `error` | `cancelled`.
   masih bisa dilanjutkan lewat `/resume`). `GET /api/projects/:id/chat/runs` kini menyertakan run
   `resumable` — dibaca dari tabel `chat_runs`, bukan dari memory, jadi tetap terdaftar setelah
   proses restart (banner "Lanjutkan run" di `ChatBackgroundRunBanner`).
+- `POST /api/projects/:id/chat/sessions/bulk-delete` menghapus beberapa sesi chat dalam satu
+  transaksi (`{ sessionIds: string[] }`, maks 200). Sesi milik project lain diabaikan; jawabannya
+  `{ ok, deleted, sessionIds }`. `chat_messages`, `chat_runs` + journal `chat_run_steps`, dan
+  `chat_sessions` milik sesi tersebut ikut dihapus (trigger `chat_sessions_hide_cursor_agent`
+  mencatat tombstone agent Cursor). UI: dialog "Kelola sesi" (`ChatSessionsManager`, dipasang dari
+  `ChatBackgroundRunBanner` di footer composer chat).
 
 ## Static
 

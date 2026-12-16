@@ -1117,6 +1117,11 @@ export const api = {
       `/api/projects/${projectId}/chat/sessions/${encodeURIComponent(sessionId)}`,
       { method: "DELETE" },
     ),
+  deleteChatSessions: (projectId: string, sessionIds: string[]) =>
+    request<{ ok: boolean; deleted: number; sessionIds: string[] }>(
+      `/api/projects/${projectId}/chat/sessions/bulk-delete`,
+      jsonInit("POST", { sessionIds }),
+    ),
   testRaw: (body: IntegrationPayload) =>
     request<{ result: TestResult }>("/api/integrations/test", jsonInit("POST", body)),
   getSkills: (projectId?: string) =>

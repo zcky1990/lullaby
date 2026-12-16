@@ -34,6 +34,7 @@ import { handleAppTerminalRequest } from "./src/server/routes/app-terminal.ts";
 import { handleBackupRequest } from "./src/server/routes/backup.ts";
 import { handleChatReviewRequest } from "./src/server/routes/chat-review.ts";
 import { handleChatRunRequest } from "./src/server/routes/chat-runs.ts";
+import { handleChatSessionRequest } from "./src/server/routes/chat-sessions.ts";
 import { handleDocStudioRequest } from "./src/server/routes/doc-studio.ts";
 import { handleGithubPrRequest } from "./src/server/routes/github-pr.ts";
 import { handleGitActionRequest } from "./src/server/routes/git-actions.ts";
@@ -256,7 +257,11 @@ const server = Deno.serve(
     // APP-TERMINAL: `/api/app-terminal` (WS) + `/api/app-terminals[/:id]` +
     // `/api/settings/app-terminal` — sesi terminal milik aplikasi (tanpa project),
     // dimatikan kecuali sakelar `app_terminal_enabled` aktif.
-    return (await handleChatRunRequest(req)) ??
+    //
+    // CHAT-SESSIONS: `POST /api/projects/:id/chat/sessions/bulk-delete` — hapus
+    // beberapa sesi chat sekaligus (dialog "Kelola sesi" di chat).
+    return (await handleChatSessionRequest(req)) ??
+      (await handleChatRunRequest(req)) ??
       (await handleChatReviewRequest(req)) ??
       (await handleDocStudioRequest(req)) ??
       (await handleTerminalRequest(req)) ??

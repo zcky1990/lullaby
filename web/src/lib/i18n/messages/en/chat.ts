@@ -51,6 +51,18 @@ export const chat: MessageDict = {
   "chat.sessions.selectAria": "Chat session",
   "chat.sessions.deleteAria": "Delete chat session",
   "chat.sessions.deleteConfirm": "Delete this chat session?",
+  "chat.sessions.manage": "Manage chats",
+  "chat.sessions.manageTitle": "Manage chat sessions",
+  "chat.sessions.manageHint": "Select the sessions you want to delete. This cannot be undone.",
+  "chat.sessions.selectAll": "Select all",
+  "chat.sessions.clearSelection": "Clear selection",
+  "chat.sessions.selectedCount": "{count} selected",
+  "chat.sessions.deleteSelected": "Delete {count} chats",
+  "chat.sessions.deleteManyConfirm": "Delete {count} chat sessions? This cannot be undone.",
+  "chat.sessions.deleting": "Deleting…",
+  "chat.sessions.manageEmpty": "No chat sessions yet.",
+  "chat.sessions.manageFailed": "Failed to delete: {error}",
+  "chat.sessions.currentBadge": "Open",
 
   // Empty panel & resize
   "chat.empty.intro":

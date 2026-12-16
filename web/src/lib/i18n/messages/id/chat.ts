@@ -50,6 +50,18 @@ export const chat: MessageDict = {
   "chat.sessions.selectAria": "Sesi chat",
   "chat.sessions.deleteAria": "Hapus sesi chat",
   "chat.sessions.deleteConfirm": "Hapus sesi chat?",
+  "chat.sessions.manage": "Kelola sesi",
+  "chat.sessions.manageTitle": "Kelola sesi chat",
+  "chat.sessions.manageHint": "Pilih sesi yang ingin dihapus. Tindakan ini tidak bisa dibatalkan.",
+  "chat.sessions.selectAll": "Pilih semua",
+  "chat.sessions.clearSelection": "Kosongkan pilihan",
+  "chat.sessions.selectedCount": "{count} dipilih",
+  "chat.sessions.deleteSelected": "Hapus {count} sesi",
+  "chat.sessions.deleteManyConfirm": "Hapus {count} sesi chat? Tidak bisa dibatalkan.",
+  "chat.sessions.deleting": "Menghapus…",
+  "chat.sessions.manageEmpty": "Belum ada sesi chat.",
+  "chat.sessions.manageFailed": "Gagal menghapus: {error}",
+  "chat.sessions.currentBadge": "Terbuka",
 
   // Panel kosong & resize
   "chat.empty.intro":
