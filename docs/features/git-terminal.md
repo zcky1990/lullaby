@@ -47,6 +47,26 @@ UI (`web/src/components/git/`):
 (folder harus kosong). URL dinormalisasi ke HTTPS atau SSH; shorthand `org/repo`
 diasumsikan GitHub. Auth memakai credential git lokal.
 
+### Saran pesan commit (GIT-SUGGEST · LOCAL-BC9BCA)
+
+Tombol **Saran pesan** (ikon Sparkles) di form commit tab Git meminta LLM menulis pesan commit
+dari diff perubahan, lalu mengisi textarea commit message.
+
+| Hal | Nilai |
+|---|---|
+| Route | `POST /api/projects/:id/git/commit-message` → `{ ok, message, staged }` |
+| Modul | `src/server/routes/git-commit-message.ts` (dimount dari `main.ts`, `router.ts` tidak berubah) + `src/server/commit-message.ts` |
+| Konteks | `git diff --cached`; index kosong → fallback `git diff` working tree. Daftar file dari `git status` + nama branch. Diff dipotong 8.000 karakter |
+| Prompt | Conventional Commits, subject ≤ 72 karakter, body opsional 1–3 poin. Default `DEFAULT_COMMIT_MESSAGE_PROMPT`, bisa dioverride lewat `app_settings.commit_message_prompt` |
+| Provider | `body.providerId` → default Global Settings (config Doc Studio) → provider pertama. Tanpa provider: `400 llm_not_configured` |
+| Error lain | `400 no_changes` (tidak ada perubahan), `502 suggestion_failed` (jawaban model tidak terbaca) |
+| Output | `{ ok, message, staged }`; `message` sudah dibersihkan dari pagar kode, label `Commit message:`, dan kutip pembungkus |
+| Event | `git.commit_message_suggested` (`{ projectId, staged }`) |
+| Test | `test/git-commit-message.test.ts` |
+
+Tombol dinonaktifkan saat working tree bersih, saat saran sedang disusun, atau saat commit
+berjalan. Error dari server muncul di baris error yang sama dengan aksi git lain.
+
 ## Terminal
 
 ### Model: sesi dimiliki server, bukan socket

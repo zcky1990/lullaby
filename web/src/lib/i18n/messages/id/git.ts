@@ -62,6 +62,12 @@ export const git: MessageDict = {
   "git.tab.commitMessage": "Commit message…",
   "git.tab.stagedCount": "{count} file staged",
   "git.tab.commit": "Commit",
+  // GIT-SUGGEST: saran pesan commit dari diff (LLM)
+  "git.tab.suggestCommit": "Saran pesan",
+  "git.tab.suggesting": "Menyusun saran…",
+  "git.tab.suggestHint":
+    "Minta LLM menulis pesan commit dari diff perubahan (butuh provider LLM).",
+  "git.tab.suggestDone": "Saran pesan commit terisi dari perubahan.",
   "git.tab.noCommits": "Belum ada commit.",
   "git.tab.resizeAria": "Resize git panes",
   "git.tab.selectFileHint": "Pilih file untuk melihat diff",

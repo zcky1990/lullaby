@@ -41,6 +41,7 @@ import { handleChatSessionRequest } from "./src/server/routes/chat-sessions.ts";
 import { handleDocStudioRequest } from "./src/server/routes/doc-studio.ts";
 import { handleGithubPrRequest } from "./src/server/routes/github-pr.ts";
 import { handleGitActionRequest } from "./src/server/routes/git-actions.ts";
+import { handleGitCommitMessageRequest } from "./src/server/routes/git-commit-message.ts";
 import { handleGitFileViewRequest } from "./src/server/routes/git-file-view.ts";
 import { handleLlmCatalogRequest } from "./src/server/routes/llm-catalog.ts";
 import { handlePreviewRequest } from "./src/server/routes/preview.ts";
@@ -259,6 +260,9 @@ const server = Deno.serve(
     // GITHUB-PR (PROD-4): `/api/projects/:id/github/pull-request` — buat PR dari
     // tombol "Buat PR" (tab Git + tab Review) dan baca status/checks PR.
     //
+    // GIT-SUGGEST: `/api/projects/:id/git/commit-message` — saran pesan commit
+    // dari diff (LLM) untuk form commit di tab Git.
+    //
     // TEMPLATES (PROD-7): `GET /api/templates` + `POST /api/projects/from-template`
     // (juga `POST /api/projects` yang membawa `templateId`).
     //
@@ -279,6 +283,7 @@ const server = Deno.serve(
       (await handleTerminalRequest(req)) ??
       (await handleAppTerminalRequest(req)) ??
       (await handleBackupRequest(req)) ??
+      (await handleGitCommitMessageRequest(req)) ??
       (await handleGitActionRequest(req)) ??
       (await handleGitFileViewRequest(req)) ??
       (await handleGithubPrRequest(req)) ??

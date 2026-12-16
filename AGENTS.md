@@ -110,7 +110,11 @@ local run means a green PR.
   `git restore --source=HEAD`), dan hunk pada diff bisa di-stage/unstage/dibuang per bagian (partial
   staging). Keduanya dilayani `src/server/routes/git-actions.ts` (`POST …/git/discard`,
   `POST …/git/apply-patch`) yang dimount dari `main.ts`, dengan guard path di
-  `src/server/git-patch.ts`.
+  `src/server/git-patch.ts`. Tombol **Saran pesan** di form commit tab Git memanggil
+  `POST …/git/commit-message` (`src/server/routes/git-commit-message.ts` +
+  `src/server/commit-message.ts`, dimount dari `main.ts`): konteks diambil dari `git diff --cached`
+  (fallback working tree), prompt bisa dioverride lewat `app_settings.commit_message_prompt`, dan
+  provider mengikuti default Global Settings.
 
   **Alur PR (PROD-4 · LOCAL-82B8E0)**: `src/server/routes/github-pr.ts` melayani
   `POST/GET /api/projects/:id/github/pull-request` (dimount dari `main.ts`) memakai token integrasi

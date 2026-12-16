@@ -62,6 +62,12 @@ export const git: MessageDict = {
   "git.tab.commitMessage": "Commit message…",
   "git.tab.stagedCount": "{count} files staged",
   "git.tab.commit": "Commit",
+  // GIT-SUGGEST: commit message suggestion from the diff (LLM)
+  "git.tab.suggestCommit": "Suggest message",
+  "git.tab.suggesting": "Drafting suggestion…",
+  "git.tab.suggestHint":
+    "Ask the LLM to write a commit message from the diff (needs an LLM provider).",
+  "git.tab.suggestDone": "Commit message suggestion filled from your changes.",
   "git.tab.noCommits": "No commits yet.",
   "git.tab.resizeAria": "Resize git panes",
   "git.tab.selectFileHint": "Select a file to view the diff",

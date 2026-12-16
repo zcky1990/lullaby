@@ -1265,6 +1265,15 @@ export const api = {
       `/api/projects/${projectId}/git/commit`,
       jsonInit("POST", { message }),
     ),
+  // GIT-SUGGEST: saran pesan commit dari diff (LLM, satu kali chat completion).
+  gitCommitMessage: (
+    projectId: string,
+    payload: { providerId?: string; variant?: "low" | "medium" | "high" } = {},
+  ) =>
+    request<{ ok: boolean; message: string; staged?: boolean }>(
+      `/api/projects/${projectId}/git/commit-message`,
+      jsonInit("POST", payload, { timeoutMs: 120_000 }),
+    ),
   gitCheckout: (projectId: string, branch: string) =>
     request<{ ok: boolean }>(
       `/api/projects/${projectId}/git/checkout`,

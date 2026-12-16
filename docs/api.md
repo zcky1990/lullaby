@@ -181,6 +181,7 @@ Prefix: `/api/projects/:id/git/`
 | `merge`                   | `POST` | `{ branch }` merge ke HEAD                                        |
 | `stash`                   | `POST` | `{ message?, includeUntracked? }` buat stash                      |
 | `stash/apply`             | `POST` | `{ index, pop? }`                                                 |
+| `commit-message`          | `POST` | `{ providerId?, variant? }` → `{ ok, message, staged }`; saran pesan commit dari diff via LLM (`400 no_changes`, `400 llm_not_configured`, `502 suggestion_failed`) |
 
 ## Terminal
 

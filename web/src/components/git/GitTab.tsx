@@ -13,6 +13,7 @@ import {
   History,
   Minus,
   RefreshCw,
+  Sparkles,
   Undo2,
 } from "lucide-react";
 import { GitDiffView, type GitHunkAction } from "@/components/git/GitDiffView";
@@ -107,6 +108,7 @@ export function GitTab({
   const [actionNotice, setActionNotice] = useState<string | undefined>();
   const [actionBusy, setActionBusy] = useState<string | null>(null);
   const [committing, setCommitting] = useState(false);
+  const [suggesting, setSuggesting] = useState(false);
   const [split, setSplit] = useState(readSplit);
   const [resizing, setResizing] = useState(false);
   const [hunkBusy, setHunkBusy] = useState<number | null>(null);
@@ -366,6 +368,24 @@ export function GitTab({
       setActionError((e as Error).message);
     } finally {
       setCommitting(false);
+    }
+  };
+
+  const suggestMessage = async () => {
+    if (!projectId || suggesting) return;
+    setSuggesting(true);
+    setActionError(undefined);
+    setActionNotice(undefined);
+    try {
+      const result = await api.gitCommitMessage(projectId);
+      if (result.message) {
+        setMessage(result.message);
+        setActionNotice(t("git.tab.suggestDone"));
+      }
+    } catch (e) {
+      setActionError((e as Error).message);
+    } finally {
+      setSuggesting(false);
     }
   };
 
@@ -727,15 +747,28 @@ export function GitTab({
                   <span className="text-xs text-muted-foreground">
                     {t("git.tab.stagedCount", { count: staged.length })}
                   </span>
-                  <Button
-                    size="sm"
-                    onClick={commitNow}
-                    disabled={committing || !message.trim() || staged.length === 0}
-                    data-icon="inline-start"
-                  >
-                    {committing ? <Spinner /> : <GitCommitHorizontal />}
-                    {t("git.tab.commit")}
-                  </Button>
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void suggestMessage()}
+                      disabled={suggesting || committing || (status?.clean ?? true)}
+                      title={t("git.tab.suggestHint")}
+                      data-icon="inline-start"
+                    >
+                      {suggesting ? <Spinner /> : <Sparkles />}
+                      {suggesting ? t("git.tab.suggesting") : t("git.tab.suggestCommit")}
+                    </Button>
+                    <Button
+                      size="sm"
+                      onClick={commitNow}
+                      disabled={committing || !message.trim() || staged.length === 0}
+                      data-icon="inline-start"
+                    >
+                      {committing ? <Spinner /> : <GitCommitHorizontal />}
+                      {t("git.tab.commit")}
+                    </Button>
+                  </div>
                 </div>
               </div>
             </>
