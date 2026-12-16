@@ -17,11 +17,11 @@ mencegah dua jenis kesalahan yang pernah terjadi:
 - **Konstruksi pertama** `new Deno.BrowserWindow()` _mengadopsi_ window yang sudah terbuka saat
   startup (selalu ber-frame); konstruksi berikutnya membuka window baru. `frameless` /
   `transparentTitlebar` adalah **creation-only** dan diabaikan pada window adopsi
-  (denoland/deno#35635 / #36119), jadi `createMainWindow()` — bila chrome membutuhkan opsi
-  itu — mengadopsi window startup dan **`hide()`** (jangan `close()`), membuka window kedua
-  dengan opsi yang benar, menavigasinya ke `DENO_SERVE_ADDRESS`, dan keluar lewat
-  **`Deno.exit(0)`** (event `close` OS atau `POST /quit` dari tombol X). `main.ts`
-  memanggil `createMainWindow` tepat satu kali sebelum `Deno.serve()`.
+  (denoland/deno#35635 / #36119), jadi `createMainWindow()` — bila chrome membutuhkan opsi itu —
+  mengadopsi window startup dan **`hide()`** (jangan `close()`), membuka window kedua dengan opsi
+  yang benar, menavigasinya ke `DENO_SERVE_ADDRESS`, dan keluar lewat **`Deno.exit(0)`** (event
+  `close` OS atau `POST /quit` dari tombol X). `main.ts` memanggil `createMainWindow` tepat satu
+  kali sebelum `Deno.serve()`.
 - Type-check wajib `deno check --desktop`; API desktop tidak ada di type lib default. Task
   `deno check` sudah memakai flag itu.
 
@@ -80,16 +80,16 @@ LULLABY_FRAMED_WINDOW=1 deno task dev      # frame OS penuh
 LULLABY_FRAMELESS_WINDOW=1 deno task dev   # paksa frameless (juga di macOS)
 ```
 
-| Bagian                             | Berkas                                                              | Catatan                                                                   |
-| ---------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| Kebijakan gaya title bar (murni)   | `src/desktop/window-chrome.ts`                                      | `resolveWindowChrome()`, `envFlagEnabled()`                               |
-| Penerapan ke konstruktor + binding | `src/desktop/window.ts`                                             | `frameless`, `transparentTitlebar`, `windowCapabilities`                  |
-| Layout chrome                      | `web/src/chrome.css`                                                | `--titlebar-h: 36px`, style bar, drag, inset overlay                      |
-| Tombol + judul                     | `web/src/components/TitleBar.tsx`                                   | Sidebar, Focus, Chat, Settings, judul, minimize/close                     |
-| Area drag sekunder                 | `web/src/components/TabStrip.tsx` (`[data-tabbar-drag]`)            | `onPointerDown` -> `useTitlebarDrag()` (drag + klik ganda maximize)       |
+| Bagian                             | Berkas                                                               | Catatan                                                                   |
+| ---------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| Kebijakan gaya title bar (murni)   | `src/desktop/window-chrome.ts`                                       | `resolveWindowChrome()`, `envFlagEnabled()`                               |
+| Penerapan ke konstruktor + binding | `src/desktop/window.ts`                                              | `frameless`, `transparentTitlebar`, `windowCapabilities`                  |
+| Layout chrome                      | `web/src/chrome.css`                                                 | `--titlebar-h: 36px`, style bar, drag, inset overlay                      |
+| Tombol + judul                     | `web/src/components/TitleBar.tsx`                                    | Sidebar, Focus, Chat, Settings, judul, minimize/close                     |
+| Area drag sekunder                 | `web/src/components/TabStrip.tsx` (`[data-tabbar-drag]`)             | `onPointerDown` -> `useTitlebarDrag()` (drag + klik ganda maximize)       |
 | Gestur area drag (murni)           | `web/src/lib/window-gesture.ts` + `web/src/hooks/useTitlebarDrag.ts` | aturan klik ganda & ambang drag (murni, ada test-nya)                     |
-| Bus                                | `web/src/lib/chrome.ts`                                             | State + perintah (`toggle-chat` / `layout` / `sidebar` / `open-settings`) |
-| Klien kapabilitas                  | `web/src/lib/window-controls.ts`                                    | `readWindowCapabilities()`, `runWindowAction()`                           |
+| Bus                                | `web/src/lib/chrome.ts`                                              | State + perintah (`toggle-chat` / `layout` / `sidebar` / `open-settings`) |
+| Klien kapabilitas                  | `web/src/lib/window-controls.ts`                                     | `readWindowCapabilities()`, `runWindowAction()`                           |
 
 `TitleBar` memasang `html[data-titlebar="frameless|overlay|native"]` dan - hanya untuk gaya
 `frameless` - `html[data-frameless="1"]`. Atribut itu yang dipakai CSS untuk inset traffic light
@@ -124,9 +124,10 @@ terdokumentasi untuk webview Deno, sehingga drag dikerjakan eksplisit lewat bind
 Satu implementasi dipakai bersama oleh `TitleBar` (seluruh `<header class="app-titlebar">`) dan
 `TabStrip` (`[data-tabbar-drag]`) lewat hook `web/src/hooks/useTitlebarDrag.ts`:
 
-1. `pointerdown` di area drag -> sampel `{ screenX, screenY }` disimpan; `windowDrag({ phase:
-   "start", screenX, screenY })` **hanya** dikirim setelah pointer bergerak lebih dari 3 px
-   (`DRAG_START_PX`),
+1. `pointerdown` di area drag -> sampel `{ screenX, screenY }` disimpan;
+   `windowDrag({ phase:
+   "start", screenX, screenY })` **hanya** dikirim setelah pointer bergerak
+   lebih dari 3 px (`DRAG_START_PX`),
 2. `pointermove` -> `windowDrag({ phase: "move", screenX, screenY })`; Deno menghitung
    `posisi_awal + (kursor - kursor_awal)` lalu `setPosition()`,
 3. `pointerup` / `pointercancel` -> `windowDrag({ phase: "end" })`.
@@ -177,20 +178,28 @@ Diverifikasi ada: `show()`, `hide()`, `focus()`, `close()`, `reload()`, `isClose
 ### Window diparkir / disembunyikan (BG-2, BG-4)
 
 Menutup window saat masih ada run chat berjalan tidak mematikan proses: `parkWindow()` (minimize,
-fallback `hide()`) dan `backgroundWindow()` (`hide()` ke tray) melaporkan
-`setWindowHidden(true)` ke `src/server/chat/background.ts`, sedangkan `showWindow()` (menu tray, dock
-reopen, dan `POST /api/instance/open-window` lewat `showMainWindow()`) melaporkan
-`setWindowHidden(false)`. Laporan itu yang dibaca `isWindowHidden()` /
-`shouldNotifyRunEnd()` untuk memutuskan apakah notifikasi akhir run chat dikirim — detail di
-`docs/features/background-runs.md` (BG-4).
+fallback `hide()`) dan `backgroundWindow()` (`hide()` ke tray) melaporkan `setWindowHidden(true)` ke
+`src/server/chat/background.ts`, sedangkan `showWindow()` (menu tray, dock reopen, dan
+`POST /api/instance/open-window` lewat `showMainWindow()`) melaporkan `setWindowHidden(false)`.
+Laporan itu yang dibaca `isWindowHidden()` / `shouldNotifyRunEnd()` untuk memutuskan apakah
+notifikasi akhir run chat dikirim — detail di `docs/features/background-runs.md` (BG-4).
 
 Tray dibuat lewat `Deno.Tray` (dijaga `typeof` + `try/catch`; `trayId === 0` = backend tanpa status
-area, ikon gagal dibaca = tray dianggap tidak ada) dengan menu **Show window**,
-**Running sessions (n)**, **Cancel all runs** (`cancelAllChatRuns()`), **Quit** (`Deno.exit(0)`).
-Tray disiapkan malas — hanya saat mode `chat_background_mode=background` benar-benar dipakai — dan
-tanpa tray mode `background` jatuh ke `parkWindow()` supaya tidak pernah ada proses tanpa window yang
-bisa dipulihkan. Selama window tersembunyi, `setInterval` 30 detik menyegarkan menu tray sekaligus
+area, ikon gagal dibaca = tray dianggap tidak ada) dengan menu **Show window**, **Running sessions
+(n)**, **Cancel all runs** (`cancelAllChatRuns()`), **Quit** (`Deno.exit(0)`). Tray disiapkan malas
+— hanya saat mode `chat_background_mode=background` benar-benar dipakai — dan tanpa tray mode
+`background` jatuh ke `parkWindow()` supaya tidak pernah ada proses tanpa window yang bisa
+dipulihkan. Selama window tersembunyi, `setInterval` 30 detik menyegarkan menu tray sekaligus
 menjaga runtime tetap hidup.
+
+Sejak BG-7 tray yang sama juga dipakai **daemon headless**: `ensureDaemonTray()` memasangnya di
+proses tanpa window, dan `ensureTrayFor()` menjaga satu tray per proses (pemanggil pertama
+menentukan handler menunya). Di daemon menu **Show window** men-spawn thin client, bukan memanggil
+`showWindow()`, karena daemon tidak boleh punya window — detail di
+[background-runs.md](background-runs.md#tray-daemon-bg-7). Launcher-nya (`spawnDetachedThinClient()`
+di `src/core/daemon.ts`) **disuntik** dari `main.ts` lewat `setThinClientLauncher()`: berkas ini
+tidak boleh meng-import `core/daemon.ts` (lihat
+[Kendala type-check](#kendala-type-check-deno-check---desktop)).
 
 ## Judul window
 
@@ -272,10 +281,11 @@ Aturan yang relevan untuk `src/desktop/window.ts`:
 Dua kegagalan yang mudah terulang di berkas ini. Keduanya **tidak terlihat** oleh `deno test` biasa,
 karena `Deno.BrowserWindow` tidak ada di runtime test:
 
-| Gejala                                                                | Sebab                                                                                                                                        | Perbaikan                                                                                 |
-| --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `TS2322: Type 'Timeout' is not assignable to type 'number'`           | `setTimeout` mengembalikan `number` pada type lib Deno, tetapi `Timeout` bila type lib lain (mis. dependency ber-`@types/node`) ikut termuat | handle timer ditulis `ReturnType<typeof setTimeout>` (`type TimerHandle`), bukan `number` |
-| `TS2345: Type 'boolean' is not assignable to type 'Promise<unknown>'` | `win.bind()` bertipe `(this: BrowserWindow, ...args: any[]) => Promise<unknown>`; handler yang mengembalikan nilai primitif ditolak          | jadikan handler `async` (atau bungkus `Promise.resolve(...)`)                             |
+| Gejala                                                                                          | Sebab                                                                                                                                                               | Perbaikan                                                                                                  |
+| ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `TS2322: Type 'Timeout' is not assignable to type 'number'`                                     | `setTimeout` mengembalikan `number` pada type lib Deno, tetapi `Timeout` bila type lib lain (mis. dependency ber-`@types/node`) ikut termuat                        | handle timer ditulis `ReturnType<typeof setTimeout>` (`type TimerHandle`), bukan `number`                  |
+| `TS2345: Type 'boolean' is not assignable to type 'Promise<unknown>'`                           | `win.bind()` bertipe `(this: BrowserWindow, ...args: any[]) => Promise<unknown>`; handler yang mengembalikan nilai primitif ditolak                                 | jadikan handler `async` (atau bungkus `Promise.resolve(...)`)                                              |
+| `TS2694`/`TS2339: Namespace 'Deno' has no exported member 'BrowserWindow'` (31 error sekaligus) | `src/desktop/window.ts` meng-import `../core/daemon.ts`; modul itu menarik `node:url` sehingga namespace `Deno` yang dipakai graf `main.ts` kehilangan tipe desktop | jangan import `core/daemon.ts` di `window.ts`: suntik fungsinya (`setThinClientLauncher()` dari `main.ts`) |
 
 Penjaganya `test/desktop-window.test.ts`: membaca sumber `window.ts` dan gagal bila pola lama
 kembali (handle timer `number`, handler `bind` mengembalikan boolean literal,

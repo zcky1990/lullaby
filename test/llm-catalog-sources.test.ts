@@ -305,7 +305,9 @@ Deno.test("sumber katalog: snapshot & cache dipisah per sumber", async () => {
   equal(modelsdev.sourceId, "modelsdev");
   equal(modelsdev.source, "network");
   equal(modelsdev.providers.length, 2);
-  ok(stores.modelsdev.value?.includes("anthropic"));
+  // `equal(stores.modelsdev.value, null)` di atas mempersempit tipe properti itu jadi `null`,
+  // sehingga akses berikutnya jadi `never` saat type-check; baca ulang lewat tipe aslinya.
+  ok((stores.modelsdev.value as string | null)?.includes("anthropic"));
   ok(stores.openrouter.value?.includes("claude-sonnet-4.5"), "snapshot OpenRouter tidak tertimpa");
 
   // Cache memori per sumber: panggilan kedua tidak menyentuh jaringan.

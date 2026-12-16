@@ -532,8 +532,27 @@ function parkWindow(win: Deno.BrowserWindow): boolean {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Tray icon (BG-2)                                                            */
+/* Tray icon (BG-2) + tray daemon (BG-7)                                       */
 /* -------------------------------------------------------------------------- */
+
+/** Handler menu tray; dipisah dari window supaya daemon bisa memakai tray yang sama. */
+type TrayAction = (id?: string) => void;
+
+/**
+ * Launcher thin client (BG-7), disuntik `main.ts` lewat `setThinClientLauncher()`.
+ *
+ * Sengaja **tidak** di-import langsung dari `../core/daemon.ts`: modul itu
+ * menarik `node:url`, dan begitu masuk graf berkas ini `deno check --desktop`
+ * kehilangan tipe `Deno.BrowserWindow` (31 error `TS2694`/`TS2339`). Entrypoint
+ * sudah memuat keduanya, jadi launcher cukup disuntik dari sana.
+ */
+export type ThinClientLauncher = () => { pid: number | null; error?: string };
+
+let thinClientLauncher: ThinClientLauncher | null = null;
+
+export function setThinClientLauncher(launcher: ThinClientLauncher): void {
+  thinClientLauncher = launcher;
+}
 
 let tray: TrayApi | null = null;
 let trayCreating: Promise<TrayApi | null> | null = null;
@@ -595,7 +614,7 @@ function refreshTrayMenu(): void {
   }
 }
 
-async function createTray(win: Deno.BrowserWindow): Promise<TrayApi | null> {
+async function createTray(action: TrayAction): Promise<TrayApi | null> {
   const Ctor = trayConstructor();
   if (!Ctor) return null;
   try {
@@ -615,7 +634,7 @@ async function createTray(win: Deno.BrowserWindow): Promise<TrayApi | null> {
     created.setTooltip?.(APP_NAME);
     created.setMenu?.(trayMenuItems());
     created.addEventListener?.("menuclick", (event) => {
-      handleTrayMenuAction(win, event?.detail?.id);
+      action(event?.detail?.id);
     });
     tray = created;
     return created;
@@ -624,15 +643,20 @@ async function createTray(win: Deno.BrowserWindow): Promise<TrayApi | null> {
   }
 }
 
-/** Tray dibuat malas: hanya saat mode `background` benar-benar dipakai. */
-function ensureTray(win: Deno.BrowserWindow): Promise<TrayApi | null> {
+/** Satu tray per proses: pemanggil pertama menentukan handler menunya. */
+function ensureTrayFor(action: TrayAction): Promise<TrayApi | null> {
   if (tray) return Promise.resolve(tray);
   if (!trayCreating) {
-    trayCreating = createTray(win).catch(() => null).finally(() => {
+    trayCreating = createTray(action).catch(() => null).finally(() => {
       trayCreating = null;
     });
   }
   return trayCreating;
+}
+
+/** Tray dibuat malas: hanya saat mode `background` benar-benar dipakai. */
+function ensureTray(win: Deno.BrowserWindow): Promise<TrayApi | null> {
+  return ensureTrayFor((id) => handleTrayMenuAction(win, id));
 }
 
 function handleTrayMenuAction(win: Deno.BrowserWindow, id?: string): void {
@@ -651,6 +675,79 @@ function handleTrayMenuAction(win: Deno.BrowserWindow, id?: string): void {
     default:
       break;
   }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Tray daemon headless (BG-7)                                                 */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Buka window thin client untuk daemon ini.
+ *
+ * Daemon tidak boleh membuat window sendiri (`createMainWindow()` /
+ * `createSecondaryWindow()` menolak di mode daemon), jadi window dibuka sebagai
+ * proses terpisah (launcher dari `core/daemon.ts`, disuntik lewat
+ * `setThinClientLauncher()`) yang menemukan daemon hidup di
+ * `instance.json` lalu menempel ke `http://127.0.0.1:<port>` miliknya.
+ */
+function openThinClientWindow(): boolean {
+  const launch = thinClientLauncher;
+  if (!launch) {
+    console.error("launcher thin client belum disuntik (setThinClientLauncher)");
+    return false;
+  }
+  const spawned = launch();
+  if (spawned.pid === null) {
+    console.error("gagal membuka window thin client", { error: spawned.error });
+    return false;
+  }
+  console.log("thin client di-spawn dari tray daemon", { pid: spawned.pid });
+  return true;
+}
+
+/**
+ * Menu tray daemon: **Show window** men-spawn thin client (bukan `showWindow`;
+ * daemon tidak punya window), **Quit** mematikan proses daemon lewat
+ * `forceProcessExit()` (sekaligus menghapus `instance.json`).
+ */
+function handleDaemonTrayAction(id?: string): void {
+  switch (id) {
+    case "show":
+    case "sessions":
+      openThinClientWindow();
+      break;
+    case "cancel":
+      cancelAllChatRuns();
+      refreshTrayMenu();
+      break;
+    case "quit":
+      forceProcessExit();
+      break;
+    default:
+      break;
+  }
+}
+
+/**
+ * BG-7: tray untuk daemon headless — tanpa window, tray adalah satu-satunya
+ * indikator visual daemon.
+ *
+ * Best-effort seperti tray mode `background`: `Deno.Tray` tidak ada, `trayId`
+ * 0 (backend tanpa status area), atau ikon gagal dibaca → `false`, dan daemon
+ * tetap hidup tanpa tray (matikan lewat `POST /api/instance/shutdown`).
+ */
+export function ensureDaemonTray(): Promise<boolean> {
+  if (!daemonMode) return Promise.resolve(false);
+  return ensureTrayFor(handleDaemonTrayAction).then((created) => {
+    if (!created) {
+      console.warn("tray daemon tidak tersedia: daemon jalan tanpa indikator visual");
+      return false;
+    }
+    // Jumlah run di menu tray harus ikut segar; timer ini juga menahan event
+    // loop tetap hidup (sama seperti mode `background`).
+    startBackgroundKeepAlive();
+    return true;
+  });
 }
 
 /** Tampilkan window yang disembunyikan/di-minimize (menu tray, dock reopen). */

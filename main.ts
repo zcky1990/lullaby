@@ -6,6 +6,7 @@ import {
   instanceUrl,
   parseSpawnDaemonFlag,
   spawnDetachedDaemon,
+  spawnDetachedThinClient,
   startDaemonKeepAlive,
 } from "./src/core/daemon.ts";
 import {
@@ -21,14 +22,16 @@ import { setAppAddress } from "./src/server/api-client/send.ts";
 import {
   createMainWindow,
   createSecondaryWindow,
+  ensureDaemonTray,
   forceProcessExit,
   requestAppClose,
   setDaemonMode,
   setInstanceOwner,
+  setThinClientLauncher,
   showMainWindow,
 } from "./src/desktop/window.ts";
 import { isAuthorized, json } from "./src/server/http.ts";
-import { activeChatRunCount } from "./src/server/chat/background.ts";
+import { activeChatRunCount, setWindowHidden } from "./src/server/chat/background.ts";
 import { appToken } from "./src/server/session.ts";
 import { handleAppTerminalRequest } from "./src/server/routes/app-terminal.ts";
 import { handleBackupRequest } from "./src/server/routes/backup.ts";
@@ -65,9 +68,18 @@ const SPAWN_DAEMON = parseSpawnDaemonFlag(Deno.args);
 
 if (DAEMON) {
   setDaemonMode(true);
+  // BG-7: tray daemon butuh cara membuka window, dan proses daemon tidak boleh
+  // membuat window sendiri — launcher thin client disuntik dari sini (bukan
+  // di-import di `desktop/window.ts`: itu menghapus tipe `Deno.BrowserWindow`
+  // dari `deno check --desktop`).
+  setThinClientLauncher(spawnDetachedThinClient);
   // BG-5: proses di-spawn `detached`, jadi stdout induknya hilang — log wajib
   // masuk berkas (`<appData>/daemon.log`) sebelum apa pun dicetak.
   installDaemonLog();
+  // BG-7: daemon tidak pernah punya window terlihat, jadi notifikasi akhir run
+  // (BG-4, `shouldNotifyRunEnd()`) selalu dikirim — sama seperti window yang
+  // disembunyikan ke tray.
+  setWindowHidden(true);
   console.log(`Lullaby daemon start (pid ${Deno.pid})`);
 }
 
@@ -293,7 +305,12 @@ if (server.addr.transport === "tcp") {
   writeInstanceFile(info);
   // BG-5: daemon tidak punya window/tray yang menjaga runtime tetap hidup;
   // timer keepalive menahan event loop sekaligus memulihkan `instance.json`.
-  if (DAEMON) startDaemonKeepAlive(info);
+  // BG-7: tray daemon (Show window / Cancel all runs / Quit) dipasang di sini —
+  // best-effort: tanpa `Deno.Tray` daemon tetap hidup tanpa indikator visual.
+  if (DAEMON) {
+    startDaemonKeepAlive(info);
+    void ensureDaemonTray();
+  }
 }
 bootstrapBackground();
 

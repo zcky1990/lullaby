@@ -69,18 +69,28 @@ export function daemonRequested(args: readonly string[], env?: string | null): b
 }
 
 /**
- * Argumen `Deno.Command` untuk menjalankan daemon.
+ * Argumen `Deno.Command` untuk **thin client**: proses window yang menempel ke
+ * instance yang sudah hidup (BG-7, dipakai menu tray daemon "Show window").
  *
  * - Binary desktop (`Lullaby`, `lullaby.exe`): entrypoint tertanam di binary,
- *   jadi cukup `["--daemon"]`.
+ *   jadi tanpa argumen (`[]`) — window terbuka seperti aplikasi biasa lalu
+ *   menemukan daemon hidup dan menjadi thin client (`main.ts`).
  * - Dev (`deno run main.ts`): `Deno.execPath()` adalah binary `deno`, sehingga
  *   skrip utama + izinnya harus disebut ulang.
  */
-export function daemonSpawnArgs(execPath: string, mainModule: string): string[] {
+export function thinClientSpawnArgs(execPath: string, mainModule: string): string[] {
   const base = execPath.split(/[\\/]/).pop() ?? execPath;
-  if (!/^deno(\.exe)?$/i.test(base)) return [DAEMON_FLAG];
+  if (!/^deno(\.exe)?$/i.test(base)) return [];
   const script = mainModule.startsWith("file:") ? fileURLToPath(mainModule) : mainModule;
-  return ["run", "-A", script, DAEMON_FLAG];
+  return ["run", "-A", script];
+}
+
+/**
+ * Argumen `Deno.Command` untuk menjalankan daemon = argumen thin client +
+ * `--daemon` (satu sumber, supaya keduanya tidak pernah berbeda soal entrypoint).
+ */
+export function daemonSpawnArgs(execPath: string, mainModule: string): string[] {
+  return [...thinClientSpawnArgs(execPath, mainModule), DAEMON_FLAG];
 }
 
 export interface DaemonSpawnResult {
@@ -108,15 +118,11 @@ function rotateLog(path: string): void {
 }
 
 /**
- * Spawn daemon detached:
- * `new Deno.Command(Deno.execPath(), { args: ["--daemon"], detached: true })`.
- *
- * stdout/stderr `null` karena induknya langsung keluar; daemon menulis lognya
- * sendiri ke `<appData>/daemon.log` lewat `installDaemonLog()`.
+ * Spawn proses detached (induk langsung keluar): stdin/stdout/stderr `null`
+ * karena tidak ada yang membaca keluarannya.
  */
-export function spawnDetachedDaemon(options: { args?: string[] } = {}): DaemonSpawnResult {
+function spawnDetached(args: string[]): DaemonSpawnResult {
   try {
-    const args = options.args ?? daemonSpawnArgs(Deno.execPath(), Deno.mainModule);
     const child = new Deno.Command(Deno.execPath(), {
       args,
       stdin: "null",
@@ -129,6 +135,28 @@ export function spawnDetachedDaemon(options: { args?: string[] } = {}): DaemonSp
   } catch (error) {
     return { pid: null, error: (error as Error).message };
   }
+}
+
+/**
+ * Spawn daemon detached:
+ * `new Deno.Command(Deno.execPath(), { args: ["--daemon"], detached: true })`.
+ *
+ * stdout/stderr `null` karena induknya langsung keluar; daemon menulis lognya
+ * sendiri ke `<appData>/daemon.log` lewat `installDaemonLog()`.
+ */
+export function spawnDetachedDaemon(options: { args?: string[] } = {}): DaemonSpawnResult {
+  return spawnDetached(options.args ?? daemonSpawnArgs(Deno.execPath(), Deno.mainModule));
+}
+
+/**
+ * BG-7: buka window thin client dari proses daemon (menu tray "Show window").
+ *
+ * Daemon tidak boleh membuat window sendiri (`createMainWindow()` /
+ * `createSecondaryWindow()` menolak di mode daemon), jadi window dibuka sebagai
+ * proses terpisah yang menempel ke `http://127.0.0.1:<port>` milik daemon.
+ */
+export function spawnDetachedThinClient(options: { args?: string[] } = {}): DaemonSpawnResult {
+  return spawnDetached(options.args ?? thinClientSpawnArgs(Deno.execPath(), Deno.mainModule));
 }
 
 function formatLogArg(value: unknown): string {
