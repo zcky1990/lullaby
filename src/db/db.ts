@@ -224,6 +224,8 @@ CREATE TABLE IF NOT EXISTS local_tickets (
   type        TEXT NOT NULL DEFAULT 'Task',
   assignee    TEXT,
   labels      TEXT NOT NULL DEFAULT '[]',
+  parent_id   TEXT,
+  depends_on  TEXT NOT NULL DEFAULT '[]',
   jira_key    TEXT,
   sync_status TEXT NOT NULL DEFAULT 'local',
   sync_error  TEXT,
@@ -281,6 +283,8 @@ function migrate(db: DatabaseSync): void {
     "sync_target TEXT NOT NULL DEFAULT 'docmost'",
   );
   ensureColumn(db, "local_tickets", "sync_provider", "sync_provider TEXT");
+  ensureColumn(db, "local_tickets", "parent_id", "parent_id TEXT");
+  ensureColumn(db, "local_tickets", "depends_on", "depends_on TEXT NOT NULL DEFAULT '[]'");
 
   try {
     db.exec(`
@@ -834,6 +838,8 @@ export interface LocalTicketRow {
   type: string;
   assignee: string | null;
   labels: string;
+  parent_id: string | null;
+  depends_on: string;
   jira_key: string | null;
   sync_provider: string | null;
   sync_status: string;
@@ -851,6 +857,8 @@ export interface LocalTicketInput {
   type?: string;
   assignee?: string;
   labels?: string[];
+  parentId?: string | null;
+  dependsOn?: string[];
 }
 
 export async function createLocalTicket(
@@ -860,8 +868,8 @@ export async function createLocalTicket(
   const db = await getDb();
   const id = crypto.randomUUID();
   db.prepare(
-    "INSERT INTO local_tickets (id, project_id, title, description, status, priority, type, assignee, labels) " +
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO local_tickets (id, project_id, title, description, status, priority, type, assignee, labels, parent_id, depends_on) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
   ).run(
     id,
     projectId,
@@ -872,6 +880,8 @@ export async function createLocalTicket(
     input.type ?? "Task",
     input.assignee ?? null,
     JSON.stringify(input.labels ?? []),
+    input.parentId ?? null,
+    JSON.stringify(input.dependsOn ?? []),
   );
   return (await getLocalTicket(id))!;
 }
@@ -899,6 +909,8 @@ export interface LocalTicketPatch {
   type?: string;
   assignee?: string | null;
   labels?: string[];
+  parentId?: string | null;
+  dependsOn?: string[];
 }
 
 export async function updateLocalTicket(
@@ -910,7 +922,7 @@ export async function updateLocalTicket(
   if (!existing) return null;
   db.prepare(
     "UPDATE local_tickets SET title = ?, description = ?, status = ?, priority = ?, type = ?, " +
-      "assignee = ?, labels = ?, updated_at = datetime('now') WHERE id = ?",
+      "assignee = ?, labels = ?, parent_id = ?, depends_on = ?, updated_at = datetime('now') WHERE id = ?",
   ).run(
     patch.title ?? existing.title,
     patch.description === undefined ? existing.description : sanitizeHtml(patch.description),
@@ -919,6 +931,8 @@ export async function updateLocalTicket(
     patch.type ?? existing.type,
     patch.assignee === undefined ? existing.assignee : patch.assignee,
     patch.labels ? JSON.stringify(patch.labels) : existing.labels,
+    patch.parentId === undefined ? existing.parent_id : patch.parentId,
+    patch.dependsOn ? JSON.stringify(patch.dependsOn) : existing.depends_on,
     id,
   );
   return await getLocalTicket(id);
@@ -927,6 +941,71 @@ export async function updateLocalTicket(
 export async function deleteLocalTicket(id: string): Promise<void> {
   const db = await getDb();
   db.prepare("DELETE FROM local_tickets WHERE id = ?").run(id);
+}
+
+export interface LocalTicketBatchItem extends LocalTicketInput {
+  /** Referensi sementara di dalam batch (mis. "T1") untuk parentRef/dependsOnRefs. */
+  ref?: string;
+  parentRef?: string | null;
+  dependsOnRefs?: string[];
+}
+
+/**
+ * PROD-8: buat banyak tiket sekaligus (breakdown PRD → epic/story).
+ *
+ * Satu transaksi: bila satu baris gagal, seluruh batch di-rollback sehingga
+ * tidak ada tiket setengah jadi. `parentRef`/`dependsOnRefs` menunjuk `ref`
+ * item lain di batch yang sama (di-resolve ke UUID hasil generate di sini).
+ */
+export async function createLocalTicketsBatch(
+  projectId: string,
+  items: LocalTicketBatchItem[],
+): Promise<LocalTicketRow[]> {
+  const db = await getDb();
+  const ids: string[] = [];
+  const idByRef = new Map<string, string>();
+  items.forEach((item, index) => {
+    const id = crypto.randomUUID();
+    ids.push(id);
+    idByRef.set(item.ref?.trim() || `T${index + 1}`, id);
+  });
+  withTransaction(db, () => {
+    items.forEach((item, index) => {
+      const id = ids[index];
+      const parentId = item.parentRef ? idByRef.get(item.parentRef.trim()) ?? null : null;
+      if (item.parentRef && !parentId) {
+        throw new Error(`Parent "${item.parentRef}" tidak ada di batch.`);
+      }
+      const dependsOn: string[] = [];
+      for (const ref of item.dependsOnRefs ?? []) {
+        const target = idByRef.get(String(ref).trim());
+        if (!target) throw new Error(`Dependensi "${ref}" tidak ada di batch.`);
+        if (target !== id && !dependsOn.includes(target)) dependsOn.push(target);
+      }
+      db.prepare(
+        "INSERT INTO local_tickets (id, project_id, title, description, status, priority, type, " +
+          "assignee, labels, parent_id, depends_on) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      ).run(
+        id,
+        projectId,
+        item.title,
+        sanitizeHtml(item.description ?? ""),
+        item.status ?? "Backlog",
+        item.priority ?? null,
+        item.type ?? "Task",
+        item.assignee ?? null,
+        JSON.stringify(item.labels ?? []),
+        parentId,
+        JSON.stringify(dependsOn),
+      );
+    });
+  });
+  const created: LocalTicketRow[] = [];
+  for (const id of ids) {
+    const row = await getLocalTicket(id);
+    if (row) created.push(row);
+  }
+  return created;
 }
 
 export async function markLocalTicketSynced(

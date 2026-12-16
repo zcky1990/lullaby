@@ -11,6 +11,8 @@ import { handleGitFileViewRequest } from "./src/server/routes/git-file-view.ts";
 import { handleLlmCatalogRequest } from "./src/server/routes/llm-catalog.ts";
 import { handlePreviewRequest } from "./src/server/routes/preview.ts";
 import { handleReportsRequest } from "./src/server/routes/reports.ts";
+import { handleTicketGraphRequest } from "./src/server/routes/ticket-graph.ts";
+import { handleTemplatesRequest } from "./src/server/templates.ts";
 import { handleTerminalRequest } from "./src/server/routes/terminal.ts";
 import { handleRequest as handleCoreRequest } from "./src/server/router.ts";
 
@@ -66,6 +68,13 @@ const server = Deno.serve(
     //
     // GITHUB-PR (PROD-4): `/api/projects/:id/github/pull-request` — buat PR dari
     // tombol "Buat PR" (tab Git + tab Review) dan baca status/checks PR.
+    //
+    // TEMPLATES (PROD-7): `GET /api/templates` + `POST /api/projects/from-template`
+    // (juga `POST /api/projects` yang membawa `templateId`).
+    //
+    // TICKET-GRAPH (PROD-8): `GET /api/projects/:id/ticket-graph` (node/edge
+    // dependensi + jalur kritis) dan `POST /api/projects/:id/ticket-breakdown`
+    // (PRD → epic/story dalam satu batch transaksional).
     return (await handleChatRunRequest(req)) ??
       (await handleChatReviewRequest(req)) ??
       (await handleDocStudioRequest(req)) ??
@@ -77,6 +86,8 @@ const server = Deno.serve(
       (await handlePreviewRequest(req)) ??
       (await handleLlmCatalogRequest(req)) ??
       (await handleReportsRequest(req)) ??
+      (await handleTicketGraphRequest(req)) ??
+      (await handleTemplatesRequest(req)) ??
       await handleCoreRequest(req);
   },
 );

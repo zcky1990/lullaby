@@ -1,0 +1,13 @@
+{
+  "name": "Starter Project",
+  "description": "Kerangka awal: README, satu workflow starter, satu skill, dan role Developer + Reviewer.",
+  "version": "1.0.0",
+  "integrations": [],
+  "workflows": ["hello.yaml"],
+  "skills": ["project-guide.md"],
+  "role": {
+    "name": "Developer",
+    "description": "Role default untuk project baru",
+    "persona": "Kamu developer yang teliti. Baca file sebelum mengubah, jelaskan perubahan singkat, dan jalankan test setelah edit."
+  }
+}

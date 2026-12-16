@@ -410,6 +410,8 @@ export interface TicketSummary {
   url: string;
   source?: TicketSource;
   localId?: string;
+  parentId?: string | null;
+  dependsOn?: string[];
   syncStatus?: "local" | "synced" | "error";
   syncProvider?: TicketProvider | string;
   syncError?: string;
@@ -430,6 +432,8 @@ export interface TicketDetail {
   url: string;
   source?: TicketSource;
   localId?: string;
+  parentId?: string | null;
+  dependsOn?: string[];
   syncStatus?: "local" | "synced" | "error";
   syncProvider?: TicketProvider | string;
   syncError?: string;
@@ -443,6 +447,36 @@ export interface LocalTicketPayload {
   type?: string;
   assignee?: string;
   labels?: string[];
+  parentId?: string | null;
+  dependsOn?: string[];
+}
+
+/** PROD-8: graf dependensi tiket (node = tiket, edge = dependsOn). */
+export interface TicketGraphResponse {
+  nodes: Array<{
+    id: string;
+    key: string;
+    title: string;
+    status?: string;
+    type?: string;
+    priority?: string | null;
+    parentId?: string | null;
+    dependsOn: string[];
+    /** true = tiket ini memblokir tiket lain yang belum selesai. */
+    blocking: boolean;
+    /** true = bagian dari jalur kritis. */
+    critical: boolean;
+  }>;
+  edges: Array<{ from: string; to: string; critical: boolean }>;
+  order: string[];
+  criticalPath: string[];
+  cycle: string[] | null;
+}
+
+/** PROD-8: hasil breakdown PRD → epic/story (satu batch, rollback bila gagal). */
+export interface TicketBreakdownResult {
+  tickets: Array<{ id: string; key: string; title: string; type?: string; parentId?: string | null; dependsOn?: string[] }>;
+  message: string;
 }
 
 export type ChatMode = "plan" | "build";
@@ -909,6 +943,16 @@ export const api = {
     request<{ tickets: CreatedTicket[]; message: string }>(
       `/api/projects/${projectId}/generate-tickets`,
       jsonInit("POST", payload),
+    ),
+  ticketGraph: (projectId: string) =>
+    request<TicketGraphResponse>(`/api/projects/${projectId}/ticket-graph`),
+  breakdownTickets: (
+    projectId: string,
+    payload: { documentPath?: string; content?: string; title?: string; providerId?: string },
+  ) =>
+    request<TicketBreakdownResult>(
+      `/api/projects/${projectId}/ticket-breakdown`,
+      jsonInit("POST", payload, { timeoutMs: 240_000 }),
     ),
   getTicket: (projectId: string, key: string, source?: TicketProvider) =>
     request<{ ticket: TicketDetail }>(

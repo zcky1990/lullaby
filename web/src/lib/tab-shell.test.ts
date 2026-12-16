@@ -14,10 +14,13 @@ const ALL_KINDS: TabKind[] = [
   "global",
   "document",
   "file",
+  // PREVIEW-09: tab browser (iframe/gambar) jenis tab tersendiri.
+  "preview",
   "review",
   "git",
   "workflow",
   "workflow-docs",
+  "api",
   "cron",
   "cron-docs",
 ];
@@ -31,6 +34,10 @@ describe("ikon tab", () => {
 
   it("workspace dan file memakai ikon berbeda", () => {
     expect(tabIcon("workspace")).not.toBe(tabIcon("file"));
+  });
+
+  it("preview tidak memakai ikon file (supaya mudah dibedakan di strip)", () => {
+    expect(tabIcon("preview")).not.toBe(tabIcon("file"));
   });
 });
 
@@ -46,6 +53,11 @@ describe("kelas konten tab", () => {
       expect(tabContentClass(kind), kind).toContain("overflow-hidden");
       expect(tabContentClass(kind), kind).not.toContain("p-6");
     }
+  });
+
+  it("tab preview mengisi penuh area (tanpa padding shell)", () => {
+    expect(isFramedTabKind("preview")).toBe(true);
+    expect(tabContentClass("preview")).toBe("min-h-0 min-w-0 flex-1 overflow-hidden");
   });
 
   it("tanpa tab aktif tetap memakai scroll shell", () => {

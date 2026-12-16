@@ -40,7 +40,7 @@ Implementasi Gelombang 1: [`../features/reports.md`](../features/reports.md).
 | PROD-6 | **Provider tiket Linear** (GraphQL) digabung ke `GET /tickets` + sync | M | ⬜ Backlog |
 | PROD-7 | **Template project** (workspace + integrasi + workflow + skills + role) | M | ⬜ Backlog |
 | PROD-8 | **PRD → epic breakdown** (`parent_id`/`depends_on` + grafik dependensi React Flow) | L | ⬜ Backlog |
-| PROD-9 | **Release checklist agent** (changelog dari git log, version bump, tag, notifikasi) | M | ⬜ Backlog |
+| PROD-9 | **Release checklist agent** (changelog dari git log, version bump, tag, notifikasi) | M | ✅ Selesai — `.workflows/release-checklist.yaml` + `src/server/workflow/release.ts` (docs/features/release-checklist.md) |
 
 ## Urutan yang disarankan
 
@@ -56,7 +56,7 @@ flowchart LR
 ```
 
 Timeline dikerjakan sebelum sleep report karena keduanya memakai data yang sama. Alur PR dikerjakan
-sebelum automation penuh dan release checklist karena keduanya bergantung pada `createPullRequest`.
+sebelum automation penuh karena automation bergantung pada `createPullRequest`.
 
 ## Housekeeping backlog
 

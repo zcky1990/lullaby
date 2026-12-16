@@ -4,6 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PanelHeader } from "@/components/PanelHeader";
+import { ProjectTemplateDialog } from "@/components/ProjectTemplateDialog";
 import { canPickDirectory, chooseWorkspaceDirectory } from "@/lib/bindings";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -13,7 +14,14 @@ interface Props {
   projects: Project[];
   currentId: string | null;
   onSelect: (id: string) => void;
-  onCreate: (input: { name: string; workspacePath?: string }) => Promise<void>;
+  /**
+   * `templateId` opsional (PROD-7): dialog template memakainya supaya project
+   * dibuat lewat template tanpa menambah prop baru di `App.tsx` — `templateId`
+   * ikut terkirim ke `POST /api/projects` dan ditangani handler template.
+   */
+  onCreate: (
+    input: { name: string; workspacePath?: string; templateId?: string },
+  ) => Promise<void>;
   onRename: (id: string, name: string) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
 }
@@ -34,6 +42,7 @@ export function WorkspacePanel({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftName, setDraftName] = useState("");
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [templateOpen, setTemplateOpen] = useState(false);
   const pickable = canPickDirectory();
 
   const create = async () => {
@@ -142,6 +151,14 @@ export function WorkspacePanel({
         >
           <Plus />
           {t("explorer.workspace.createProject")}
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => setTemplateOpen(true)}
+          className="w-full"
+        >
+          {t("explorer.workspace.fromTemplate")}
         </Button>
       </div>
 
@@ -259,6 +276,12 @@ export function WorkspacePanel({
           </div>
         ))}
       </div>
+
+      <ProjectTemplateDialog
+        open={templateOpen}
+        onOpenChange={setTemplateOpen}
+        onCreate={onCreate}
+      />
     </>
   );
 }

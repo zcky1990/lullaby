@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { ExternalLink, GripVertical, Inbox } from "lucide-react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { ExternalLink, GitBranch, GripVertical, Inbox, LayoutGrid } from "lucide-react";
 import {
   Kanban,
   KanbanBoard,
@@ -10,6 +10,8 @@ import {
   KanbanOverlay,
 } from "@/components/reui/kanban";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import type { TicketSummary } from "@/lib/api";
 import { requestChatOpen, setChatDragData } from "@/lib/chat-drag";
 import { useI18n } from "@/lib/i18n";
@@ -25,6 +27,15 @@ import { CANONICAL_COLUMNS, canonicalTicketColumn } from "@/lib/ticket-columns";
 import { cn } from "@/lib/utils";
 
 export type TicketColumns = Record<string, TicketSummary[]>;
+
+// PROD-8: grafik dependensi memakai React Flow (chunk vendor `xyflow` yang
+// sudah dipakai tab Workflow). Di-lazy supaya tab Ticket tidak menambah berat
+// chunk board saat pengguna hanya melihat kanban.
+const TicketDependencyGraph = lazy(() =>
+  import("@/components/tickets/TicketDependencyGraph").then((module) => ({
+    default: module.TicketDependencyGraph,
+  }))
+);
 
 interface Board {
   columns: TicketColumns;
@@ -215,100 +226,148 @@ interface Props {
  * (scrollbar overlay) tetapi jelas di Windows/Linux. `overflow-y-hidden`
  * mengunci sumbu kedua. `scroll-y` pada isi kolom memberi `scrollbar-gutter:
  * stable` supaya lebar kartu tidak bergeser saat scrollbar muncul.
+ *
+ * PROD-8 menambah tampilan **Grafik** (React Flow) di atas board: node = tiket,
+ * edge = `depends_on`, jalur kritis + tiket yang memblokir ditandai.
  */
 export function TicketKanbanBoard({ tickets, onMove, onOpenDetail, onError }: Props) {
   const { t } = useI18n();
   const board = useMemo(() => buildBoard(tickets), [tickets]);
   const [columns, setColumns] = useState<TicketColumns>(() => buildBoard(tickets).columns);
+  const [view, setView] = useState<"board" | "graph">("board");
 
   useEffect(() => {
     setColumns(board.columns);
   }, [board]);
 
   return (
-    <Kanban
-      value={columns}
-      onValueChange={setColumns}
-      getItemValue={(ticket) => ticket.key}
-      className="flex h-full min-h-0 flex-col"
-      onValueCommit={async (next, meta) => {
-        if (meta.kind === "column") {
-          setColumns(next);
-          return;
-        }
-        if (meta.overContainer === meta.activeContainer) return;
-        const previous = meta.previousValue;
-        try {
-          await onMove(
-            String(meta.event.active.id),
-            meta.activeContainer,
-            board.target[meta.overContainer] ?? meta.overContainer,
-          );
-        } catch (error) {
-          setColumns(previous);
-          onError((error as Error).message);
-        }
-      }}
-    >
-      <KanbanBoard
-        aria-label={t("tickets.kanban.boardAria")}
-        className="scroll-x flex h-full min-h-0 items-stretch gap-2.5 overflow-y-hidden pb-1.5"
-      >
-        {Object.entries(columns).map(([status, items]) => {
-          const tone = columnTone(status);
-          return (
-            <KanbanColumn
-              key={status}
-              value={status}
-              className={cn(
-                "bg-muted/20 flex h-full w-72 shrink-0 flex-col overflow-hidden rounded-lg border border-t-2 border-border/70 shadow-xs",
-                tone.bar,
-              )}
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex shrink-0 items-center gap-1 pb-1.5">
+        <Button
+          variant={view === "board" ? "secondary" : "ghost"}
+          size="sm"
+          className="h-6 gap-1 px-2 text-[11px]"
+          aria-pressed={view === "board"}
+          onClick={() => setView("board")}
+        >
+          <LayoutGrid className="size-3" />
+          {t("tickets.graph.viewBoard")}
+        </Button>
+        <Button
+          variant={view === "graph" ? "secondary" : "ghost"}
+          size="sm"
+          className="h-6 gap-1 px-2 text-[11px]"
+          aria-pressed={view === "graph"}
+          onClick={() => setView("graph")}
+        >
+          <GitBranch className="size-3" />
+          {t("tickets.graph.viewGraph")}
+        </Button>
+      </div>
+
+      {view === "graph"
+        ? (
+          <div className="min-h-0 flex-1">
+            <Suspense
+              fallback={
+                <div className="text-muted-foreground flex h-full items-center justify-center">
+                  <Spinner />
+                </div>
+              }
             >
-              <div
-                className={cn(
-                  "flex items-center gap-2 border-b border-border/60 px-2.5 py-2",
-                  tone.header,
-                )}
-              >
-                <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", tone.dot)} />
-                <span className="truncate text-[11px] font-semibold tracking-wide uppercase">
-                  {status}
-                </span>
-                <Badge
-                  variant="secondary"
-                  className="ml-auto h-4 min-w-4 shrink-0 justify-center rounded px-1 text-[10px] tabular-nums"
-                >
-                  {items.length}
-                </Badge>
-              </div>
-              <KanbanColumnContent
-                value={status}
-                className="scroll-y flex min-h-0 flex-1 flex-col gap-1.5 p-1.5"
-              >
-                {items.length === 0
-                  ? (
-                    <div className="text-muted-foreground/50 flex min-h-20 flex-1 flex-col items-center justify-center gap-1 rounded-md border border-dashed border-border/60 px-2 py-4 text-center">
-                      <Inbox aria-hidden className="size-4" />
-                      <span className="text-[11px]">{t("tickets.kanban.empty")}</span>
+              <TicketDependencyGraph onOpenDetail={onOpenDetail} />
+            </Suspense>
+          </div>
+        )
+        : (
+          <Kanban
+            value={columns}
+            onValueChange={setColumns}
+            getItemValue={(ticket) => ticket.key}
+            className="flex h-full min-h-0 flex-col"
+            onValueCommit={async (next, meta) => {
+              if (meta.kind === "column") {
+                setColumns(next);
+                return;
+              }
+              if (meta.overContainer === meta.activeContainer) return;
+              const previous = meta.previousValue;
+              try {
+                await onMove(
+                  String(meta.event.active.id),
+                  meta.activeContainer,
+                  board.target[meta.overContainer] ?? meta.overContainer,
+                );
+              } catch (error) {
+                setColumns(previous);
+                onError((error as Error).message);
+              }
+            }}
+          >
+            <KanbanBoard
+              aria-label={t("tickets.kanban.boardAria")}
+              className="scroll-x flex h-full min-h-0 items-stretch gap-2.5 overflow-y-hidden pb-1.5"
+            >
+              {Object.entries(columns).map(([status, items]) => {
+                const tone = columnTone(status);
+                return (
+                  <KanbanColumn
+                    key={status}
+                    value={status}
+                    className={cn(
+                      "bg-muted/20 flex h-full w-72 shrink-0 flex-col overflow-hidden rounded-lg border border-t-2 border-border/70 shadow-xs",
+                      tone.bar,
+                    )}
+                  >
+                    <div
+                      className={cn(
+                        "flex items-center gap-2 border-b border-border/60 px-2.5 py-2",
+                        tone.header,
+                      )}
+                    >
+                      <span
+                        aria-hidden
+                        className={cn("size-1.5 shrink-0 rounded-full", tone.dot)}
+                      />
+                      <span className="truncate text-[11px] font-semibold tracking-wide uppercase">
+                        {status}
+                      </span>
+                      <Badge
+                        variant="secondary"
+                        className="ml-auto h-4 min-w-4 shrink-0 justify-center rounded px-1 text-[10px] tabular-nums"
+                      >
+                        {items.length}
+                      </Badge>
                     </div>
-                  )
-                  : null}
-                {items.map((ticket) => (
-                  <KanbanItem key={ticket.key} value={ticket.key}>
-                    <KanbanItemHandle>
-                      <TicketCard ticket={ticket} onOpenDetail={onOpenDetail} />
-                    </KanbanItemHandle>
-                  </KanbanItem>
-                ))}
-              </KanbanColumnContent>
-            </KanbanColumn>
-          );
-        })}
-      </KanbanBoard>
-      <KanbanOverlay>
-        <div className="border-primary/40 bg-muted/20 size-full rounded-md border-2 border-dashed" />
-      </KanbanOverlay>
-    </Kanban>
+                    <KanbanColumnContent
+                      value={status}
+                      className="scroll-y flex min-h-0 flex-1 flex-col gap-1.5 p-1.5"
+                    >
+                      {items.length === 0
+                        ? (
+                          <div className="text-muted-foreground/50 flex min-h-20 flex-1 flex-col items-center justify-center gap-1 rounded-md border border-dashed border-border/60 px-2 py-4 text-center">
+                            <Inbox aria-hidden className="size-4" />
+                            <span className="text-[11px]">{t("tickets.kanban.empty")}</span>
+                          </div>
+                        )
+                        : null}
+                      {items.map((ticket) => (
+                        <KanbanItem key={ticket.key} value={ticket.key}>
+                          <KanbanItemHandle>
+                            <TicketCard ticket={ticket} onOpenDetail={onOpenDetail} />
+                          </KanbanItemHandle>
+                        </KanbanItem>
+                      ))}
+                    </KanbanColumnContent>
+                  </KanbanColumn>
+                );
+              })}
+            </KanbanBoard>
+            <KanbanOverlay>
+              <div className="border-primary/40 bg-muted/20 size-full rounded-md border-2 border-dashed" />
+            </KanbanOverlay>
+          </Kanban>
+        )}
+    </div>
   );
 }

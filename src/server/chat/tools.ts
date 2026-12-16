@@ -1,11 +1,18 @@
 import { LocalTicketInput } from "../../config/schema.ts";
-import { createLocalTicket } from "../../db/db.ts";
+import { createLocalTicket, listLocalTickets } from "../../db/db.ts";
 import {
   listDirectory,
   readWorkspaceFile,
   readWorkspaceFileRaw,
   writeWorkspaceFile,
 } from "../../fs/workspace.ts";
+import {
+  analyzeTicketGraph,
+  findTicketByRef,
+  parseDependsOn,
+  validateDependencies,
+  validateParentLink,
+} from "../../tickets/graph.ts";
 import { readSkillBody } from "../skills.ts";
 import { API_READ_TOOLS, API_WRITE_TOOLS, executeApiTool } from "./api-tools.ts";
 import {
@@ -108,7 +115,9 @@ export const CHAT_TOOL_CATALOG: ChatToolCatalogEntry[] = [
   },
   {
     name: "create_ticket",
-    description: "Create a ticket in the project's local backlog (not synced remotely).",
+    description:
+      "Create a ticket in the project's local backlog (optional parentKey for epic→story→task, " +
+      "max 3 levels, and dependsOn list for dependency edges). Not synced remotely.",
     requiresApproval: false,
   },
   {
@@ -333,6 +342,18 @@ export const TICKET_TOOL: ToolDef = {
       },
       priority: { type: "string", enum: ["Low", "Medium", "High", "Urgent"] },
       type: { type: "string", enum: ["Task", "Bug", "Story"] },
+      parentKey: {
+        type: "string",
+        description:
+          "Optional parent ticket key/id (LOCAL-xxxxxx or UUID). Hierarchy max 3 levels " +
+          "(epic → story → task).",
+      },
+      dependsOn: {
+        type: "array",
+        items: { type: "string" },
+        description:
+          "Optional ticket keys/ids that must be finished before this ticket (dependency edges).",
+      },
     },
     required: ["title"],
   },
@@ -356,6 +377,12 @@ const TICKET_WRITE_TOOLS: ToolDef[] = [
         priority: { type: "string", enum: ["Low", "Medium", "High", "Urgent"] },
         type: { type: "string", enum: ["Task", "Bug", "Story"] },
         assignee: { type: "string" },
+        parentId: { type: "string", description: "Parent ticket id (or null to detach)." },
+        dependsOn: {
+          type: "array",
+          items: { type: "string" },
+          description: "Ticket ids that must finish before this one.",
+        },
       },
       required: ["id"],
     },
@@ -638,11 +665,74 @@ export async function executeTool(run: Run, call: ToolCall): Promise<string> {
     if (!parsed.success) {
       return `Error: ticket tidak valid (${parsed.error.issues[0]?.message ?? "invalid"}).`;
     }
-    const ticket = await createLocalTicket(run.projectId, parsed.data);
+
+    // PROD-8: hierarki (parentKey) + graf dependensi (dependsOn) — key boleh
+    // berupa `LOCAL-xxxxxx`, UUID, atau key remote; disimpan sebagai id lokal.
+    const existing = await listLocalTickets(run.projectId);
+    const nodes = existing.map((row) => ({
+      id: row.id,
+      key: row.jira_key ?? `LOCAL-${row.id.slice(0, 6).toUpperCase()}`,
+      title: row.title,
+      status: row.status,
+      type: row.type,
+      parentId: row.parent_id ?? null,
+      dependsOn: parseDependsOn(row.depends_on),
+    }));
+
+    let parentId: string | null = null;
+    const parentRef = typeof args.parentKey === "string" ? args.parentKey.trim() : "";
+    if (parentRef) {
+      const parent = findTicketByRef(nodes, parentRef);
+      if (!parent) return `Error: tiket induk "${parentRef}" tidak ditemukan.`;
+      parentId = parent.id;
+    }
+
+    const dependsOn: string[] = [];
+    if (Array.isArray(args.dependsOn)) {
+      for (const raw of args.dependsOn) {
+        const ref = String(raw ?? "").trim();
+        if (!ref) continue;
+        const target = findTicketByRef(nodes, ref);
+        if (!target) return `Error: tiket dependensi "${ref}" tidak ditemukan.`;
+        if (!dependsOn.includes(target.id)) dependsOn.push(target.id);
+      }
+    }
+
+    const newId = crypto.randomUUID();
+    const parentCheck = validateParentLink(nodes, newId, parentId);
+    if (!parentCheck.ok) return `Error: ${parentCheck.error}`;
+    const depCheck = validateDependencies(nodes, newId, dependsOn);
+    if (!depCheck.ok) return `Error: ${depCheck.error}`;
+
+    const ticket = await createLocalTicket(run.projectId, {
+      ...parsed.data,
+      parentId,
+      dependsOn,
+    });
     const key = `LOCAL-${ticket.id.slice(0, 6).toUpperCase()}`;
     run.createdTickets.push({ id: ticket.id, key, title: ticket.title });
-    return `Created local ticket ${key}: "${ticket.title}" (status ${ticket.status}). ` +
-      "It is stored locally and NOT synced to Jira/ClickUp yet.";
+
+    const graph = analyzeTicketGraph([
+      ...nodes,
+      {
+        id: ticket.id,
+        key,
+        title: ticket.title,
+        status: ticket.status,
+        type: ticket.type,
+        parentId,
+        dependsOn,
+      },
+    ]);
+    const parentKey = parentId
+      ? nodes.find((node) => node.id === parentId)?.key ?? parentId
+      : null;
+    const dependsOnKeys = dependsOn.map((id) => nodes.find((node) => node.id === id)?.key ?? id);
+    const depth = graph.depths[ticket.id] ?? 1;
+    return `Created local ticket ${key}: "${ticket.title}" (status ${ticket.status}, level ${depth})` +
+      (parentKey ? `, parent ${parentKey}` : "") +
+      (dependsOnKeys.length ? `, dependsOn ${dependsOnKeys.join(", ")}` : "") +
+      ". It is stored locally and NOT synced to Jira/ClickUp yet.";
   }
 
   const workspace = run.workspace;

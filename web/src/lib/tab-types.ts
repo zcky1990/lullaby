@@ -19,6 +19,7 @@ export type TabKind =
   | "global"
   | "document"
   | "file"
+  | "preview"
   | "review"
   | "git"
   | "workflow"
@@ -42,6 +43,15 @@ export interface EditorTab {
   syncTarget?: "docmost" | "notion" | "confluence";
   pageId?: string;
   preview?: boolean;
+  /**
+   * PREVIEW-09: path yang ditampilkan sebagai **browser**.
+   *
+   * Pada tab `preview` field ini wajib (sumber kebenaran path, lihat
+   * `preview-tab.ts#previewSourcePath`). Pada tab `file` field ini menandai
+   * bahwa tab source itu punya pasangan preview, sehingga satu tab bisa
+   * menampilkan source + browser saat split view dibuka.
+   */
+  previewPath?: string;
   dirty?: boolean;
   /** VSX-3: file berubah di disk sementara tab punya edit (jangan ditimpa). */
   conflict?: boolean;

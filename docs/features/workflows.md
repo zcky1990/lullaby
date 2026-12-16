@@ -274,6 +274,7 @@ steps:
 - `src/server/routes/workflows.ts`
 - `web/src/components/WorkflowPanel.tsx`, `WorkflowTab.tsx`
 - `web/src/lib/workflow-status.ts`
+- Release checklist (PROD-9): `.workflows/release-checklist.yaml` + `src/server/workflow/release.ts` — lihat [release-checklist.md](release-checklist.md).
 
 ## Belum termasuk
 

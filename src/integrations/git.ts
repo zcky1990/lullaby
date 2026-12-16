@@ -332,16 +332,10 @@ export async function listStashes(cwd: string): Promise<GitStash[]> {
     });
 }
 
-export async function listCommits(cwd: string, limit = 50): Promise<GitCommit[]> {
-  const result = await execGit(cwd, [
-    "log",
-    `-n`,
-    String(limit),
-    "--pretty=format:%H%x1f%an%x1f%ad%x1f%s%x1f%D",
-    "--date=iso-strict",
-  ]);
-  if (result.code !== 0) return [];
-  return result.stdout
+const COMMIT_LOG_FORMAT = "--pretty=format:%H%x1f%an%x1f%ad%x1f%s%x1f%D";
+
+function parseCommitLines(stdout: string): GitCommit[] {
+  return stdout
     .split(/\r?\n/)
     .filter(Boolean)
     .map((line) => {
@@ -355,6 +349,83 @@ export async function listCommits(cwd: string, limit = 50): Promise<GitCommit[]>
         refs: refs.trim(),
       };
     });
+}
+
+export async function listCommits(cwd: string, limit = 50): Promise<GitCommit[]> {
+  const result = await execGit(cwd, [
+    "log",
+    `-n`,
+    String(limit),
+    COMMIT_LOG_FORMAT,
+    "--date=iso-strict",
+  ]);
+  if (result.code !== 0) return [];
+  return parseCommitLines(result.stdout);
+}
+
+/** Validasi range revisi `git log` (mis. `v1.0.0..HEAD`); menolak `-flag` dan spasi. */
+function assertSafeRevisionRange(range: string): string {
+  const value = range.trim();
+  if (!value) return "";
+  if (value.length > 200 || /[\0\s]/.test(value) || value.startsWith("-")) {
+    throw new Error("Range git tidak valid.");
+  }
+  const parts = value.split("..");
+  if (parts.length > 2) throw new Error("Range git tidak valid.");
+  for (const part of parts) {
+    if (!part) continue;
+    if (!/^[A-Za-z0-9._/@{}\-^~]+$/.test(part)) throw new Error("Range git tidak valid.");
+  }
+  return value;
+}
+
+/**
+ * `git log <range>` dengan format sama seperti `listCommits`
+ * (mis. `range = "v1.0.0..HEAD"`; kosong = seluruh riwayat, dibatasi `limit`).
+ */
+export async function logRange(cwd: string, range: string, limit = 100): Promise<GitCommit[]> {
+  const safe = assertSafeRevisionRange(range);
+  const caps = Math.min(Math.max(Math.trunc(limit) || 1, 1), 1000);
+  const result = await execGit(cwd, [
+    "log",
+    ...(safe ? [safe] : []),
+    "-n",
+    String(caps),
+    COMMIT_LOG_FORMAT,
+    "--date=iso-strict",
+  ]);
+  if (result.code !== 0) {
+    throw new Error(result.stderr.trim() || `git log gagal (exit ${result.code})`);
+  }
+  return parseCommitLines(result.stdout);
+}
+
+/** Tag terakhir yang bisa dijangkau HEAD (`git describe --tags --abbrev=0`), "" bila tidak ada. */
+export async function latestTag(cwd: string): Promise<string> {
+  const result = await execGit(cwd, ["describe", "--tags", "--abbrev=0"]);
+  if (result.code !== 0) return "";
+  return result.stdout.trim();
+}
+
+/** `git add -A` (semua perubahan + file baru) — dipakai release checklist. */
+export async function stageAll(cwd: string): Promise<void> {
+  const result = await execGit(cwd, ["add", "-A"]);
+  if (result.code !== 0) {
+    throw new Error(result.stderr.trim() || `git add gagal (exit ${result.code})`);
+  }
+}
+
+/** `git tag <name>` (annotated bila `message` diisi). Nama tag divalidasi. */
+export async function createTag(cwd: string, name: string, message?: string): Promise<string> {
+  const tag = name.trim();
+  if (!isSafeRefName(tag) || tag.startsWith("-")) throw new Error("Nama tag tidak valid.");
+  const note = message?.trim();
+  const args = note ? ["tag", "-a", tag, "-m", note] : ["tag", tag];
+  const result = await execGit(cwd, args);
+  if (result.code !== 0) {
+    throw new Error(result.stderr.trim() || `git tag gagal (exit ${result.code})`);
+  }
+  return tag;
 }
 
 export async function showCommit(cwd: string, hash: string): Promise<GitCommitDetail> {

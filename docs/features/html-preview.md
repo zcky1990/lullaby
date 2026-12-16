@@ -20,6 +20,10 @@ Di dalam preview: **Muat ulang** me-remount iframe (tanpa reload aplikasi) dan
 Default-nya preview **manual** — file HTML tetap dibuka sebagai teks sampai
 Anda memilih preview.
 
+> Sejak PREVIEW-09 tab preview punya `TabKind: "preview"` sendiri dan bisa
+> dipakai berdampingan dengan source lewat split view — lihat
+> [`preview-tab.md`](./preview-tab.md).
+
 ## Kenapa butuh route baru
 
 `GET /api/projects/:id/files/content?path=` membalas **JSON berisi teks**, jadi
@@ -65,8 +69,9 @@ halaman yang bergantung pada JavaScript tampil statis sampai script diizinkan.
 | `src/server/preview-resolve.ts` | `matchPreviewRoute`, `resolvePreviewPath` (tanpa DB) |
 | `src/server/routes/preview.ts` | `handlePreviewRequest` (project → guard → bytes) |
 | `main.ts` | registrasi handler **sebelum** router inti (agar tidak tertelan SPA fallback) |
-| `web/src/lib/preview-url.ts` | `isPreviewableHtml`, `previewUrl`, `previewSandbox` (murni) |
+| `web/src/lib/preview-url.ts` | `isPreviewableHtml`, `previewKindForPath`, `previewUrl`, `previewSandbox` (murni) |
 | `web/src/components/HtmlPreviewTab.tsx` | header + iframe + Refresh + toggle Source (lazy) |
+| `web/src/components/FilePreviewTab.tsx` | dispatcher preview generik (HTML/gambar/SVG/PDF, lazy) |
 | `scripts/apply-html-preview.ts` | patch ber-anchor `App.tsx` + `FileTreePanel.tsx` |
 
 `isPreviewableHtml()` memakai `LANGUAGE_BY_EXTENSION` dari `lib/languages.ts`,
@@ -94,9 +99,8 @@ deno task ui:html-preview --write  # terapkan
 
 Patcher berhenti tanpa menulis bila ada anchor yang tidak cocok tepat 1x.
 
-## Belum termasuk (PREVIEW-09)
+## Sisa (setelah PREVIEW-09)
 
-- `TabKind: "preview"` terpisah + split view kode ⇄ browser,
-- preview non-HTML (gambar/PDF) — route-nya sudah mengirim MIME yang benar,
-  UI-nya belum,
-- auto-reload saat file berubah dari luar editor (sekarang manual/muat ulang).
+- auto-reload saat file berubah dari luar editor (sekarang manual/muat ulang),
+- PDF belum di-embed di dalam panel preview (dibuka di tab baru — viewer PDF
+  browser menolak iframe ber-sandbox).

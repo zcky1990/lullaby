@@ -26,6 +26,22 @@ export const tickets: MessageDict = {
   "tickets.kanban.notSynced": "Not synced",
   "tickets.kanban.openIn": "Open in {provider}",
 
+  // TicketDependencyGraph (PROD-8)
+  "tickets.graph.viewBoard": "Board",
+  "tickets.graph.viewGraph": "Graph",
+  "tickets.graph.loading": "Loading dependency graph…",
+  "tickets.graph.empty": "No local tickets to draw yet.",
+  "tickets.graph.error": "Failed to load graph: {message}",
+  "tickets.graph.noProject": "Select a project to see the dependency graph.",
+  "tickets.graph.aria": "Ticket dependency graph",
+  "tickets.graph.summary":
+    "{total} tickets · {links} dependencies · {critical} on critical path · {blocking} blocking",
+  "tickets.graph.legendCritical": "Critical path",
+  "tickets.graph.legendBlocking": "Blocking other tickets",
+  "tickets.graph.criticalBadge": "Critical",
+  "tickets.graph.blockingBadge": "Blocker",
+  "tickets.graph.cycle": "Dependency cycle: {items}",
+
   // TicketCreateDialog
   "tickets.create.title": "New ticket",
   "tickets.create.description":

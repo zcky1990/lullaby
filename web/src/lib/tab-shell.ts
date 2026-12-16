@@ -10,6 +10,7 @@ import type { ComponentType } from "react";
 import {
   BookOpen,
   Clock,
+  Eye,
   File as FileIcon,
   FileText,
   GitBranch,
@@ -30,6 +31,8 @@ const FRAMED_KINDS: readonly TabKind[] = [
   "global",
   "document",
   "file",
+  // PREVIEW-09: tab browser memakai iframe/gambar penuh (tanpa padding shell).
+  "preview",
   "review",
   "git",
   "workflow",
@@ -64,6 +67,8 @@ const TAB_ICONS: Record<TabKind, TabIcon> = {
   global: SlidersHorizontal,
   document: FileText,
   file: FileIcon,
+  // Preview = "mata" (berbeda dari ikon file supaya mudah dibedakan di strip).
+  preview: Eye,
   review: GitCompare,
   git: GitBranch,
   workflow: Workflow,

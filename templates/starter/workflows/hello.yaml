@@ -1,0 +1,5 @@
+name: hello
+description: "Workflow starter: memastikan workflow dari template bisa dijalankan."
+steps:
+  - id: hello
+    run: echo "Hello from template"

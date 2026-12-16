@@ -35,6 +35,8 @@ pengguna maupun developer.
 | [features/chat-plan.md](features/chat-plan.md)       | Hasil Plan mode: lihat plan, **Build**, dan simpan ke `docs/plan/` |
 | [features/tab-layout.md](features/tab-layout.md)     | Urutan tab (drag & drop, `Alt+←/→`) + split view dua editor group (ala VS Code) |
 | [features/tab-header-compact.md](features/tab-header-compact.md) | Header tab file/dokumen versi padat (tombol 22 px, ikon 13 px) |
+| [features/html-preview.md](features/html-preview.md) | Preview HTML di tab: route `/preview/...`, sandbox, batasan keamanan |
+| [features/preview-tab.md](features/preview-tab.md)   | Tab `preview` + split view kode ⇄ browser, preview gambar/SVG/PDF |
 | [features/ui-scroll.md](features/ui-scroll.md)       | Scrollbar, scroll chaining, dan gutter (satu sumber di `scroll.css`) |
 | [features/icon-style.md](features/icon-style.md)     | Gaya ikon (garis/lembut/toon/piksel/neon) di Global Settings |
 | [features/explorer.md](features/explorer.md)         | Explorer file: auto-refresh (`workspace.fs`), aksi pohon, penanda dirty/git |

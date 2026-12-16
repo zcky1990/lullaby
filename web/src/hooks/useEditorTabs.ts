@@ -41,6 +41,8 @@ export const PANEL_FOR_KIND: Record<TabKind, Menu> = {
   review: "files",
   document: "document",
   file: "files",
+  // PREVIEW-09: tab preview milik Explorer (sumber file-nya dari sana).
+  preview: "files",
   workflow: "workflow",
   "workflow-docs": "workflow",
   cron: "cron",

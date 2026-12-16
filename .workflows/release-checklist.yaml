@@ -1,0 +1,110 @@
+name: release-checklist
+description: >-
+  Release checklist agent (PROD-9): changelog dari git log → version bump →
+  commit + tag → notifikasi. Default dry_run=1 (hanya mencetak rencana).
+type: graph
+params:
+  - name: version
+    type: string
+    default: patch
+    description: Versi rilis (X.Y.Z) atau level bump (major | minor | patch | auto)
+  - name: dry_run
+    type: string
+    default: "1"
+    description: "1 = hanya cetak rencana (default, tidak menulis file & tidak menyentuh git), 0 = eksekusi"
+  - name: from_ref
+    type: string
+    default: ""
+    description: Ref awal changelog (mis. v0.1.0). Kosong = tag terakhir (git describe --tags)
+  - name: push
+    type: string
+    default: "0"
+    description: "1 = izinkan git push --follow-tags setelah tag (default TIDAK push)"
+  - name: channel
+    type: string
+    default: release
+    description: Channel notifikasi (Global Settings → Notifications)
+  - name: pr_url
+    type: string
+    default: ""
+    description: Tautan PR (PROD-4). Kosong = dideteksi otomatis dari branch aktif
+timeout_sec: 1800
+steps:
+  - id: commits
+    env:
+      RELEASE_ACTION: changelog
+      RELEASE_FROM_REF: "${params.from_ref}"
+      RELEASE_VERSION: "${params.version}"
+      RELEASE_DRY_RUN: "${params.dry_run}"
+    run: deno run -A src/server/workflow/release.ts
+    output: COMMITS
+
+  - id: changelog
+    depends: commits
+    action: chat.completion
+    with:
+      system: >-
+        Kamu release manager. Susun changelog markdown yang ringkas dan akurat
+        dari daftar commit. Kelompokkan ke bagian "Breaking Changes", "Features",
+        "Fixes", "Lainnya" (hilangkan bagian yang kosong). Tulis ulang tiap poin
+        jadi kalimat pendek untuk pengguna, JANGAN mengarang perubahan yang tidak
+        ada di daftar commit. Jangan menambah basa-basi atau blok kode.
+      prompt: |
+        Berikut data rilis dari repo (versi, range git, dan daftar commit):
+
+        ${COMMITS}
+
+        Tulis changelog markdown untuk rilis ${params.version}.
+      temperature: 0.2
+      max_tokens: 900
+    output: CHANGELOG
+
+  - id: version
+    depends: changelog
+    env:
+      RELEASE_ACTION: bump
+      RELEASE_VERSION: "${params.version}"
+      RELEASE_DRY_RUN: "${params.dry_run}"
+    run: deno run -A src/server/workflow/release.ts
+    output: VERSION_PLAN
+    outputs:
+      - name: next
+
+  - id: commit_tag
+    depends: version
+    env:
+      RELEASE_ACTION: commit-tag
+      RELEASE_VERSION: "${steps.version.outputs.next}"
+      RELEASE_DRY_RUN: "${params.dry_run}"
+      RELEASE_PUSH: "${params.push}"
+    run: deno run -A src/server/workflow/release.ts
+    output: GIT_PLAN
+
+  - id: pr_link
+    depends: commit_tag
+    env:
+      RELEASE_ACTION: pr-link
+      RELEASE_PR_URL: "${params.pr_url}"
+      RELEASE_DRY_RUN: "${params.dry_run}"
+    run: |
+      if [ -n "$RELEASE_PR_URL" ]; then
+        echo "$RELEASE_PR_URL"
+        exit 0
+      fi
+      deno run -A src/server/workflow/release.ts || echo "(tautan PR belum tersedia)"
+    output: PR_URL
+
+  - id: notify
+    depends: [changelog, commit_tag, pr_link]
+    action: notification
+    with:
+      channel: "${params.channel}"
+      message: |
+        Release checklist selesai (dry_run=${params.dry_run}).
+
+        ${CHANGELOG}
+
+        Tautan PR: ${PR_URL}
+
+        Status git:
+        ${GIT_PLAN}

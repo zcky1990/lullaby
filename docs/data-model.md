@@ -67,6 +67,17 @@ Backlog lokal: title, description (HTML disanitasi), status Kanban, priority, ty
 `jira_key` (remote key Jira/ClickUp), `sync_provider` (`jira` | `clickup`), `sync_status`,
 `sync_error`.
 
+PROD-8 (`LOCAL-8703B4`) menambah dua kolom lewat `ensureColumn` idempotent (DB lama ikut):
+
+| Kolom | Isi |
+| --- | --- |
+| `parent_id TEXT` | id tiket induk di tabel yang sama — hierarki epic (1) → story (2) → task (3), maks 3 level |
+| `depends_on TEXT` | JSON array id tiket yang harus selesai lebih dulu (`'[]'` default) |
+
+Aturan graf (siklus DFS, kedalaman, urutan topologis, jalur kritis) ada di `src/tickets/graph.ts`;
+batch breakdown PRD ditulis lewat `createLocalTicketsBatch` (satu transaksi → rollback total).
+Detail: [features/tickets.md](features/tickets.md#hierarki--grafik-dependensi-prod-8--local-8703b4).
+
 ### `local_documents`
 
 Meta sync file lokal → Docmost/Notion/Confluence: `path`, `page_id`, `sync_target`
@@ -116,6 +127,8 @@ Key-value global.
 | `chat_review_keep_hours` | 1–168; default 24 (TTL run dengan hunk Review) |
 | `chat_auto_approve_tools` | JSON tool name[] (always-allow) |
 | `auto_build_on_in_progress` | `"true"` / `"false"` |
+| `ticket_prompt` | override prompt "generate ticket dari dokumen" |
+| `breakdown_prompt` | override prompt breakdown PRD → epic/story (PROD-8) |
 | `notifications` | JSON: `{ channels: [{ id, name, type, enabled, webhookUrl }] }` (`webhookUrl` terenkripsi) |
 | `terminal_shell` | `"zsh"` / `"bash"` |
 | `llm_catalog_source` | `openrouter` (default) / `modelsdev` — sumber katalog LLM pilihan user |

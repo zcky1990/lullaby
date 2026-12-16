@@ -17,6 +17,7 @@ import { review } from "./review";
 import { settings } from "./settings";
 import { settingsAdvanced } from "./settingsAdvanced";
 import { settingsLlmCatalog } from "./settingsLlmCatalog";
+import { templates } from "./templates";
 import { terminal } from "./terminal";
 import { tickets } from "./tickets";
 import { workflow } from "./workflow";
@@ -30,6 +31,7 @@ export const id: MessageDict = {
   ...docStudio,
   ...documents,
   ...explorer,
+  ...templates,
   ...git,
   ...icons,
   ...review,

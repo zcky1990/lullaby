@@ -29,6 +29,7 @@ import {
   listTickets as listLinearTickets,
   updateLinearIssueState,
 } from "../../integrations/linear.ts";
+import { parseDependsOn, validateDependencies, validateParentLink } from "../../tickets/graph.ts";
 
 const MAX_RESULT = 60_000;
 
@@ -80,6 +81,8 @@ function localTicketSummary(
     url: localTicketUrl(row, bases),
     source: "local" as const,
     localId: row.id,
+    parentId: row.parent_id ?? null,
+    dependsOn: parseDependsOn(row.depends_on),
     syncStatus: row.sync_status,
     syncProvider: row.sync_provider ?? undefined,
     syncError: row.sync_error ?? undefined,
@@ -297,9 +300,29 @@ export async function updateTicketTool(
   if (typeof args.type === "string") patch.type = args.type;
   if (typeof args.assignee === "string") patch.assignee = args.assignee;
   if (Array.isArray(args.labels)) patch.labels = args.labels;
+  if (args.parentId === null || args.parentId === "") patch.parentId = null;
+  else if (typeof args.parentId === "string") patch.parentId = args.parentId;
+  if (Array.isArray(args.dependsOn)) patch.dependsOn = args.dependsOn.map(String);
   const parsed = LocalTicketUpdateInput.safeParse(patch);
   if (!parsed.success) {
     return `Error: ${parsed.error.issues[0]?.message ?? "input tidak valid"}`;
+  }
+  if (parsed.data.parentId !== undefined || parsed.data.dependsOn !== undefined) {
+    const rows = await listLocalTickets(projectId);
+    const nodes = rows.map((row) => ({
+      id: row.id,
+      key: row.jira_key ?? `LOCAL-${row.id.slice(0, 6).toUpperCase()}`,
+      parentId: row.parent_id ?? null,
+      dependsOn: parseDependsOn(row.depends_on),
+    }));
+    if (parsed.data.parentId !== undefined) {
+      const check = validateParentLink(nodes, id, parsed.data.parentId);
+      if (!check.ok) return `Error: ${check.error}`;
+    }
+    if (parsed.data.dependsOn !== undefined) {
+      const check = validateDependencies(nodes, id, parsed.data.dependsOn);
+      if (!check.ok) return `Error: ${check.error}`;
+    }
   }
   const updated = await updateLocalTicket(id, parsed.data);
   return clip({

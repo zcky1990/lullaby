@@ -26,6 +26,22 @@ export const tickets: MessageDict = {
   "tickets.kanban.notSynced": "Belum sync",
   "tickets.kanban.openIn": "Buka di {provider}",
 
+  // TicketDependencyGraph (PROD-8)
+  "tickets.graph.viewBoard": "Board",
+  "tickets.graph.viewGraph": "Grafik",
+  "tickets.graph.loading": "Memuat grafik dependensi…",
+  "tickets.graph.empty": "Belum ada tiket lokal untuk digambar.",
+  "tickets.graph.error": "Gagal memuat grafik: {message}",
+  "tickets.graph.noProject": "Pilih project dulu untuk melihat grafik dependensi.",
+  "tickets.graph.aria": "Grafik dependensi tiket",
+  "tickets.graph.summary":
+    "{total} tiket · {links} dependensi · {critical} jalur kritis · {blocking} memblokir",
+  "tickets.graph.legendCritical": "Jalur kritis",
+  "tickets.graph.legendBlocking": "Memblokir tiket lain",
+  "tickets.graph.criticalBadge": "Kritis",
+  "tickets.graph.blockingBadge": "Blocker",
+  "tickets.graph.cycle": "Siklus dependensi: {items}",
+
   // TicketCreateDialog
   "tickets.create.title": "Tiket baru",
   "tickets.create.description":

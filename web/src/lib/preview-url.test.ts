@@ -3,7 +3,12 @@ import {
   encodePreviewPath,
   fileExtension,
   isPreviewableHtml,
+  isPreviewableImage,
+  isPreviewablePath,
+  isPreviewablePdf,
+  isPreviewableSvg,
   PREVIEW_ROUTE_PREFIX,
+  previewKindForPath,
   previewSandbox,
   previewUrl,
 } from "./preview-url";
@@ -50,5 +55,35 @@ describe("preview-url", () => {
     expect(previewSandbox({ scripts: false })).not.toContain("allow-scripts");
     expect(previewSandbox({ scripts: true })).toContain("allow-scripts");
     expect(previewSandbox({ scripts: true })).toContain("allow-forms");
+  });
+});
+
+describe("preview non-HTML (PREVIEW-09)", () => {
+  it("mengklasifikasikan gambar, SVG, dan PDF", () => {
+    expect(previewKindForPath("logo.png")).toBe("image");
+    expect(previewKindForPath("docs/photo.JPEG")).toBe("image");
+    expect(previewKindForPath("icon.svg")).toBe("svg");
+    expect(previewKindForPath("laporan.pdf")).toBe("pdf");
+    expect(previewKindForPath("index.html")).toBe("html");
+  });
+
+  it("SVG tidak dianggap gambar raster (jalur render berbeda)", () => {
+    expect(isPreviewableSvg("icon.svg")).toBe(true);
+    expect(isPreviewableImage("icon.svg")).toBe(false);
+    expect(isPreviewableImage("photo.webp")).toBe(true);
+    expect(isPreviewablePdf("laporan.pdf")).toBe(true);
+  });
+
+  it("file lain tidak dipreview", () => {
+    for (const path of ["src/app.ts", "README.md", "data.json", "Makefile", ""]) {
+      expect(previewKindForPath(path), path).toBeNull();
+      expect(isPreviewablePath(path), path).toBe(false);
+    }
+  });
+
+  it("isPreviewablePath mencakup semua jenis yang didukung", () => {
+    for (const path of ["index.html", "a.png", "b.svg", "c.pdf"]) {
+      expect(isPreviewablePath(path), path).toBe(true);
+    }
   });
 });

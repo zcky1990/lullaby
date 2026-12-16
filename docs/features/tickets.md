@@ -66,6 +66,43 @@ Detail visual:
 - Route sync: `POST /api/projects/:id/local-tickets/:id/sync` (dipakai UI) dan
   `PUT /api/projects/:id/tickets/:id` (menerima UUID lokal atau `LOCAL-xxxxxx`)
 
+## Hierarki & grafik dependensi (PROD-8 · LOCAL-8703B4)
+
+Tiket lokal punya dua kolom baru (di-`ensureColumn` idempotent di `src/db/db.ts`, jadi DB lama
+otomatis ikut):
+
+| Kolom        | Isi                                                                   |
+| ------------ | --------------------------------------------------------------------- |
+| `parent_id`  | id tiket induk — epic (1) → story (2) → task (3), **maks 3 level**     |
+| `depends_on` | JSON array id tiket yang harus selesai lebih dulu (blocker → dependent) |
+
+Semua aturan graf ada di `src/tickets/graph.ts` (pure, dites di `test/ticket-graph.test.ts`):
+`validateParentLink` (kedalaman + siklus `parent_id`), `validateDependencies` (DFS siklus),
+`topologicalOrder`, `analyzeTicketGraph` (blocker + jalur kritis), `validateBreakdownBatch`.
+
+Tool chat `create_ticket` menerima `parentKey` + `dependsOn: string[]` (key `LOCAL-xxxxxx`, UUID,
+atau key remote). Referensi di-resolve ke id lokal sebelum disimpan, lalu siklus & kedalaman
+divalidasi; `update_ticket` menerima `parentId`/`dependsOn` dengan validasi yang sama. Yang
+tersimpan di DB selalu kolom — **bukan** ditulis di deskripsi.
+
+Breakdown PRD → epic/story: `src/tickets/breakdown.ts` (`POST /api/projects/:id/ticket-breakdown`
+dengan `{ content, title?, providerId?, variant? }`). Prompt (`app_settings.breakdown_prompt`,
+default `DEFAULT_BREAKDOWN_PROMPT`) meminta JSON `{ tickets: [{ ref, title, parentRef,
+dependsOnRefs, … }] }`; batch divalidasi utuh lalu ditulis sekali jalan lewat
+`createLocalTicketsBatch` — satu transaksi, **rollback total** bila ada satu baris gagal.
+
+Grafik dependensi di UI: tombol **Board / Grafik** di atas `TicketKanbanBoard` (dimuat lazy:
+`web/src/components/tickets/TicketDependencyGraph.tsx`, React Flow — pustaka + chunk vendor
+`xyflow` yang sama dengan tab Workflow). Node = tiket, edge = `depends_on`, badgenya: **Blocker**
+(tiket memblokir tiket lain yang belum selesai) dan **Kritis** (bagian jalur kritis). Layout murni
+di `web/src/lib/ticket-graph.ts` (`dependencyRanks`, `buildTicketFlow`, `graphSummary`). Datanya dari
+`GET /api/projects/:id/ticket-graph` (modul `src/server/routes/ticket-graph.ts`, didaftarkan di
+`main.ts` sebelum router inti).
+
+Opsional: `deno task prod8:router --write` menambahkan `parentId`/`dependsOn` ke payload
+`GET /api/projects/:id/tickets` + validasi di handler create/update (`scripts/apply-ticket-graph-router.ts`,
+patch ber-anchor karena `router.ts` > batas baca tool).
+
 ## ClickUp
 
 Konfigurasi: Project Settings → Integrations → Ticket → ClickUp (`apiToken`, `listId`, …). Client:
