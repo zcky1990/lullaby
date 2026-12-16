@@ -1,18 +1,30 @@
-# Sesi chat: hapus banyak sekaligus (bulk delete)
+# Sesi chat: kelola & hapus banyak (bulk delete)
 
 Sesi chat (`chat_sessions`) sebelumnya hanya bisa dihapus satu per satu lewat tombol
 sampah di header `ChatSidebar` (`DELETE /api/projects/:id/chat/sessions/:sid`). Fitur ini
-menambahkan penghapusan **beberapa sesi sekaligus**.
+menambahkan pengelolaan sesi lewat **satu menu** (bukan dialog) di title bar: cari sesi,
+hapus satu baris, dan hapus **beberapa sesi sekaligus**.
 
-## Alur
+## Alur (UI: `ChatSessionsMenu`)
 
-1. Tombol **Kelola sesi** (`ChatSessionsManager`) membuka dialog berisi daftar sesi project
-   dengan checkbox, tombol **Pilih semua / Kosongkan pilihan**, dan penghitung `{count} dipilih`.
-   Sesi yang sedang terbuka ditandai badge **Terbuka**; sesi hasil mirror Cursor diberi badge
-   **Cursor**.
-2. **Hapus {count} sesi** → konfirmasi (`confirm`) → `POST /api/projects/:id/chat/sessions/bulk-delete`
-   body `{ sessionIds: string[] }`.
-3. Respons `{ ok, deleted, sessionIds }`; daftar di dialog langsung memuat ulang.
+1. Tombol **Kelola sesi chat** (ikon `MessagesSquare`) ada di **title bar**, di antara tombol
+   Chat dan Settings (`web/src/components/TitleBar.tsx`), jadi bisa dipakai tanpa membuka
+   panel chat. Klik → panel dropdown (`DropdownMenu` shadcn, tanpa dependensi baru).
+2. Isi panel:
+   - header: judul + badge jumlah sesi (`{count} sesi`),
+   - input **Cari sesi…** (filter judul/id, case-insensitive),
+   - daftar sesi: checkbox, judul, badge **Cursor** (sesi hasil mirror), badge **Terbuka**
+     (hanya bila id sesi aktif diketahui pemanggil), waktu `updated_at`, dan tombol hapus
+     per baris,
+   - footer: **Pilih semua / Kosongkan pilihan** (hanya menyentuh baris yang terlihat oleh
+     filter) + `{count} dipilih` + **Hapus {count} sesi**.
+3. Semua penghapusan (satu baris maupun banyak) memakai satu jalur: konfirmasi → `POST
+   /api/projects/:id/chat/sessions/bulk-delete` body `{ sessionIds: string[] }`. Baris yang
+   terhapus langsung dibuang dari daftar lokal (tanpa reload penuh).
+4. Menutup menu membersihkan filter + pilihan (buka lagi = mulai bersih).
+
+Helper murni daftar sesi (filter, toggle seleksi, pilih semua, prune id hilang, format
+waktu) ada di `web/src/lib/chat-sessions-list.ts` supaya bisa diuji tanpa React.
 
 ## Server
 
@@ -21,7 +33,9 @@ menambahkan penghapusan **beberapa sesi sekaligus**.
 | Query + transaksi | `src/db/chat-sessions-bulk.ts` → `deleteChatSessions(projectId, ids)` |
 | Route | `src/server/routes/chat-sessions.ts` → `POST /api/projects/:id/chat/sessions/bulk-delete` (modul mandiri, dirangkai di `main.ts` sebelum router inti) |
 | Klien | `web/src/lib/api.ts` → `api.deleteChatSessions(projectId, sessionIds)` |
-| UI | `web/src/components/chat/ChatSessionsManager.tsx` |
+| UI | `web/src/components/chat/ChatSessionsMenu.tsx` (trigger di `web/src/components/TitleBar.tsx`) |
+| Helper | `web/src/lib/chat-sessions-list.ts` |
+| Alias lama | `web/src/components/chat/ChatSessionsManager.tsx` (re-export, `@deprecated`) |
 
 Aturan:
 
@@ -40,25 +54,34 @@ Aturan:
 
 ## i18n
 
-Key `chat.sessions.manage*` / `selectAll` / `clearSelection` / `selectedCount` / `deleteSelected` /
-`deleteManyConfirm` / `deleting` / `manageEmpty` / `manageFailed` / `currentBadge` ada di
-`web/src/lib/i18n/messages/{en,id}/chat.ts`.
+Key `chat.sessions.manage*` / `count` / `searchPlaceholder` / `searchAria` / `searchEmpty` /
+`selectAll` / `clearSelection` / `selectOne` / `selectedCount` / `deleteSelected` /
+`deleteOneAria` / `deleteOneConfirm` / `deleteManyConfirm` / `deleting` / `manageEmpty` /
+`manageFailed` / `currentBadge` ada di `web/src/lib/i18n/messages/{en,id}/chat.ts`.
 
-## Catatan pemasangan (batasan tool)
+## Batasan yang masih diketahui
 
-`ChatSidebar.tsx` berukuran ±62 KB — melebihi batas baca tool agen (±50.000 karakter), sehingga
-tidak bisa disunting utuh tanpa memecah file. Karena itu dialog **Kelola sesi** dipasang dari
-`ChatBackgroundRunBanner` (komponen kecil yang sudah dirender di footer composer `ChatSidebar`).
+`web/src/components/ChatSidebar.tsx` (±62 KB) melebihi batas baca tool agen (±50.000 karakter),
+jadi berkas itu belum bisa disunting. Konsekuensinya:
 
-Konsekuensi yang diketahui: daftar sesi milik `ChatSidebar` (dropdown pemilih sesi) belum ikut
-memuat ulang setelah bulk delete — daftar itu baru segar pada refresh berikutnya (setiap kirim chat
-atau ganti project). Bila user memilih id yang sudah dihapus, server menjawab `404 session_not_found`
-dan sidebar menampilkan pesan error. Perbaikan tuntas: pindahkan tombol ke header sesi di
-`ChatSidebar` dan panggil `refreshSessions()` setelah `onDeleted`.
+- Tombol sampah **hapus sesi tunggal** di header `ChatSidebar` masih ada (belum diganti tombol
+  menu seperti yang direncanakan di `LOCAL-70286C`).
+- `ChatSessionsMenu` di title bar belum tahu sesi mana yang sedang terbuka (badge **Terbuka**
+  hanya muncul bila pemanggil mengirim `currentSessionId`), sehingga menghapus sesi yang sedang
+  terbuka tidak menutup transkrip di sidebar.
+- Setelah hapus banyak dari menu, dropdown pemilih sesi di `ChatSidebar` belum ikut memuat ulang
+  (`refreshSessions()`), jadi id yang sudah terhapus masih tampil sampai refresh berikutnya
+  (setiap kirim chat / ganti project) dan menjawab `404 session_not_found` bila dipilih.
+
+Perbaikan tuntasnya: ganti tombol sampah header `ChatSidebar` dengan
+`<ChatSessionsMenu projectId={projectId} currentSessionId={sessionId} variant="header"
+onDeleted={() => void refreshSessions()} />` — seluruh bahannya sudah tersedia di komponen.
 
 ## Test
 
-`test/chat-sessions-bulk-delete.test.ts`
-
-- hapus banyak sesi → pesan, run, dan journal ikut hilang; sesi lain + project lain tidak tersentuh,
-- id duplikat / kosong / tidak dikenal dan daftar kosong tidak error.
+- `test/chat-sessions-bulk-delete.test.ts` — hapus banyak sesi ikut menghapus pesan, run, dan
+  journal; sesi lain + project lain tidak tersentuh; id duplikat / kosong / tidak dikenal dan
+  daftar kosong tidak error.
+- `web/src/lib/chat-sessions-menu.test.ts` — helper filter/seleksi, guard menu (dropdown, bukan
+  dialog), trigger di title bar antara Chat dan Settings, footer composer bersih dari tombol lama,
+  kunci i18n ada di kedua bahasa.

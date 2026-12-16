@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Maximize2, MessageSquare, Minimize2, Minus, PanelLeft, Settings, X } from "lucide-react";
+import { ChatSessionsMenu } from "@/components/chat/ChatSessionsMenu";
+import { readActiveProjectId } from "@/lib/active-project";
 import { syncWindowTitle } from "@/lib/bindings";
 import { CHAT_OPEN_REQUEST_EVENT } from "@/lib/chat-drag";
 import { publishChromeState, subscribeChromeCommand } from "@/lib/chrome";
@@ -46,6 +48,12 @@ const CHROME_CLOSE = "text-muted-foreground hover:bg-destructive hover:text-dest
  * `web/src/lib/window-gesture.ts`. Dengan satu handler di header, seluruh
  * permukaan bar (termasuk area kosong di antara tombol kanan) bisa dipakai
  * memindahkan window dan klik ganda untuk maximize/restore.
+ *
+ * Tombol **Kelola sesi chat** (`ChatSessionsMenu`) duduk di antara tombol Chat
+ * dan Settings: menu (bukan dialog) untuk cari/hapus sesi chat, termasuk hapus
+ * banyak. `projectId` dibaca dari `readActiveProjectId()` (localStorage) supaya
+ * `App.tsx` tidak perlu prop baru — nilainya diambil ulang setiap render, dan
+ * bar ini ikut ter-render ulang saat `projectName` berganti.
  */
 export function TitleBar({
   chatOpen,
@@ -62,6 +70,8 @@ export function TitleBar({
   const [caps, setCaps] = useState<WindowCapabilities>(NO_WINDOW_CAPABILITIES);
   /** Drag window + klik ganda maximize untuk seluruh area bar. */
   const { onPointerDown } = useTitlebarDrag();
+  /** Project aktif untuk menu sesi chat (dibaca ulang tiap render). */
+  const activeProjectId = readActiveProjectId();
 
   const chatOpenRef = useRef(chatOpen);
   chatOpenRef.current = chatOpen;
@@ -199,6 +209,8 @@ export function TitleBar({
         >
           <MessageSquare />
         </button>
+
+        <ChatSessionsMenu projectId={activeProjectId} variant="titlebar" />
 
         <button
           type="button"

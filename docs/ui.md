@@ -12,20 +12,24 @@ bar 52 px berisi branding dihapus (LOCAL-53944F), tombol Chat/Focus sempat pinda
 menampilkan **nama project**.
 
 ```
-+----------------------------+------------------------+---------------------------------+
-| [sidebar]  <area drag>     |     nama project       | [focus] [chat] [gear] | [min] [x] |
-|                            |  min(40vw, 320px), ... |  (kontrol window: frameless)    |
-+----------------------------+------------------------+---------------------------------+
++----------------------------+------------------------+-------------------------------------+
+| [sidebar]  <area drag>     |     nama project       | [focus] [chat] [sesi] [gear] | [m][x] |
+|                            |  min(40vw, 320px), ... |  (kontrol window: frameless)        |
++----------------------------+------------------------+-------------------------------------+
   kiri (1fr)                   tengah (auto)            kanan (1fr, justify-end)
 ```
 
-| Bagian            | Isi                                                                          |
-| ----------------- | ---------------------------------------------------------------------------- |
-| Kiri              | Toggle sidebar (`PanelLeft`, aktif bila panel terbuka) + area drag kosong    |
-| Tengah            | Judul project `[data-chrome-title]`, maks `min(40vw, 320px)`, ellipsis       |
-| Kanan             | Focus Mode (`Maximize2`/`Minimize2`), Chat (`MessageSquare`), Settings (gear) |
-| Kanan (frameless) | Pemisah, minimize (`Minus`), close (`X`) — hanya bila runtime mendukungnya    |
+| Bagian            | Isi                                                                                |
+| ----------------- | ---------------------------------------------------------------------------------- |
+| Kiri              | Toggle sidebar (`PanelLeft`, aktif bila panel terbuka) + area drag kosong          |
+| Tengah            | Judul project `[data-chrome-title]`, maks `min(40vw, 320px)`, ellipsis             |
+| Kanan             | Focus Mode (`Maximize2`/`Minimize2`), Chat (`MessageSquare`), **Kelola sesi chat** (`MessagesSquare`), Settings (gear) |
+| Kanan (frameless) | Pemisah, minimize (`Minus`), close (`X`) — hanya bila runtime mendukungnya           |
 
+- **Kelola sesi chat** (`web/src/components/chat/ChatSessionsMenu.tsx`) = menu dropdown (bukan
+  dialog) berisi daftar sesi chat project aktif: cari, hapus satu baris, pilih banyak, hapus
+  banyak. `projectId` dibaca dari `readActiveProjectId()` (localStorage) supaya `App.tsx` tidak
+  perlu prop baru. Detail: `docs/features/chat-sessions.md`.
 - Ukuran: bar **36 px** (`--titlebar-h` di `web/src/chrome.css`), tombol **24 px** (`size-6`), ikon
   **14 px** (`[&_svg]:size-3.5`). Tiap tombol punya `aria-label` + `title`; tombol Focus
   menyertakan hint `Cmd/Ctrl+Shift+D` (`LAYOUT_SHORTCUT`) dan tombol **Chat** adalah toggle
@@ -70,7 +74,7 @@ menampilkan **nama project**.
 - Perpindahan rail lama (bila masih perlu) memakai script ber-anchor: `deno task ui:right-rail`
   (dry-run) lalu `--write` (`scripts/apply-right-rail.ts`; tiap anchor harus cocok **tepat 1x**).
 - Guard test: `web/src/lib/title-bar.test.ts`, `web/src/lib/chrome-css.test.ts`,
-  `web/src/lib/window-gesture.test.ts`.
+  `web/src/lib/window-gesture.test.ts`, `web/src/lib/chat-sessions-menu.test.ts`.
 
 ## Activity bar
 
@@ -193,7 +197,8 @@ Tombol **Chat** di title bar membuka panel; tombol yang sama (state aktif) menut
 
 - Mode **Plan** / **Build** (disimpan di localStorage)
 - Provider / role / variant (Low–High)
-- Sesi chat (baru, load, hapus)
+- Sesi chat (baru, load, hapus) — daftar sesi untuk **hapus banyak** ada di menu **Kelola sesi
+  chat** pada title bar (`docs/features/chat-sessions.md`)
 - Lampiran gambar/teks/path workspace
 - Slash skill `/nama-skill`
 - Event `rnd:auto-build` untuk automation
@@ -278,9 +283,9 @@ Mode `end` (deferred review):
   (`run.pendingChanges`, `applied: true`, semua hunk sudah `accepted`). Langkah chat menampilkan
   “Diterapkan: `<path>`”.
 - Saat run selesai, respons `done` membawa `runId`, `pendingChanges`, dan `reviewDeferred: true`.
-  Run tetap di memori selama masih ada hunk belum di-settle (TTL dari
-  `chat_review_keep_hours`, default 24 jam dari `finishedAt`); run tanpa antrean review dihapus
-  setelah 10 menit. Restart app menghapus state Review (lihat `docs/improvements.md` REL-1).
+  Run tetap di memori selama masih ada hunk belum di-settle (TTL dari `chat_review_keep_hours`,
+  default 24 jam dari `finishedAt`); run tanpa antrean review dihapus setelah 10 menit. Restart app
+  menghapus state Review (lihat `docs/improvements.md` REL-1).
 - Chat menampilkan kartu **Perubahan sudah diterapkan** (ringkasan file, mis.
   `2 file (1 baru, 1 diubah) · +12 · −3`) dengan tombol **Review & revert**; tab Review dibuat di
   latar belakang lewat event `rnd:chat-review` (tanpa merebut fokus tab aktif) dan bisa

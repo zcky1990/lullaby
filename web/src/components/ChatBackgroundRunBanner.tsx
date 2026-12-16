@@ -7,14 +7,13 @@
  * memiliki tombol **Cancel** (`POST …/chat/runs/:runId/cancel`), **Quit anyway**
  * (`POST /quit?force=1`), dan **Lanjutkan run** (`POST …/chat/runs/:runId/resume`).
  *
- * Komponen ini juga menjadi host tombol **Kelola sesi** (`ChatSessionsManager`)
- * supaya dialog hapus-banyak-sesi punya tempat di footer composer tanpa harus
- * menyunting `ChatSidebar.tsx` (berkasnya ±62 KB). Tombol itu selalu tampil,
- * terlepas dari ada/tidaknya run background.
+ * Dulu komponen ini juga menjadi host tombol **Kelola sesi** (`ChatSessionsManager`)
+ * karena `ChatSidebar.tsx` (±62 KB) tidak bisa disunting utuh. Sejak VSX-7 menu
+ * itu pindah ke **title bar** (`ChatSessionsMenu`, di antara tombol Chat dan
+ * Settings), jadi footer composer hanya berisi banner run.
  */
 import { useCallback, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { ChatSessionsManager } from "@/components/chat/ChatSessionsManager";
 import type { ChatResponse, ChatStep } from "@/lib/api";
 import { quitAppNow } from "@/lib/chat-run-api";
 import { useI18n } from "@/lib/i18n";
@@ -125,14 +124,5 @@ export function ChatBackgroundRunBanner({
     )
     : null;
 
-  return (
-    <>
-      <ChatSessionsManager
-        projectId={projectId}
-        currentSessionId={sessionId}
-        disabled={!enabled}
-      />
-      {banner}
-    </>
-  );
+  return banner;
 }
