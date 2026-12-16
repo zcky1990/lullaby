@@ -460,3 +460,37 @@ html[data-icon-weight="bold"] svg.lucide {
 html[data-platform="macos"] nav[class*="w-12"] {
   padding-top: 0;
 }
+
+/*
+ * VSX-8 (LOCAL-EC43A3) — penanda gutter git di editor Monaco.
+ *
+ * Kelas dipasang lewat dekorasi baris (`linesDecorationsClassName` untuk bar
+ * 3 px di kolom dekorasi, `className` untuk latar baris). Warnanya memakai
+ * token tema supaya ikut light/dark dan color preset.
+ */
+.monaco-editor .git-gutter-added,
+.monaco-editor .git-gutter-modified,
+.monaco-editor .git-gutter-deleted {
+  box-shadow: inset 3px 0 0 0 currentColor;
+}
+
+.monaco-editor .git-gutter-added {
+  color: var(--success);
+}
+
+.monaco-editor .git-gutter-modified {
+  color: var(--info);
+}
+
+.monaco-editor .git-gutter-deleted {
+  color: var(--destructive);
+}
+
+/* Latar baris tipis: hanya untuk baris yang masih ada di file. */
+.monaco-editor .git-line-added {
+  background-color: color-mix(in oklab, var(--success) 10%, transparent);
+}
+
+.monaco-editor .git-line-modified {
+  background-color: color-mix(in oklab, var(--info) 10%, transparent);
+}

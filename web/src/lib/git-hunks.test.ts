@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { buildHunkPatch, hunkLabel, parseUnifiedDiff } from "@/lib/git-hunks";
+import {
+  buildHunkPatch,
+  changedLineRanges,
+  diffLineCounts,
+  hunkLabel,
+  parseUnifiedDiff,
+} from "@/lib/git-hunks";
 
 const SAMPLE = [
   "diff --git a/web/src/app.ts b/web/src/app.ts",
@@ -105,5 +111,45 @@ describe("hunkLabel", () => {
     const parsed = parseUnifiedDiff(SAMPLE);
     expect(hunkLabel(parsed.hunks[0])).toBe("@@ -1,3 +1,3 @@");
     expect(hunkLabel(parsed.hunks[1])).toBe("@@ -10,3 +10,4 @@");
+  });
+});
+
+// VSX-8 (LOCAL-EC43A3): hunk → rentang baris file baru untuk gutter editor.
+describe("changedLineRanges", () => {
+  it("memakai baris file baru untuk diff --unified=0", () => {
+    const unified0 = [
+      "diff --git a/web/src/app.ts b/web/src/app.ts",
+      "index 1111111..2222222 100644",
+      "--- a/web/src/app.ts",
+      "+++ b/web/src/app.ts",
+      "@@ -5,2 +4,0 @@",
+      "-yatim 1",
+      "-yatim 2",
+      "@@ -10 +12 @@",
+      "-const b = 2;",
+      "+const b = 3;",
+      "@@ -20,0 +22,2 @@",
+      "+baru 1",
+      "+baru 2",
+      "",
+    ].join("\n");
+    expect(changedLineRanges(unified0)).toEqual([
+      { startLine: 4, endLine: 4, kind: "deleted" },
+      { startLine: 12, endLine: 12, kind: "modified" },
+      { startLine: 22, endLine: 23, kind: "added" },
+    ]);
+    expect(diffLineCounts(unified0)).toEqual({ added: 3, removed: 3 });
+  });
+
+  it("mengabaikan baris konteks pada diff biasa", () => {
+    expect(changedLineRanges(SAMPLE)).toEqual([
+      { startLine: 2, endLine: 2, kind: "modified" },
+      { startLine: 11, endLine: 11, kind: "added" },
+    ]);
+  });
+
+  it("aman untuk diff kosong", () => {
+    expect(changedLineRanges("")).toEqual([]);
+    expect(diffLineCounts("")).toEqual({ added: 0, removed: 0 });
   });
 });

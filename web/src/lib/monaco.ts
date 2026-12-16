@@ -3,7 +3,11 @@ import { loader } from "@monaco-editor/react";
 // menarik ~90 modul bahasa + `esm/external/monaco-lsp-client` (±140 KB) ke
 // bundle. Daftar bahasa yang dipakai ada di `./monaco-languages`.
 import * as monaco from "monaco-editor/editor/editor.api";
-import { isMonacoTypeScriptServiceEnabled } from "./monaco-settings";
+import {
+  isMonacoTypeScriptServiceEnabled,
+  optionalEditorFeatures,
+  readMonacoEditorOptions,
+} from "./monaco-settings";
 
 // ---------------------------------------------------------------------------
 // Kontribusi editor (find, suggest, hover, peek, dst).
@@ -16,14 +20,17 @@ import { isMonacoTypeScriptServiceEnabled } from "./monaco-settings";
 //       → tidak ada provider: `lib/lsp.ts` tidak meminta
 //         codeLens/linkedEditingRange/semanticTokens, dan `tsMode` tidak
 //         mendaftarkan provider semantic token.
-//   stickyScroll      → opsi `stickyScroll.enabled` tidak pernah dinyalakan.
 //   colorPicker       → swatch/picker warna CSS (trade-off diterima: token
 //                       warna tetap disorot, hanya UI picker yang hilang).
-//   inlayHints        → hint nama parameter TypeScript.
 //   smartSelect       → expand/shrink selection.
 //   unicodeHighlighter · unusualLineTerminators → hanya banner/prompt.
 //   dropOrPasteInto   → menu "paste as"/preview drop; Cmd+V biasa tetap
 //                       ditangani `clipboard`.
+//   stickyScroll · inlayHints → VSX-5 (LOCAL-676612): sekarang didaftarkan
+//                       **kondisional** (lihat `ensureMonacoFeature`) karena
+//                       keduanya bisa dinyalakan dari Global Settings →
+//                       Editor. Modulnya tetap di luar chunk utama: baru
+//                       di-`import()` saat opsinya on.
 // Guard: `web/src/lib/monaco-features.test.ts`.
 // ---------------------------------------------------------------------------
 import "monaco-editor/features/codicon/register"; // font codicon (ikon widget)
@@ -182,8 +189,84 @@ interface MonacoWorkerEnvironment {
 
 let typeScriptFeature: Promise<void> | null = null;
 
+function ensureTypeScriptFeature(): Promise<void> {
+  if (!isMonacoTypeScriptServiceEnabled()) return Promise.resolve();
+  typeScriptFeature ??= import("monaco-editor/languages/features/typescript/register").then(
+    () => undefined,
+  );
+  return typeScriptFeature;
+}
+
+// ---------------------------------------------------------------------------
+// VSX-5 (LOCAL-676612) — fitur editor opsional.
+//
+// `stickyScroll` dan `inlayHints` tidak pernah ikut chunk utama: modulnya baru
+// di-`import()` saat opsinya dinyalakan di Global Settings → Editor. Karena
+// kontribusi editor dibaca saat editor dibuat, editor yang sudah ter-mount
+// perlu di-remount setelah modul terdaftar (lihat `MonacoViewer`).
+// ---------------------------------------------------------------------------
+const OPTIONAL_FEATURES = {
+  stickyScroll: () => import("monaco-editor/features/stickyScroll/register"),
+  inlayHints: () => import("monaco-editor/features/inlayHints/register"),
+} satisfies Record<string, () => Promise<unknown>>;
+
+export type MonacoOptionalFeature = keyof typeof OPTIONAL_FEATURES;
+
+// ---------------------------------------------------------------------------
+// VSX-8 (LOCAL-EC43A3) — kontribusi diff editor.
+//
+// `monaco.editor.createDiffEditor` sudah ada di API inti (`editor.api`), tapi
+// kontribusi UI-nya (tombol revert, aksi diff editor, warna garis) ada di modul
+// terpisah. Dimuat lewat `import()` saat diff editor pertama kali dipakai, jadi
+// pengguna yang hanya membuka editor biasa tidak mengunduhnya.
+// ---------------------------------------------------------------------------
+let diffEditorFeature: Promise<void> | null = null;
+
+/** Daftarkan kontribusi diff editor (sekali saja; gagal = boleh diulang). */
+export function ensureMonacoDiffEditor(): Promise<void> {
+  if (diffEditorFeature) return diffEditorFeature;
+  diffEditorFeature = import("monaco-editor/features/diffEditor/register")
+    .then(() => undefined)
+    .catch((error: unknown) => {
+      diffEditorFeature = null;
+      throw error;
+    });
+  return diffEditorFeature;
+}
+
+const optionalFeatureLoads = new Map<MonacoOptionalFeature, Promise<void>>();
+const registeredOptionalFeatures = new Set<MonacoOptionalFeature>();
+
+export function isMonacoFeatureRegistered(feature: MonacoOptionalFeature): boolean {
+  return registeredOptionalFeatures.has(feature);
+}
+
+/** Daftarkan modul fitur opsional (sekali saja; gagal = boleh diulang). */
+export function ensureMonacoFeature(feature: MonacoOptionalFeature): Promise<void> {
+  if (registeredOptionalFeatures.has(feature)) return Promise.resolve();
+  const cached = optionalFeatureLoads.get(feature);
+  if (cached) return cached;
+  const loading = OPTIONAL_FEATURES[feature]()
+    .then(() => {
+      registeredOptionalFeatures.add(feature);
+      return undefined;
+    })
+    .catch((error: unknown) => {
+      optionalFeatureLoads.delete(feature);
+      throw error;
+    });
+  optionalFeatureLoads.set(feature, loading);
+  return loading;
+}
+
+/** Fitur opsional yang sedang diminta oleh opsi editor saat ini. */
+export function requiredMonacoFeatures(): MonacoOptionalFeature[] {
+  return optionalEditorFeatures(readMonacoEditorOptions());
+}
+
 /**
- * PERF-3 — daftarkan layanan TypeScript bawaan Monaco bila opsi editor aktif.
+ * PERF-3 — daftarkan layanan TypeScript bawaan Monaco bila opsi editor aktif;
+ * VSX-5 — sekaligus fitur opsional yang sedang dinyalakan user.
  *
  * `languages/features/typescript/register` mendaftarkan **service** (IntelliSense,
  * diagnostics, rename) — bukan tokenizer-nya, yang tetap datang dari
@@ -195,11 +278,10 @@ let typeScriptFeature: Promise<void> | null = null;
  * dibuat sebelum fitur terdaftar tidak akan mendapat layanan ini.
  */
 export function ensureMonacoReady(): Promise<void> {
-  if (!isMonacoTypeScriptServiceEnabled()) return Promise.resolve();
-  typeScriptFeature ??= import("monaco-editor/languages/features/typescript/register").then(
-    () => undefined,
+  const optional = requiredMonacoFeatures().map((feature) =>
+    ensureMonacoFeature(feature).catch(() => undefined)
   );
-  return typeScriptFeature;
+  return Promise.all([ensureTypeScriptFeature(), ...optional]).then(() => undefined);
 }
 
 loader.config({ monaco });

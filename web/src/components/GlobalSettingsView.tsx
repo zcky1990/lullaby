@@ -40,9 +40,19 @@ import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useI18n } from "@/lib/i18n";
 import {
+  loadEditorSaveSettings,
+  setEditorFormatOnSave,
+  useEditorSaveSettings,
+} from "@/lib/editor-save-settings";
+import {
   isMonacoTypeScriptServiceEnabled,
+  MONACO_RENDER_WHITESPACE_OPTIONS,
+  MONACO_TAB_SIZE_OPTIONS,
+  readMonacoEditorOptions,
+  setMonacoEditorOption,
   setMonacoTypeScriptServiceEnabled,
   subscribeMonacoSettings,
+  type MonacoRenderWhitespace,
 } from "@/lib/monaco-settings";
 import {
   api,
@@ -160,6 +170,13 @@ const EDITOR_FONT_OPTIONS: { id: EditorFont; labelKey: string }[] = [
 
 const EDITOR_SIZE_OPTIONS = [12, 13, 14, 15, 16];
 const CHAT_SIZE_OPTIONS = [12, 13, 14, 15, 16, 18, 20];
+
+// VSX-5: opsi perilaku editor (Global Settings → Appearance → Editor).
+const RENDER_WHITESPACE_LABEL_KEYS: Record<MonacoRenderWhitespace, string> = {
+  none: "settings.global.editor.renderWhitespace.none",
+  selection: "settings.global.editor.renderWhitespace.selection",
+  all: "settings.global.editor.renderWhitespace.all",
+};
 
 const ICON_SIZE_OPTIONS: { id: IconSize; labelKey: string }[] = [
   { id: "sm", labelKey: "settings.global.iconSize.sm" },
@@ -321,6 +338,36 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+/** Baris switch + label + hint, dipakai opsi editor VSX-5. */
+function SwitchField({
+  id,
+  label,
+  hint,
+  checked,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  hint?: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <div className="flex items-start gap-2">
+      <Switch
+        id={id}
+        checked={checked}
+        onCheckedChange={onChange}
+        aria-label={label}
+      />
+      <div className="flex flex-col gap-1">
+        <Label htmlFor={id}>{label}</Label>
+        {hint ? <p className="max-w-md text-xs text-muted-foreground">{hint}</p> : null}
+      </div>
+    </div>
+  );
+}
+
 function Appearance() {
   const { t } = useI18n();
   const { theme, setTheme, appFont, setAppFont, colorTheme, setColorTheme } = useTheme();
@@ -412,6 +459,18 @@ function EditorSettings() {
     isMonacoTypeScriptServiceEnabled,
     isMonacoTypeScriptServiceEnabled,
   );
+  // VSX-5: opsi editor (word wrap, tab size, minimap, sticky scroll, inlay
+  // hints, dst). Sumber yang sama, jadi berubah tanpa reload.
+  const options = useSyncExternalStore(
+    subscribeMonacoSettings,
+    readMonacoEditorOptions,
+    readMonacoEditorOptions,
+  );
+  // VSX-4: format on save ada di `app_settings` (server), bukan localStorage.
+  const saveSettings = useEditorSaveSettings();
+  useEffect(() => {
+    void loadEditorSaveSettings();
+  }, []);
   return (
     <Section
       title={t("settings.global.editor.title")}
@@ -501,6 +560,114 @@ function EditorSettings() {
             </div>
           </div>
         </Field>
+        <Separator />
+        <p className="max-w-md text-xs text-muted-foreground">
+          {t("settings.global.editor.behaviorDescription")}
+        </p>
+        <div className="flex flex-wrap gap-4">
+          <Field label={t("settings.global.editor.tabSize")}>
+            <Select
+              value={String(options.tabSize)}
+              onValueChange={(value) =>
+                setMonacoEditorOption("tabSize", Number(value) as 2 | 4 | 8)}
+            >
+              <SelectTrigger
+                size="sm"
+                className="w-24"
+                aria-label={t("settings.global.editor.tabSize")}
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  {MONACO_TAB_SIZE_OPTIONS.map((size) => (
+                    <SelectItem key={size} value={String(size)}>
+                      {size}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+          </Field>
+          <Field label={t("settings.global.editor.renderWhitespace")}>
+            <Select
+              value={options.renderWhitespace}
+              onValueChange={(value) =>
+                setMonacoEditorOption("renderWhitespace", value as MonacoRenderWhitespace)}
+            >
+              <SelectTrigger
+                size="sm"
+                className="w-48"
+                aria-label={t("settings.global.editor.renderWhitespace")}
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  {MONACO_RENDER_WHITESPACE_OPTIONS.map((value) => (
+                    <SelectItem key={value} value={value}>
+                      {t(RENDER_WHITESPACE_LABEL_KEYS[value])}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+          </Field>
+        </div>
+        <p className="max-w-md text-xs text-muted-foreground">
+          {t("settings.global.editor.tabSizeHint")}
+        </p>
+        <div className="flex flex-col gap-3">
+          <SwitchField
+            id="monaco-word-wrap"
+            label={t("settings.global.editor.wordWrapLabel")}
+            checked={options.wordWrap === "on"}
+            onChange={(checked) => setMonacoEditorOption("wordWrap", checked ? "on" : "off")}
+          />
+          <SwitchField
+            id="monaco-insert-spaces"
+            label={t("settings.global.editor.insertSpacesLabel")}
+            hint={t("settings.global.editor.insertSpacesHint")}
+            checked={options.insertSpaces}
+            onChange={(checked) => setMonacoEditorOption("insertSpaces", checked)}
+          />
+          <SwitchField
+            id="monaco-minimap"
+            label={t("settings.global.editor.minimapLabel")}
+            checked={options.minimap}
+            onChange={(checked) => setMonacoEditorOption("minimap", checked)}
+          />
+          <SwitchField
+            id="monaco-sticky-scroll"
+            label={t("settings.global.editor.stickyScrollLabel")}
+            hint={t("settings.global.editor.stickyScrollHint")}
+            checked={options.stickyScroll}
+            onChange={(checked) => setMonacoEditorOption("stickyScroll", checked)}
+          />
+          <SwitchField
+            id="monaco-inlay-hints"
+            label={t("settings.global.editor.inlayHintsLabel")}
+            hint={t("settings.global.editor.inlayHintsHint")}
+            checked={options.inlayHints}
+            onChange={(checked) => setMonacoEditorOption("inlayHints", checked)}
+          />
+          <SwitchField
+            id="monaco-font-ligatures"
+            label={t("settings.global.editor.fontLigaturesLabel")}
+            hint={t("settings.global.editor.fontLigaturesHint")}
+            checked={options.fontLigatures}
+            onChange={(checked) => setMonacoEditorOption("fontLigatures", checked)}
+          />
+          <SwitchField
+            id="editor-format-on-save"
+            label={t("settings.global.editor.formatOnSaveLabel")}
+            hint={t("settings.global.editor.formatOnSaveHint")}
+            checked={saveSettings.formatOnSave}
+            onChange={(checked) => {
+              void setEditorFormatOnSave(checked).catch(() => {});
+            }}
+          />
+        </div>
       </div>
     </Section>
   );

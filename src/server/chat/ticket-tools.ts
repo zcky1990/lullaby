@@ -1,6 +1,7 @@
 import {
   ClickUpConfig,
   JiraConfig,
+  LinearConfig,
   LocalTicketSyncInput,
   LocalTicketUpdateInput,
   type TicketProvider,
@@ -22,6 +23,12 @@ import {
   transitionTicket as transitionClickUpTicket,
 } from "../../integrations/clickup.ts";
 import { createTicket, getTicket, listTickets, transitionTicket } from "../../integrations/jira.ts";
+import {
+  createLinearIssue,
+  getTicket as getLinearTicket,
+  listTickets as listLinearTickets,
+  updateLinearIssueState,
+} from "../../integrations/linear.ts";
 
 const MAX_RESULT = 60_000;
 
@@ -50,6 +57,11 @@ function localTicketUrl(
   if (row.sync_provider === "clickup") {
     const base = (bases?.clickup ?? "https://app.clickup.com").replace(/\/+$/, "");
     return `${base}/t/${row.jira_key}`;
+  }
+  if (row.sync_provider === "linear") {
+    // URL Linear butuh workspace slug (`linear.app/<slug>/issue/ENG-1`) yang
+    // tidak tersimpan di baris lokal; kartu remote memakai `url` dari API.
+    return "";
   }
   if (!bases?.jira) return "";
   return `${bases.jira.replace(/\/+$/, "")}/browse/${row.jira_key}`;
@@ -90,7 +102,7 @@ function localTicketDetail(
 
 async function readIntegrationConfig(
   projectId: string,
-  kind: "jira" | "clickup",
+  kind: "jira" | "clickup" | "linear",
 ): Promise<Record<string, unknown> | null> {
   const row = await getIntegration(projectId, kind);
   if (!row) return null;
@@ -130,12 +142,15 @@ async function resolveTicketProvider(
   if (preferred) return preferred;
   const jira = await readIntegrationConfig(projectId, "jira");
   const clickup = await readIntegrationConfig(projectId, "clickup");
+  const linear = await readIntegrationConfig(projectId, "linear");
   if (keyHint) {
+    // Linear memakai identifier sebentuk key Jira (ENG-123) → fallback terakhir.
     if (looksLikeJiraKey(keyHint) && jira) return "jira";
     if (!looksLikeJiraKey(keyHint) && clickup) return "clickup";
   }
   if (jira) return "jira";
   if (clickup) return "clickup";
+  if (linear) return "linear";
   return null;
 }
 
@@ -181,6 +196,21 @@ export async function listTicketsTool(projectId: string): Promise<string> {
     }
   }
 
+  const linearRaw = await readIntegrationConfig(projectId, "linear");
+  if (linearRaw) {
+    providers.push("linear");
+    const parsed = LinearConfig.safeParse(linearRaw);
+    if (!parsed.success) {
+      errors.linear = "Konfigurasi Linear tidak valid.";
+    } else {
+      try {
+        remote.push(...(await listLinearTickets(parsed.data)).map((ticket) => ({ ...ticket })));
+      } catch (error) {
+        errors.linear = (error as Error).message;
+      }
+    }
+  }
+
   const remoteKeys = new Set(remote.map((ticket) => String(ticket.key ?? "")));
   const pending = locals
     .filter((row) => !row.jira_key || !remoteKeys.has(row.jira_key))
@@ -191,7 +221,7 @@ export async function listTicketsTool(projectId: string): Promise<string> {
     providers,
     errors: Object.keys(errors).length ? errors : undefined,
     tickets: [...pending, ...remote],
-    note: providers.length === 0 ? "Integrasi Jira/ClickUp belum dikonfigurasi." : undefined,
+    note: providers.length === 0 ? "Integrasi Jira/ClickUp/Linear belum dikonfigurasi." : undefined,
   });
 }
 
@@ -204,7 +234,7 @@ export async function getTicketTool(
     : typeof args.key === "string"
     ? args.key.trim()
     : "";
-  if (!idOrKey) return "Error: id (local UUID) atau key (Jira/ClickUp) wajib.";
+  if (!idOrKey) return "Error: id (local UUID) atau key (Jira/ClickUp/Linear) wajib.";
 
   const bases = await ticketUrlBases(projectId);
   if (UUID_RE.test(idOrKey) || idOrKey.toUpperCase().startsWith("LOCAL-")) {
@@ -220,11 +250,19 @@ export async function getTicketTool(
     return clip({ ticket: localTicketDetail(ticket, bases) });
   }
 
-  const preferred = args.source === "clickup" || args.source === "jira" ? args.source : undefined;
+  const preferred = args.source === "clickup" || args.source === "jira" || args.source === "linear"
+    ? args.source
+    : undefined;
   const provider = await resolveTicketProvider(projectId, preferred, idOrKey);
-  if (!provider) return "Error: Integrasi Jira/ClickUp belum dikonfigurasi.";
+  if (!provider) return "Error: Integrasi Jira/ClickUp/Linear belum dikonfigurasi.";
 
   try {
+    if (provider === "linear") {
+      const raw = await readIntegrationConfig(projectId, "linear");
+      const parsed = LinearConfig.safeParse(raw ?? {});
+      if (!parsed.success) return "Error: Konfigurasi Linear tidak valid.";
+      return clip({ ticket: await getLinearTicket(parsed.data, idOrKey) });
+    }
     if (provider === "clickup") {
       const raw = await readIntegrationConfig(projectId, "clickup");
       const parsed = ClickUpConfig.safeParse(raw ?? {});
@@ -280,7 +318,7 @@ export async function deleteTicketTool(
     return "Error: tiket lokal tidak ditemukan.";
   }
   if (ticket.jira_key) {
-    return "Error: tiket sudah synced ke board remote; hapus lewat Jira/ClickUp.";
+    return "Error: tiket sudah synced ke board remote; hapus lewat Jira/ClickUp/Linear.";
   }
   await deleteLocalTicket(id);
   return clip({ ok: true, deleted: id });
@@ -302,16 +340,31 @@ export async function syncTicketTool(
   }
 
   const syncParsed = LocalTicketSyncInput.safeParse({
-    provider: args.provider === "jira" || args.provider === "clickup" ? args.provider : undefined,
+    provider: args.provider === "jira" || args.provider === "clickup" ||
+        args.provider === "linear"
+      ? args.provider
+      : undefined,
   });
   if (!syncParsed.success) {
     return `Error: ${syncParsed.error.issues[0]?.message ?? "input tidak valid"}`;
   }
   const provider = await resolveTicketProvider(projectId, syncParsed.data.provider);
-  if (!provider) return "Error: Integrasi Jira/ClickUp belum dikonfigurasi.";
+  if (!provider) return "Error: Integrasi Jira/ClickUp/Linear belum dikonfigurasi.";
 
   try {
-    if (provider === "clickup") {
+    if (provider === "linear") {
+      const raw = await readIntegrationConfig(projectId, "linear");
+      const parsed = LinearConfig.safeParse(raw ?? {});
+      if (!parsed.success) return "Error: Konfigurasi Linear tidak valid.";
+      const created = await createLinearIssue(parsed.data, {
+        summary: ticket.title,
+        description: ticket.description,
+        status: ticket.status,
+        priority: ticket.priority ?? undefined,
+        labels: localLabels(ticket),
+      });
+      await markLocalTicketSynced(ticket.id, created.key, "linear");
+    } else if (provider === "clickup") {
       const raw = await readIntegrationConfig(projectId, "clickup");
       const parsed = ClickUpConfig.safeParse(raw ?? {});
       if (!parsed.success) return "Error: Konfigurasi ClickUp tidak valid.";
@@ -353,12 +406,19 @@ export async function transitionTicketTool(
   const status = typeof args.status === "string" ? args.status.trim() : "";
   if (!key) return "Error: key tiket remote wajib.";
   if (!status) return "Error: status wajib.";
-  const preferred = args.source === "clickup" || args.source === "jira" ? args.source : undefined;
+  const preferred = args.source === "clickup" || args.source === "jira" || args.source === "linear"
+    ? args.source
+    : undefined;
   const provider = await resolveTicketProvider(projectId, preferred, key);
-  if (!provider) return "Error: Integrasi Jira/ClickUp belum dikonfigurasi.";
+  if (!provider) return "Error: Integrasi Jira/ClickUp/Linear belum dikonfigurasi.";
 
   try {
-    if (provider === "clickup") {
+    if (provider === "linear") {
+      const raw = await readIntegrationConfig(projectId, "linear");
+      const parsed = LinearConfig.safeParse(raw ?? {});
+      if (!parsed.success) return "Error: Konfigurasi Linear tidak valid.";
+      await updateLinearIssueState(parsed.data, key, status);
+    } else if (provider === "clickup") {
       const raw = await readIntegrationConfig(projectId, "clickup");
       const parsed = ClickUpConfig.safeParse(raw ?? {});
       if (!parsed.success) return "Error: Konfigurasi ClickUp tidak valid.";

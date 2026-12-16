@@ -22,6 +22,7 @@ const SOURCE_LABEL: Record<ChatDragSource | TicketSource, string> = {
   confluence: "Confluence",
   jira: "Jira",
   clickup: "ClickUp",
+  linear: "Linear",
 };
 
 const ENTITIES: Record<string, string> = {
@@ -153,7 +154,8 @@ export async function buildTicketContext(
     const { ticket } = await api.getLocalTicket(projectId, payload.localId);
     return formatTicketContext(ticket);
   }
-  const source = payload.source === "jira" || payload.source === "clickup"
+  const source = payload.source === "jira" || payload.source === "clickup" ||
+      payload.source === "linear"
     ? payload.source
     : undefined;
   const { ticket } = await api.getTicket(projectId, payload.key, source);

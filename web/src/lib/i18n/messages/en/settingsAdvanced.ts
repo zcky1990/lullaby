@@ -292,6 +292,12 @@ export const settingsAdvanced: MessageDict = {
   "settings.automation.autoBuild": "Auto-build on In Progress",
   "settings.automation.autoBuildDescription":
     "Only To Do → In Progress triggers. Disabled by default.",
+  "settings.automation.autoTransition": "Move the ticket after Build + Review",
+  "settings.automation.autoTransitionDescription":
+    "After a successful Build and an accepted Review, the ticket moves from In Progress to Test — or straight to Done when the ticket has no test step (label no-test / description mentions \"tanpa test\"). Cancelled runs, pending reviews, and rejected reviews are skipped. Every move is logged to the timeline as ticket.transitioned.",
+  "settings.automation.autoOpenPr": "Open a PR after Review",
+  "settings.automation.autoOpenPrDescription":
+    "After Review is accepted, create a pull request for the active branch (needs the GitHub integration) and write the PR URL into the ticket description.",
 
   // TerminalSettings
   "settings.terminal.title": "Terminal",

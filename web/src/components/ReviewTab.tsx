@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { CircleAlert, FileCode2, RefreshCw } from "lucide-react";
+import { GitPrButton } from "@/components/git/GitPrButton";
 import { Button } from "@/components/ui/button";
+import { readActiveProjectId } from "@/lib/active-project";
 import { Spinner } from "@/components/ui/spinner";
 import { api, type PendingFileChange } from "@/lib/api";
 import {
@@ -49,6 +51,8 @@ export function ReviewTab({
     void load();
   }, [load]);
 
+  // PROD-4: tombol Buat PR butuh projectId — dari run review atau project aktif.
+  const projectId = review?.projectId ?? readActiveProjectId();
   const items: ReviewFileChange[] = review === undefined
     ? (changes ?? [])
     : review?.pendingChanges ?? [];
@@ -130,6 +134,12 @@ export function ReviewTab({
           <Button size="sm" variant="outline" onClick={() => decideAll(false)} disabled={busy}>
             {t("review.tab.revertAll")}
           </Button>
+          {applied
+            ? (
+              // PROD-4: perubahan chat Build sudah diterima → buka PR.
+              <GitPrButton projectId={projectId} disabled={busy} />
+            )
+            : null}
         </div>
       </div>
 

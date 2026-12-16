@@ -1,7 +1,8 @@
-import { lazy, Suspense, useState } from "react";
-import { Activity, Braces, GitBranch } from "lucide-react";
+import { lazy, Suspense, useMemo, useState } from "react";
+import { Activity, Braces, CircleX, GitBranch, TriangleAlert } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import type { LspStatusEvent } from "@/lib/lsp";
+import { countProblems, toggleProblemsPanel, useProblems } from "@/lib/problems";
 import { cn } from "@/lib/utils";
 
 /**
@@ -47,8 +48,16 @@ export function StatusBar({
 }: Props) {
   const { t } = useI18n();
   const [reportsOpen, setReportsOpen] = useState(false);
+  // VSX-2: hitungan diagnostics Monaco + LSP. Store eksternal, jadi hanya
+  // status bar yang ikut render — transkrip chat tidak tersentuh.
+  const problems = useProblems();
+  const counts = useMemo(() => countProblems(problems), [problems]);
   const lspText = lspStatus ? lspLabel(lspStatus.status, t) : null;
   const lspTitle = [lspText, lspLanguage, lspStatus?.message].filter(Boolean).join(" · ");
+  const problemsTitle = t("problems.status.title", {
+    errors: counts.errors,
+    warnings: counts.warnings,
+  });
 
   return (
     <footer
@@ -79,6 +88,41 @@ export function StatusBar({
             <Braces className="size-3.5" aria-hidden />
           </span>
         ) : null}
+        <button
+          type="button"
+          onClick={() => toggleProblemsPanel()}
+          title={problemsTitle}
+          aria-label={problemsTitle}
+          data-status-problems
+          className="inline-flex items-center gap-1 rounded px-1 py-0.5 transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none"
+        >
+          <CircleX
+            className={cn(
+              "size-3.5",
+              counts.errors > 0 ? "text-destructive" : "opacity-60",
+            )}
+            aria-hidden
+          />
+          <span
+            title={t("problems.status.errors", { count: counts.errors })}
+            className={cn(counts.errors > 0 && "text-foreground")}
+          >
+            {counts.errors}
+          </span>
+          <TriangleAlert
+            className={cn(
+              "size-3.5",
+              counts.warnings > 0 ? "text-amber-600 dark:text-amber-400" : "opacity-60",
+            )}
+            aria-hidden
+          />
+          <span
+            title={t("problems.status.warnings", { count: counts.warnings })}
+            className={cn(counts.warnings > 0 && "text-foreground")}
+          >
+            {counts.warnings}
+          </span>
+        </button>
         <button
           type="button"
           onClick={() => setReportsOpen(true)}

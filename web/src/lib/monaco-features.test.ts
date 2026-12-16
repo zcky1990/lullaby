@@ -15,6 +15,12 @@ import { describe, expect, it } from "vitest";
 //   3. Setiap jalur impor menunjuk modul yang benar-benar ada di monaco-editor
 //      (salah tulis path = fitur hilang tanpa error saat build).
 //
+// VSX-5 (LOCAL-676612) memindahkan stickyScroll dan inlayHints dari daftar
+// "dibuang" ke daftar fitur KONDISIONAL: opsinya ada di Global Settings ->
+// Editor, jadi modulnya tidak boleh ikut chunk utama dan hanya di-import()
+// saat opsinya on (ensureMonacoFeature). Keduanya tetap tidak boleh muncul
+// sebagai import statis.
+//
 // ATURAN BERKAS INI: ASCII murni dan TANPA backtick (template literal), juga
 // di dalam komentar. Dua versi sebelumnya gagal parse di tsc dengan
 // TS1109/TS1443/TS1160 karena karakter grave accent mirip backtick (U+02CB)
@@ -88,15 +94,21 @@ const DROPPED: { id: string; reason: string }[] = [
   { id: "codelens", reason: "tidak ada provider codeLens (capability LSP tidak memintanya)" },
   { id: "linkedEditing", reason: "tidak ada provider linkedEditingRange" },
   { id: "semanticTokens", reason: "LSP tidak meminta semanticTokens; tsMode tanpa provider" },
-  { id: "stickyScroll", reason: "opsi stickyScroll.enabled tidak pernah dinyalakan" },
   { id: "colorPicker", reason: "swatch warna CSS - trade-off diterima" },
-  { id: "inlayHints", reason: "hint nama parameter TypeScript - trade-off diterima" },
   { id: "smartSelect", reason: "expand/shrink selection tidak dipakai UI" },
   { id: "unicodeHighlighter", reason: "hanya banner peringatan" },
   { id: "unusualLineTerminators", reason: "hanya prompt" },
   { id: "dropOrPasteInto", reason: "menu paste-as; paste biasa tetap lewat clipboard" },
   { id: "documentSemanticTokens", reason: "pendamping semanticTokens (lihat di atas)" },
   { id: "copyPasteContribution", reason: "pendamping dropOrPasteInto (lihat di atas)" },
+];
+
+// Fitur yang didaftarkan KONDISIONAL (VSX-5): opsinya bisa dinyalakan user di
+// Global Settings -> Editor, jadi modulnya hanya boleh muncul sebagai dynamic
+// import di dalam ensureMonacoFeature - bukan import statis.
+const CONDITIONAL: { id: string; option: string }[] = [
+  { id: "stickyScroll", option: "stickyScroll.enabled" },
+  { id: "inlayHints", option: "inlayHints.enabled" },
 ];
 
 // Cocokkan id sebagai segmen path utuh (.../codelens/...), bukan substring:
@@ -134,6 +146,20 @@ describe("A1: audit registrasi fitur Monaco", () => {
       REGISTERED.some((specifier) => matchesSegment(specifier, entry.id))
     ).map((entry) => entry.id + " (" + entry.reason + ")");
     expect(offenders).toEqual([]);
+  });
+
+  it("fitur kondisional tidak pernah diimpor statis", () => {
+    const offenders = CONDITIONAL.filter((entry) =>
+      REGISTERED.some((specifier) => matchesSegment(specifier, entry.id))
+    ).map((entry) => entry.id + " (" + entry.option + ")");
+    expect(offenders).toEqual([]);
+  });
+
+  it("fitur kondisional dimuat lewat dynamic import di monaco.ts", () => {
+    const missing = CONDITIONAL.map((entry) => featureImportPath(entry.id))
+      .filter((specifier) => !SOURCE.includes('import("' + specifier + '")'));
+    expect(missing).toEqual([]);
+    expect(SOURCE).toContain("export function ensureMonacoFeature");
   });
 
   it("mencocokkan segmen path secara utuh, bukan substring", () => {

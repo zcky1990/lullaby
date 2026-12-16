@@ -5,7 +5,9 @@ import { handleBackupRequest } from "./src/server/routes/backup.ts";
 import { handleChatReviewRequest } from "./src/server/routes/chat-review.ts";
 import { handleChatRunRequest } from "./src/server/routes/chat-runs.ts";
 import { handleDocStudioRequest } from "./src/server/routes/doc-studio.ts";
+import { handleGithubPrRequest } from "./src/server/routes/github-pr.ts";
 import { handleGitActionRequest } from "./src/server/routes/git-actions.ts";
+import { handleGitFileViewRequest } from "./src/server/routes/git-file-view.ts";
 import { handleLlmCatalogRequest } from "./src/server/routes/llm-catalog.ts";
 import { handlePreviewRequest } from "./src/server/routes/preview.ts";
 import { handleReportsRequest } from "./src/server/routes/reports.ts";
@@ -58,12 +60,20 @@ const server = Deno.serve(
     //
     // REPORTS: `/api/reports/timeline` + `/api/reports/daily` (timeline aktivitas
     // & sleep report) mengikuti pola yang sama.
+    //
+    // GIT-FILE-VIEW (VSX-8): dua sisi isi file + `git diff --unified=0` untuk
+    // diff editor Monaco (tab Git) dan gutter editor.
+    //
+    // GITHUB-PR (PROD-4): `/api/projects/:id/github/pull-request` — buat PR dari
+    // tombol "Buat PR" (tab Git + tab Review) dan baca status/checks PR.
     return (await handleChatRunRequest(req)) ??
       (await handleChatReviewRequest(req)) ??
       (await handleDocStudioRequest(req)) ??
       (await handleTerminalRequest(req)) ??
       (await handleBackupRequest(req)) ??
       (await handleGitActionRequest(req)) ??
+      (await handleGitFileViewRequest(req)) ??
+      (await handleGithubPrRequest(req)) ??
       (await handlePreviewRequest(req)) ??
       (await handleLlmCatalogRequest(req)) ??
       (await handleReportsRequest(req)) ??

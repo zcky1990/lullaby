@@ -37,7 +37,7 @@ export interface ChatDragTicket {
 export type ChatDragPayload = ChatDragDocument | ChatDragTicket;
 
 const DOCUMENT_SOURCES: ChatDragSource[] = ["local", "docmost", "notion", "confluence"];
-const TICKET_SOURCES: TicketSource[] = ["local", "jira", "clickup"];
+const TICKET_SOURCES: TicketSource[] = ["local", "jira", "clickup", "linear"];
 
 export function chatDragMime(payload: ChatDragPayload): string {
   return payload.kind === "ticket" ? CHAT_TICKET_MIME : CHAT_DOCUMENT_MIME;

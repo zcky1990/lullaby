@@ -89,6 +89,7 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { triggerFind } from "@/lib/find";
+import { formatContentForSave } from "@/lib/format-on-save";
 import { getAppPlatform } from "@/lib/bindings";
 import { languageForPath } from "@/lib/languages";
 import { type LspStatusEvent, normalizeWorkspacePath } from "@/lib/lsp";
@@ -768,8 +769,10 @@ export default function App() {
   const saveFile = useCallback(
     async (path: string, content: string) => {
       if (!currentId) return;
-      await api.writeFile(currentId, path, content);
-      patchTab(`file:${currentId}:${path}`, { content, dirty: false });
+      // VSX-4: format on save (opsional). Gagal format = simpan apa adanya.
+      const next = await formatContentForSave(path, content);
+      await api.writeFile(currentId, path, next);
+      patchTab(`file:${currentId}:${path}`, { content: next, dirty: false });
     },
     [currentId, patchTab],
   );
@@ -1197,9 +1200,10 @@ export default function App() {
     const kinds = new Set(
       (detail?.integrations ?? []).map((item) => item.kind),
     );
-    const providers: Array<"jira" | "clickup"> = [];
+    const providers: Array<"jira" | "clickup" | "linear"> = [];
     if (kinds.has("jira")) providers.push("jira");
     if (kinds.has("clickup")) providers.push("clickup");
+    if (kinds.has("linear")) providers.push("linear");
     return providers;
   }, [detail]);
 
@@ -1209,7 +1213,8 @@ export default function App() {
     if (ticket?.source === "local" && ticket.localId) {
       await api.updateLocalTicket(currentId, ticket.localId, { status: to });
     } else {
-      const source = ticket?.source === "clickup" || ticket?.source === "jira"
+      const source = ticket?.source === "clickup" || ticket?.source === "jira" ||
+          ticket?.source === "linear"
         ? ticket.source
         : undefined;
       await api.transitionTicket(currentId, key, to, source);
@@ -1228,7 +1233,8 @@ export default function App() {
     let description = ticket?.description?.trim() || undefined;
     if (!description) {
       try {
-        const source = ticket?.source === "clickup" || ticket?.source === "jira"
+        const source = ticket?.source === "clickup" || ticket?.source === "jira" ||
+            ticket?.source === "linear"
           ? ticket.source
           : undefined;
         const detail = await api.getTicket(currentId, key, source);
@@ -1442,6 +1448,8 @@ export default function App() {
             onChange={(content) => patchTab(tab.id, { content, dirty: true })}
             onSave={() => saveFile(tab.ref ?? tab.title, tab.content ?? "")}
             onTogglePreview={() => patchTab(tab.id, { preview: !tab.preview })}
+            onReloadFromDisk={() => openFile(tab.ref ?? tab.title, true)}
+            onDismissConflict={() => patchTab(tab.id, { conflict: false })}
             onLspStatus={setActiveLspStatus}
           />
         );
@@ -1580,6 +1588,7 @@ export default function App() {
                 <TicketPanel
                   count={tickets.length}
                   loading={ticketsLoading}
+                  providers={ticketSyncProviders}
                   assignees={assignees}
                   hasUnassigned={hasUnassigned}
                   assigneeFilter={assigneeFilter}
@@ -1787,6 +1796,8 @@ function FileTab({
   onChange,
   onSave,
   onTogglePreview,
+  onReloadFromDisk,
+  onDismissConflict,
   onLspStatus,
 }: {
   tab: EditorTab;
@@ -1795,6 +1806,10 @@ function FileTab({
   onChange: (content: string) => void;
   onSave: () => Promise<void>;
   onTogglePreview: () => void;
+  /** VSX-3: muat ulang isi file dari disk (banner konflik). */
+  onReloadFromDisk: () => void;
+  /** VSX-3: biarkan isi editor apa adanya, tutup banner konflik. */
+  onDismissConflict: () => void;
   onLspStatus?: (event: LspStatusEvent) => void;
 }) {
   const { resolvedEditorTheme } = useTheme();
@@ -1984,6 +1999,24 @@ function FileTab({
             : null}
         </div>
       </div>
+      {tab.conflict
+        ? (
+          <div
+            role="status"
+            className="flex items-center justify-between gap-2 border-b bg-amber-500/10 px-4 py-1.5 text-xs"
+          >
+            <span>File berubah di disk. Perubahan Anda belum ditimpa.</span>
+            <div className="flex shrink-0 items-center gap-1">
+              <Button size="sm" variant="outline" onClick={onReloadFromDisk}>
+                Muat ulang
+              </Button>
+              <Button size="sm" variant="ghost" onClick={onDismissConflict}>
+                Biarkan
+              </Button>
+            </div>
+          </div>
+        )
+        : null}
       <div className="min-h-0 flex-1">
         {tab.preview
           ? (

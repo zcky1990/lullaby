@@ -9,6 +9,7 @@ export const IntegrationKind = z.enum([
   "confluence",
   "jira",
   "clickup",
+  "linear",
   "github",
 ]);
 export const SingletonKind = z.enum([
@@ -17,12 +18,13 @@ export const SingletonKind = z.enum([
   "confluence",
   "jira",
   "clickup",
+  "linear",
   "github",
 ]);
 export type SingletonKind = z.infer<typeof SingletonKind>;
 export type IntegrationKind = z.infer<typeof IntegrationKind>;
 
-export const TicketProvider = z.enum(["jira", "clickup"]);
+export const TicketProvider = z.enum(["jira", "clickup", "linear"]);
 export type TicketProvider = z.infer<typeof TicketProvider>;
 
 export const DocumentSource = z.enum(["docmost", "notion", "confluence"]);
@@ -337,9 +339,20 @@ export const UiPreferencesInput = z
 export type UiPreferencesInput = z.infer<typeof UiPreferencesInput>;
 
 export const AutomationSettingsInput = z.object({
+  /** To Do → In Progress memulai Build chat otomatis. */
   autoBuildOnInProgress: z.boolean().default(false),
+  /** PROD-5: Build sukses + Review diterima → tiket pindah In Progress → Test (atau Done). */
+  autoTransitionAfterBuild: z.boolean().optional(),
+  /** PROD-5: setelah Review diterima, buka PR (PROD-4) dan tulis `pr_url` ke deskripsi tiket. */
+  autoOpenPrAfterReview: z.boolean().optional(),
 });
 export type AutomationSettingsInput = z.infer<typeof AutomationSettingsInput>;
+
+export const EditorSettingsInput = z.object({
+  /** VSX-4: format dokumen sebelum konten ditulis ke disk. */
+  formatOnSave: z.boolean().default(false),
+});
+export type EditorSettingsInput = z.infer<typeof EditorSettingsInput>;
 
 export const WorkflowSettingsInput = z.object({
   /** Hours to keep `.workflows/cache` files for continue-from-failed (1–168). */
@@ -486,13 +499,11 @@ export const CreateDocumentInput = z.object({
   parentPageId: z.string().trim().max(200).optional(),
   source: DocumentSource.default("docmost"),
 });
-export type CreateDocumentInput = z.infer<typeof CreateDocumentInput>;
 
 export const UpdateDocumentInput = z.object({
   title: z.string().trim().min(1).max(200).optional(),
   content: z.string().max(500_000),
 });
-export type UpdateDocumentInput = z.infer<typeof UpdateDocumentInput>;
 
 export const TicketTransitionInput = z.object({
   status: z.string().trim().min(1).max(80),
@@ -531,6 +542,18 @@ export const ClickUpConfig = z.object({
   apiBase: optionalText,
 });
 
+/**
+ * PROD-6: Linear memakai GraphQL (`https://api.linear.app/graphql`) dengan
+ * header `Authorization: <apiKey>` tanpa `Bearer`. `teamId` wajib untuk
+ * membuat issue & transisi state; `projectId` opsional.
+ */
+export const LinearConfig = z.object({
+  apiKey: z.string().trim().optional(),
+  teamId: optionalText,
+  projectId: optionalText,
+});
+export type LinearConfig = z.infer<typeof LinearConfig>;
+
 export const GithubConfig = z.object({
   baseUrl: httpUrl.default("https://api.github.com"),
   token: z.string().trim().optional(),
@@ -558,6 +581,15 @@ export type GithubConfig = z.infer<typeof GithubConfig>;
 export type NotionConfig = z.infer<typeof NotionConfig>;
 export type ConfluenceConfig = z.infer<typeof ConfluenceConfig>;
 
+export const ReplaceInWorkspaceInput = z.object({
+  q: z.string().min(1).max(300),
+  replace: z.string().max(10_000),
+  case: z.boolean().optional().default(false),
+  regex: z.boolean().optional().default(false),
+  paths: z.array(z.string().trim().min(1).max(1000)).max(3000).optional(),
+  skip: z.array(z.string().trim().min(1).max(1000)).max(3000).optional(),
+});
+
 export function parseIntegrationConfig(kind: IntegrationKind, config: Record<string, unknown>) {
   switch (kind) {
     case "docmost":
@@ -570,6 +602,8 @@ export function parseIntegrationConfig(kind: IntegrationKind, config: Record<str
       return JiraConfig.safeParse(config);
     case "clickup":
       return ClickUpConfig.safeParse(config);
+    case "linear":
+      return LinearConfig.safeParse(config);
     case "github":
       return GithubConfig.safeParse(config);
     case "llm":

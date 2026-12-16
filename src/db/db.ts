@@ -932,7 +932,7 @@ export async function deleteLocalTicket(id: string): Promise<void> {
 export async function markLocalTicketSynced(
   id: string,
   remoteKey: string,
-  provider: "jira" | "clickup" = "jira",
+  provider: "jira" | "clickup" | "linear" = "jira",
 ): Promise<void> {
   const db = await getDb();
   db.prepare(

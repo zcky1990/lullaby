@@ -25,6 +25,7 @@ import {
   IntegrationInput,
   type IntegrationKind,
   JiraConfig,
+  LinearConfig,
   LocalDocumentInput,
   LocalDocumentSyncInput,
   LocalDocumentUpdateInput,
@@ -35,6 +36,7 @@ import {
   parseIntegrationConfig,
   ProjectInput,
   ProjectUpdateInput,
+  ReplaceInWorkspaceInput,
   type TicketProvider,
   TicketTransitionInput,
   TransferWorkspacePathInput,
@@ -77,6 +79,7 @@ import {
   readLocalDocument,
   updateLocalDocument,
 } from "../fs/documents.ts";
+import { replaceInWorkspace } from "../fs/replace.ts";
 import {
   applyStash as gitApplyStash,
   checkGitRepository,
@@ -138,6 +141,12 @@ import {
   listTickets as listClickUpTickets,
   transitionTicket as transitionClickUpTicket,
 } from "../integrations/clickup.ts";
+import {
+  createLinearIssue,
+  getTicket as getLinearTicket,
+  listTickets as listLinearTickets,
+  updateLinearIssueState,
+} from "../integrations/linear.ts";
 import { createTicket, getTicket, listTickets, transitionTicket } from "../integrations/jira.ts";
 import {
   decideAllChatChanges,
@@ -150,6 +159,7 @@ import {
   type VisibleMessage,
 } from "./chat.ts";
 import { testIntegration } from "../integrations/index.ts";
+import { suppressWorkspacePath } from "./fs-watch.ts";
 import {
   HttpError,
   isAuthorized,
@@ -188,6 +198,7 @@ import {
 import {
   getAutomationSettingsHandler,
   getChatToolsSettingsHandler,
+  getEditorSettingsHandler,
   getLspSettingsHandler,
   getMcpSettingsHandler,
   getNotificationSettingsHandler,
@@ -199,6 +210,7 @@ import {
   probeLspHandler,
   saveAutomationSettingsHandler,
   saveChatToolsSettingsHandler,
+  saveEditorSettingsHandler,
   saveLspSettingsHandler,
   saveMcpSettingsHandler,
   saveNotificationSettingsHandler,
@@ -314,6 +326,48 @@ async function findFilesHandler(projectId: string, url: URL): Promise<Response> 
   }
 }
 
+async function replaceFilesHandler(projectId: string, req: Request): Promise<Response> {
+  const project = await getProject(projectId);
+  if (!project) return json({ error: "project_not_found" }, 404);
+  if (!project.workspace_path) return json({ error: "no_workspace" }, 400);
+
+  const parsed = ReplaceInWorkspaceInput.safeParse(await readJson(req));
+  if (!parsed.success) {
+    return json({ error: "invalid_input", issues: parsed.error.issues }, 400);
+  }
+
+  try {
+    const result = await replaceInWorkspace(
+      project.workspace_path,
+      parsed.data.q,
+      parsed.data.replace,
+      {
+        caseSensitive: parsed.data.case,
+        regex: parsed.data.regex,
+        paths: parsed.data.paths,
+        skip: parsed.data.skip,
+      },
+    );
+    if (result.error) return json(result, 400);
+    if (result.total > 0) {
+      await record("files.replaced", {
+        projectId,
+        files: result.files.length,
+        total: result.total,
+      });
+    }
+    return json(result);
+  } catch (error) {
+    return json({
+      files: [],
+      total: 0,
+      skipped: [],
+      truncated: false,
+      error: (error as Error).message,
+    }, 400);
+  }
+}
+
 async function writeFileHandler(projectId: string, req: Request): Promise<Response> {
   const project = await getProject(projectId);
   if (!project) return json({ error: "project_not_found" }, 404);
@@ -325,6 +379,8 @@ async function writeFileHandler(projectId: string, req: Request): Promise<Respon
   }
   try {
     await writeWorkspaceFile(project.workspace_path, parsed.data.path, parsed.data.content);
+    // VSX-3: simpan dari aplikasi sendiri tidak boleh memicu reload/konflik di klien.
+    suppressWorkspacePath(project.workspace_path, parsed.data.path);
     await record("file.written", { projectId, path: parsed.data.path });
     return json({ ok: true, path: parsed.data.path, size: parsed.data.content.length });
   } catch (error) {
@@ -1168,7 +1224,7 @@ async function testIntegrationHandler(req: Request): Promise<Response> {
 
 async function integrationContext(
   projectId: string,
-  kind: "docmost" | "notion" | "confluence" | "jira" | "clickup",
+  kind: "docmost" | "notion" | "confluence" | "jira" | "clickup" | "linear",
 ) {
   const row = await getIntegration(projectId, kind);
   if (!row) return null;
@@ -1193,12 +1249,16 @@ async function resolveTicketProvider(
   if (preferred) return preferred;
   const jira = await integrationContext(projectId, "jira");
   const clickup = await integrationContext(projectId, "clickup");
+  const linear = await integrationContext(projectId, "linear");
   if (keyHint) {
+    // Linear memakai identifier sebentuk key Jira (ENG-123), jadi keyHint
+    // hanya bisa memilih Jira vs ClickUp; Linear jadi fallback terakhir.
     if (looksLikeJiraKey(keyHint) && jira) return "jira";
     if (!looksLikeJiraKey(keyHint) && clickup) return "clickup";
   }
   if (jira) return "jira";
   if (clickup) return "clickup";
+  if (linear) return "linear";
   return null;
 }
 
@@ -1428,6 +1488,11 @@ function localTicketUrl(
     const base = (bases?.clickup ?? "https://app.clickup.com").replace(/\/+$/, "");
     return `${base}/t/${row.jira_key}`;
   }
+  if (row.sync_provider === "linear") {
+    // URL Linear memuat workspace slug (`linear.app/<slug>/issue/ENG-1`) yang
+    // tidak tersimpan di baris lokal; kartu remote memakai `url` dari API.
+    return "";
+  }
   if (!bases?.jira) return "";
   return `${bases.jira.replace(/\/+$/, "")}/browse/${row.jira_key}`;
 }
@@ -1526,6 +1591,23 @@ async function listTicketsHandler(projectId: string): Promise<Response> {
     }
   }
 
+  const linearCtx = await integrationContext(projectId, "linear");
+  if (linearCtx) {
+    providers.push("linear");
+    const parsed = LinearConfig.safeParse(linearCtx.config);
+    if (!parsed.success) {
+      errors.linear = "Konfigurasi Linear tidak valid.";
+    } else {
+      try {
+        remote.push(
+          ...(await listLinearTickets(parsed.data)).map((ticket) => ({ ...ticket })),
+        );
+      } catch (error) {
+        errors.linear = (error as Error).message;
+      }
+    }
+  }
+
   const remoteKeys = new Set(remote.map((ticket) => String(ticket.key ?? "")));
   const pending = locals
     .filter((row) => !row.jira_key || !remoteKeys.has(row.jira_key))
@@ -1590,7 +1672,7 @@ async function deleteLocalTicketHandler(projectId: string, id: string): Promise<
     return json({ error: "ticket_not_found" }, 404);
   }
   if (ticket.jira_key) {
-    return json({ error: "Tiket sudah synced ke Jira; hapus lewat Jira." }, 400);
+    return json({ error: "Tiket sudah synced ke board remote (Jira/ClickUp/Linear)." }, 400);
   }
   await deleteLocalTicket(id);
   await record("ticket.deleted_local", { projectId, id });
@@ -1617,11 +1699,24 @@ async function syncLocalTicketHandler(
   }
   const provider = await resolveTicketProvider(projectId, body.data.provider);
   if (!provider) {
-    return json({ error: "Integrasi Jira/ClickUp belum dikonfigurasi." }, 400);
+    return json({ error: "Integrasi Jira/ClickUp/Linear belum dikonfigurasi." }, 400);
   }
 
   try {
-    if (provider === "clickup") {
+    if (provider === "linear") {
+      const ctx = await integrationContext(projectId, "linear");
+      if (!ctx) return json({ error: "Integrasi Linear belum dikonfigurasi." }, 400);
+      const parsed = LinearConfig.safeParse(ctx.config);
+      if (!parsed.success) return json({ error: "Konfigurasi Linear tidak valid." }, 400);
+      const created = await createLinearIssue(parsed.data, {
+        summary: ticket.title,
+        description: ticket.description,
+        status: ticket.status,
+        priority: ticket.priority ?? undefined,
+        labels: localLabels(ticket),
+      });
+      await markLocalTicketSynced(ticket.id, created.key, "linear");
+    } else if (provider === "clickup") {
       const ctx = await integrationContext(projectId, "clickup");
       if (!ctx) return json({ error: "Integrasi ClickUp belum dikonfigurasi." }, 400);
       const parsed = ClickUpConfig.safeParse(ctx.config);
@@ -1668,11 +1763,20 @@ async function getTicketHandler(
   key: string,
   source?: string | null,
 ): Promise<Response> {
-  const preferred = source === "clickup" || source === "jira" ? source : undefined;
+  const preferred = source === "clickup" || source === "jira" || source === "linear"
+    ? source
+    : undefined;
   const provider = await resolveTicketProvider(projectId, preferred, key);
   if (!provider) return json({ error: "not_configured" }, 400);
 
   try {
+    if (provider === "linear") {
+      const ctx = await integrationContext(projectId, "linear");
+      if (!ctx) return json({ error: "not_configured" }, 400);
+      const parsed = LinearConfig.safeParse(ctx.config);
+      if (!parsed.success) return json({ error: "invalid_config" }, 400);
+      return json({ ticket: await getLinearTicket(parsed.data, key) });
+    }
     if (provider === "clickup") {
       const ctx = await integrationContext(projectId, "clickup");
       if (!ctx) return json({ error: "not_configured" }, 400);
@@ -1708,7 +1812,13 @@ async function transitionTicketHandler(
   if (!provider) return json({ error: "not_configured" }, 400);
 
   try {
-    if (provider === "clickup") {
+    if (provider === "linear") {
+      const ctx = await integrationContext(projectId, "linear");
+      if (!ctx) return json({ error: "not_configured" }, 400);
+      const parsed = LinearConfig.safeParse(ctx.config);
+      if (!parsed.success) return json({ error: "invalid_config" }, 400);
+      await updateLinearIssueState(parsed.data, key, body.data.status);
+    } else if (provider === "clickup") {
       const ctx = await integrationContext(projectId, "clickup");
       if (!ctx) return json({ error: "not_configured" }, 400);
       const parsed = ClickUpConfig.safeParse(ctx.config);
@@ -1731,6 +1841,24 @@ async function transitionTicketHandler(
   } catch (error) {
     return json({ error: (error as Error).message }, 400);
   }
+}
+
+/**
+ * `PUT /api/projects/:id/tickets/:id` (sync, PROD-6) menerima UUID tiket lokal
+ * atau key tampilan `LOCAL-xxxxxx` — bukan key remote.
+ */
+async function resolveLocalTicketId(
+  projectId: string,
+  idOrKey: string,
+): Promise<string | null> {
+  const direct = await getLocalTicket(idOrKey);
+  if (direct && direct.project_id === projectId) return direct.id;
+  if (idOrKey.toUpperCase().startsWith("LOCAL-")) {
+    const prefix = idOrKey.slice(6).toLowerCase();
+    const locals = await listLocalTickets(projectId);
+    return locals.find((row) => row.id.toLowerCase().startsWith(prefix))?.id ?? null;
+  }
+  return null;
 }
 
 export async function handleRequest(req: Request): Promise<Response> {
@@ -1763,6 +1891,10 @@ export async function handleRequest(req: Request): Promise<Response> {
     if (pathname === "/api/settings/automation") {
       if (method === "GET") return await getAutomationSettingsHandler();
       if (method === "PUT" || method === "POST") return await saveAutomationSettingsHandler(req);
+    }
+    if (pathname === "/api/settings/editor") {
+      if (method === "GET") return await getEditorSettingsHandler();
+      if (method === "PUT" || method === "POST") return await saveEditorSettingsHandler(req);
     }
     if (pathname === "/api/settings/workflow") {
       if (method === "GET") return await getWorkflowSettingsHandler();
@@ -2002,6 +2134,8 @@ export async function handleRequest(req: Request): Promise<Response> {
 
     const fileFind = pathname.match(/^\/api\/projects\/([^/]+)\/files\/find$/);
     if (fileFind && method === "GET") return await findFilesHandler(fileFind[1], url);
+    const fileReplace = pathname.match(/^\/api\/projects\/([^/]+)\/files\/replace$/);
+    if (fileReplace && method === "POST") return await replaceFilesHandler(fileReplace[1], req);
 
     const fileContent = pathname.match(/^\/api\/projects\/([^/]+)\/files\/content$/);
     if (fileContent && method === "GET") {
@@ -2100,6 +2234,11 @@ export async function handleRequest(req: Request): Promise<Response> {
     const ticketItem = pathname.match(/^\/api\/projects\/([^/]+)\/tickets\/([^/]+)$/);
     if (ticketItem && method === "GET") {
       return await getTicketHandler(ticketItem[1], ticketItem[2], url.searchParams.get("source"));
+    }
+    if (ticketItem && method === "PUT") {
+      const localId = await resolveLocalTicketId(ticketItem[1], ticketItem[2]);
+      if (!localId) return json({ error: "ticket_not_found" }, 404);
+      return await syncLocalTicketHandler(ticketItem[1], localId, req);
     }
 
     const ticketTransition = pathname.match(

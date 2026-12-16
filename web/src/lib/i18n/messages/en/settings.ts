@@ -63,6 +63,36 @@ export const settings: MessageDict = {
   "settings.global.editor.typeScriptHint":
     "Turn this off when you use a language server (LSP) for TS/JS: the ~7 MB worker is not downloaded and the language service chunk is skipped. Syntax highlighting stays on; changes apply to editors opened after the app is reloaded.",
 
+  // GlobalSettingsView — Editor behavior (VSX-5)
+  "settings.global.editor.behaviorDescription":
+    "Editor behavior: word wrap, indentation, minimap, and display features. Changes apply to open editors without reloading the app.",
+  "settings.global.editor.tabSize": "Tab size",
+  "settings.global.editor.tabSizeHint":
+    "Automatic indentation detection is off so this value is always used.",
+  "settings.global.editor.renderWhitespace": "Render whitespace",
+  "settings.global.editor.renderWhitespace.none": "Never",
+  "settings.global.editor.renderWhitespace.selection": "On selection",
+  "settings.global.editor.renderWhitespace.all": "Always",
+  "settings.global.editor.wordWrapLabel": "Wrap long lines",
+  "settings.global.editor.insertSpacesLabel": "Tab inserts spaces",
+  "settings.global.editor.insertSpacesHint": "Turn off to insert a real tab character.",
+  "settings.global.editor.minimapLabel": "Show minimap",
+  "settings.global.editor.stickyScrollLabel": "Pin the enclosing scope at the top",
+  "settings.global.editor.stickyScrollHint":
+    "The feature module is downloaded only when this is enabled; open editors reload once.",
+  "settings.global.editor.inlayHintsLabel": "Inline parameter name hints",
+  "settings.global.editor.inlayHintsHint":
+    "Hints come from the TypeScript service or an LSP. The feature module is downloaded only when this is enabled.",
+  "settings.global.editor.fontLigaturesLabel": "Enable font ligatures",
+  "settings.global.editor.fontLigaturesHint":
+    "Only affects fonts that ship ligatures (e.g. Fira Code, JetBrains Mono).",
+
+  // VSX-4: format on save (Global Settings → Appearance → Editor)
+  "settings.global.editor.formatOnSaveLabel": "Format file on save",
+  "settings.global.editor.formatOnSaveHint":
+    "Runs Monaco's Format Document before Cmd/Ctrl+S writes the file. Markdown and languages without a formatter are skipped; if formatting fails the file is saved as-is.",
+  "editor.formatOnSaveFailed": "Format on save failed — the file was saved as-is.",
+
   "settings.global.editorTheme.auto": "Auto",
   "settings.global.editorTheme.light": "Light",
   "settings.global.editorTheme.dark": "Dark",

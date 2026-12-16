@@ -1,6 +1,7 @@
 import {
   AutomationSettingsInput,
   ChatToolsSettingsInput,
+  EditorSettingsInput,
   LspProbeInput,
   LspSettingsInput,
   McpServerInput,
@@ -70,9 +71,10 @@ import {
   readWorkflowCacheKeepHours,
   writeWorkflowCacheKeepHours,
 } from "../workflow/cache.ts";
+import { readAutomationSettings, writeAutomationSettings } from "../automation.ts";
 
 const MCP_SETTINGS_KEY = "mcp_servers";
-const AUTO_BUILD_KEY = "auto_build_on_in_progress";
+const EDITOR_FORMAT_ON_SAVE_KEY = "editor_format_on_save";
 const UI_PREFERENCES_KEY = "ui_preferences";
 
 function parseStringArray(raw: string | null): string[] {
@@ -261,8 +263,7 @@ export async function saveChatToolsSettingsHandler(req: Request): Promise<Respon
 }
 
 export async function getAutomationSettingsHandler(): Promise<Response> {
-  const autoBuildOnInProgress = (await getAppSetting(AUTO_BUILD_KEY)) === "true";
-  return json({ autoBuildOnInProgress });
+  return json(await readAutomationSettings());
 }
 
 export async function saveAutomationSettingsHandler(req: Request): Promise<Response> {
@@ -270,14 +271,32 @@ export async function saveAutomationSettingsHandler(req: Request): Promise<Respo
   if (!parsed.success) {
     return json({ error: "invalid_input", issues: parsed.error.issues }, 400);
   }
-  await setAppSetting(
-    AUTO_BUILD_KEY,
-    parsed.data.autoBuildOnInProgress ? "true" : "false",
-  );
-  await record("settings.automation_updated", {
-    autoBuildOnInProgress: parsed.data.autoBuildOnInProgress,
+  // Field yang tidak dikirim (payload lama) mempertahankan nilai tersimpan.
+  const current = await readAutomationSettings();
+  const settings = await writeAutomationSettings({
+    autoBuildOnInProgress: parsed.data.autoBuildOnInProgress ?? current.autoBuildOnInProgress,
+    autoTransitionAfterBuild: parsed.data.autoTransitionAfterBuild ??
+      current.autoTransitionAfterBuild,
+    autoOpenPrAfterReview: parsed.data.autoOpenPrAfterReview ?? current.autoOpenPrAfterReview,
   });
-  return json({ autoBuildOnInProgress: parsed.data.autoBuildOnInProgress });
+  await record("settings.automation_updated", { ...settings });
+  return json(settings);
+}
+
+export async function getEditorSettingsHandler(): Promise<Response> {
+  const formatOnSave = (await getAppSetting(EDITOR_FORMAT_ON_SAVE_KEY)) === "true";
+  return json({ formatOnSave });
+}
+
+export async function saveEditorSettingsHandler(req: Request): Promise<Response> {
+  const parsed = EditorSettingsInput.safeParse(await readJson(req));
+  if (!parsed.success) {
+    return json({ error: "invalid_input", issues: parsed.error.issues }, 400);
+  }
+  const formatOnSave = parsed.data.formatOnSave;
+  await setAppSetting(EDITOR_FORMAT_ON_SAVE_KEY, formatOnSave ? "true" : "false");
+  await record("settings.editor_updated", { formatOnSave });
+  return json({ formatOnSave });
 }
 
 export async function getWorkflowSettingsHandler(): Promise<Response> {

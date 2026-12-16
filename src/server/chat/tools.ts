@@ -124,12 +124,12 @@ export const CHAT_TOOL_CATALOG: ChatToolCatalogEntry[] = [
   {
     name: "sync_ticket",
     description:
-      "Sync a local ticket to Jira or ClickUp (optional provider; defaults to Jira then ClickUp).",
+      "Sync a local ticket to Jira, ClickUp, or Linear (optional provider; defaults to Jira → ClickUp → Linear).",
     requiresApproval: false,
   },
   {
     name: "transition_ticket",
-    description: "Transition a Jira/ClickUp issue to a named status (optional source).",
+    description: "Transition a Jira/ClickUp/Linear issue to a named status (optional source).",
     requiresApproval: false,
   },
   ...API_TOOL_CATALOG,
@@ -311,7 +311,7 @@ const TICKET_READ_TOOLS: ToolDef[] = [
       properties: {
         id: { type: "string", description: "Local ticket UUID or LOCAL-xxxxxx." },
         key: { type: "string", description: "Jira issue key or ClickUp task id." },
-        source: { type: "string", enum: ["jira", "clickup"] },
+        source: { type: "string", enum: ["jira", "clickup", "linear"] },
       },
     },
   },
@@ -371,25 +371,25 @@ const TICKET_WRITE_TOOLS: ToolDef[] = [
   },
   {
     name: "sync_ticket",
-    description: "Push a local ticket to Jira or ClickUp and store the remote key.",
+    description: "Push a local ticket to Jira, ClickUp, or Linear and store the remote key.",
     parameters: {
       type: "object",
       properties: {
         id: { type: "string" },
-        provider: { type: "string", enum: ["jira", "clickup"] },
+        provider: { type: "string", enum: ["jira", "clickup", "linear"] },
       },
       required: ["id"],
     },
   },
   {
     name: "transition_ticket",
-    description: "Transition a Jira/ClickUp issue to a status name (e.g. In Progress).",
+    description: "Transition a Jira/ClickUp/Linear issue to a status name (e.g. In Progress).",
     parameters: {
       type: "object",
       properties: {
         key: { type: "string" },
         status: { type: "string" },
-        source: { type: "string", enum: ["jira", "clickup"] },
+        source: { type: "string", enum: ["jira", "clickup", "linear"] },
       },
       required: ["key", "status"],
     },

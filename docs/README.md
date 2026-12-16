@@ -37,6 +37,8 @@ pengguna maupun developer.
 | [features/tab-header-compact.md](features/tab-header-compact.md) | Header tab file/dokumen versi padat (tombol 22 px, ikon 13 px) |
 | [features/ui-scroll.md](features/ui-scroll.md)       | Scrollbar, scroll chaining, dan gutter (satu sumber di `scroll.css`) |
 | [features/icon-style.md](features/icon-style.md)     | Gaya ikon (garis/lembut/toon/piksel/neon) di Global Settings |
+| [features/explorer.md](features/explorer.md)         | Explorer file: auto-refresh (`workspace.fs`), aksi pohon, penanda dirty/git |
+| [features/editor-vscode-parity.md](features/editor-vscode-parity.md) | Daftar gap kapabilitas editor vs VS Code + prioritas |
 | [features/llm-catalog.md](features/llm-catalog.md)   | LLM zero-config: pilih sumber katalog (OpenRouter utama / models.dev), pilih provider + API key, daftar model setelah provider tersimpan |
 | [features/autoskill.md](features/autoskill.md)       | Slash `/autoskill` → npx autoskills di workspace          |
 | [features/code-review.md](features/code-review.md)   | Builtin `/code-review` (Plan + git context)               |

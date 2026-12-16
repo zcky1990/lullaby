@@ -2,7 +2,7 @@ import { GitApplyPatchInput } from "../../config/schema_git.ts";
 import { GitPathsInput } from "../../config/schema.ts";
 import { getProject } from "../../db/db.ts";
 import { resolveWithin } from "../../fs/workspace.ts";
-import { checkGitRepository, checkedPaths, getStatus, runGit } from "../../integrations/git.ts";
+import { checkedPaths, checkGitRepository, getStatus, runGit } from "../../integrations/git.ts";
 import { patchScopeError } from "../git-patch.ts";
 import { HttpError, isAuthorized, json, readJson, record } from "../http.ts";
 
@@ -85,7 +85,11 @@ async function applyPatch(
   }
 }
 
-async function gitCwd(projectId: string): Promise<string | Response> {
+/**
+ * Cwd repo untuk sebuah project, atau `Response` error siap kirim.
+ * Dipakai modul route git lain (`git-file-view.ts`, VSX-8).
+ */
+export async function resolveGitCwd(projectId: string): Promise<string | Response> {
   const project = await getProject(projectId);
   if (!project) return json({ error: "project_not_found" }, 404);
   const workspace = project.workspace_path?.trim();
@@ -120,7 +124,7 @@ export async function handleGitActionRequest(req: Request): Promise<Response | n
   const action = match[2];
 
   try {
-    const cwd = await gitCwd(projectId);
+    const cwd = await resolveGitCwd(projectId);
     if (cwd instanceof Response) return cwd;
 
     if (action === "discard") {

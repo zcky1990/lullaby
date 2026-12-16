@@ -97,13 +97,24 @@ export function localBadge(
   return ticket.syncStatus === "error" ? "error" : "local";
 }
 
-/** Nama provider remote untuk label link: `ClickUp` atau `Jira`. */
+export type ExternalProviderLabel = "ClickUp" | "Jira" | "Linear";
+
+/** Nama provider remote untuk label link: `ClickUp`, `Jira`, atau `Linear`. */
 export function externalProviderLabel(
   ticket: Pick<TicketSummary, "source" | "syncProvider">,
-): "ClickUp" | "Jira" {
+): ExternalProviderLabel {
   const provider = `${ticket.syncProvider ?? ""}`.toLowerCase();
   const source = `${ticket.source ?? ""}`.toLowerCase();
+  if (source === "linear" || provider === "linear") return "Linear";
   return source === "clickup" || provider === "clickup" ? "ClickUp" : "Jira";
+}
+
+/** Label provider dari kind integrasi / nama provider (`linear` → `Linear`). */
+export function providerLabel(provider: string): ExternalProviderLabel {
+  const value = provider.toLowerCase();
+  if (value === "linear") return "Linear";
+  if (value === "clickup") return "ClickUp";
+  return "Jira";
 }
 
 /** Inisial assignee untuk avatar bulat: `Ada Lovelace` → `AL`, kosong → `?`. */

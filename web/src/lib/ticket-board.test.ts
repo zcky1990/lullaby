@@ -5,6 +5,7 @@ import {
   externalProviderLabel,
   localBadge,
   priorityStyle,
+  providerLabel,
   sortColumnTickets,
 } from "@/lib/ticket-board";
 import type { TicketSummary } from "@/lib/api";
@@ -97,6 +98,15 @@ describe("ticket-board: metadata kartu", () => {
     expect(externalProviderLabel({ source: "clickup" })).toBe("ClickUp");
     expect(externalProviderLabel({ source: "local", syncProvider: "clickup" })).toBe("ClickUp");
     expect(externalProviderLabel({ source: "local" })).toBe("Jira");
+    expect(externalProviderLabel({ source: "linear" })).toBe("Linear");
+    expect(externalProviderLabel({ source: "local", syncProvider: "linear" }))
+      .toBe("Linear");
+  });
+
+  it("label provider dari kind integrasi", () => {
+    expect(providerLabel("jira")).toBe("Jira");
+    expect(providerLabel("clickup")).toBe("ClickUp");
+    expect(providerLabel("linear")).toBe("Linear");
   });
 
   it("inisial assignee", () => {

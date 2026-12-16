@@ -78,11 +78,11 @@ const INTEGRATION_SECTIONS: IntegrationSectionDef[] = [
   {
     id: "ticket",
     titleKey: "settings.project.sectionTicket",
-    kinds: ["jira", "clickup"],
+    kinds: ["jira", "clickup", "linear"],
     options: [
       { label: "Jira", kind: "jira" },
       { label: "ClickUp", kind: "clickup" },
-      { label: "Linear", kind: null },
+      { label: "Linear", kind: "linear" },
     ],
   },
   {

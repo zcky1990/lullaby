@@ -1,0 +1,40 @@
++   {
+      "endLine": 2,
+      "kind": "added",
+      "startLine": 1,
+    },
+    {
+      "endLine": 4,
+      "kind": "modified",
+      "startLine": 3,
+    },
+    {
+-     "endLine": 9,
++     "endLine": 7,
+      "kind": "modified",
+      "startLine": 7,
+-   },
+-   {
+-     "endLine": 1,
+-     "kind": "deleted",
+-     "startLine": 1,
+    },
+  ]
+
+ ❯ src/lib/git-gutter.test.ts:104:7
+    102|         { startLine: 0, endLine: 0, kind: "deleted" },
+    103|       ]),
+    104|     ).toEqual([
+       |       ^
+    105|       { startLine: 1, endLine: 2, kind: "added" },
+    106|       { startLine: 3, endLine: 4, kind: "modified" },
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  2 failed | 2 passed (4)
+      Tests  1 failed | 28 passed (29)
+   Start at  20:47:20
+   Duration  682ms (environment 93%, transform 6%, import 1%, tests 1%)
+
+VITEST=1

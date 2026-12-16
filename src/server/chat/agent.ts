@@ -15,6 +15,7 @@ import {
   readPromptSettings,
 } from "../prompts.ts";
 import { needsToolPermission as toolPermissionNeeded } from "./approval.ts";
+import { notifyAutomationAfterRun } from "../automation.ts";
 import { complete, type CompleteResult, safeParse, VARIANT_TEMPERATURE } from "./llm.ts";
 import {
   approvalResponse,
@@ -234,6 +235,8 @@ async function finishRun(run: Run, response: ChatResponse): Promise<ChatResponse
     await persistChatRun(run, "review");
     return deferredReviewResponse(run, response.message);
   }
+  // PROD-5: Build sukses tanpa review tertunda → automation pindah status tiket.
+  if (response.status === "done") void notifyAutomationAfterRun(run);
   deleteRun(run.id);
   await persistChatRun(run, "review");
   return response;

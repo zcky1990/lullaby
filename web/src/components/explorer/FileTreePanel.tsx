@@ -1,10 +1,13 @@
 // FileTreePanel implementation — loaded lazily by @/components/FileTreePanel (PERF-9).
-import type { ReactNode } from "react";
+import type { DragEvent, ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronRight,
+  ChevronsDownUp,
+  ClipboardCopy,
   ClipboardPaste,
   Copy,
+  Crosshair,
   File,
   FilePlus,
   Folder,
@@ -30,7 +33,31 @@ import { PanelHeader } from "@/components/PanelHeader";
 import { Spinner } from "@/components/ui/spinner";
 import { useI18n } from "@/lib/i18n";
 import { api, type FileEntry, type GitStatus } from "@/lib/api";
+import { useEventSubscription } from "@/lib/events-provider";
 import { buildExplorerMarks, markForPath } from "@/lib/explorer-marks";
+import { copyText } from "@/lib/clipboard";
+import { WORKSPACE_PATH_MIME } from "@/lib/chat-drag";
+import {
+  ancestorDirsOf,
+  applySelectionClick,
+  EXPLORER_TREE_DRAG_MIME,
+  flattenVisible,
+  isDescendantPath,
+  isValidDropTarget,
+  parseTreeDrag,
+  planMove,
+  pruneNestedEntries,
+  resolveRevealTarget,
+  serializeTreeDrag,
+  type ExplorerEntryLike,
+} from "@/lib/explorer-selection";
+import {
+  loadedDirs,
+  parseWorkspaceFsEvent,
+  pickLoadedDirs,
+  WORKSPACE_FS_DEBOUNCE_MS,
+  WORKSPACE_FS_EVENT,
+} from "@/lib/explorer-refresh";
 import { isPreviewableHtml } from "@/lib/preview-url";
 import { useDirtyPaths } from "@/hooks/useDirtyPaths";
 import { cn } from "@/lib/utils";
@@ -50,8 +77,16 @@ type CreateKind = "file" | "dir";
 
 interface ClipboardEntry {
   mode: "cut" | "copy";
-  path: string;
-  type: "file" | "dir";
+  items: { path: string; type: "file" | "dir" }[];
+}
+
+/** `dragover` tidak boleh membaca data; drop tetap butuh isi payload. */
+function readDragData(dataTransfer: DataTransfer): string {
+  try {
+    return dataTransfer.getData(EXPLORER_TREE_DRAG_MIME) ?? "";
+  } catch {
+    return "";
+  }
 }
 
 function parentOf(path: string | null | undefined): string {
@@ -95,6 +130,11 @@ export function FileTreePanel({
   const [configured, setConfigured] = useState(true);
   const [focusPath, setFocusPath] = useState<string | null>(null);
   const [focusType, setFocusType] = useState<"file" | "dir" | null>(null);
+  const [selection, setSelection] = useState<string[]>([]);
+  const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const [revealRequest, setRevealRequest] = useState<{ path: string; token: number } | null>(null);
+  const selectionAnchorRef = useRef<string | null>(null);
+  const dragSourcesRef = useRef<ExplorerEntryLike[]>([]);
   const [creating, setCreating] = useState<{ kind: CreateKind; parent: string } | null>(null);
   const [createName, setCreateName] = useState("");
   const [createBusy, setCreateBusy] = useState(false);
@@ -109,6 +149,9 @@ export function FileTreePanel({
   const renameInputRef = useRef<HTMLInputElement>(null);
   const skipRenameBlurRef = useRef(false);
   const panelRef = useRef<HTMLDivElement>(null);
+  const loadedDirsRef = useRef<Set<string>>(new Set([""]));
+  const pendingDirsRef = useRef<Set<string>>(new Set<string>());
+  const autoRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const deleteShortcutLabel = isApplePlatform() ? "⌘⌫" : "Ctrl+Backspace";
 
   const storedDirtyPaths = useDirtyPaths();
@@ -117,6 +160,22 @@ export function FileTreePanel({
     () => buildExplorerMarks(activeDirtyPaths, gitStatus),
     [activeDirtyPaths, gitStatus],
   );
+
+  /** Urutan baris terlihat — dasar rentang `Shift+klik` (VSX-7). */
+  const visibleOrder = useMemo(
+    () => flattenVisible(rootEntries, children, expanded).map((entry) => entry.path),
+    [rootEntries, children, expanded],
+  );
+
+  /** Path yang sudah dikenal (root + folder yang pernah dimuat) — untuk reveal. */
+  const knownPaths = useMemo(() => {
+    const paths: string[] = [];
+    for (const entry of rootEntries) paths.push(entry.path);
+    for (const entries of Object.values(children)) {
+      for (const entry of entries) paths.push(entry.path);
+    }
+    return paths;
+  }, [children, rootEntries]);
 
   const createParent = useMemo(() => {
     if (focusType === "dir" && focusPath) return focusPath;
@@ -156,6 +215,9 @@ export function FileTreePanel({
     setError(undefined);
     setExpanded(new Set());
     setChildren({});
+    setSelection([]);
+    selectionAnchorRef.current = null;
+    setDropTarget(null);
     setCreating(null);
     setCreateName("");
     setCreateError(undefined);
@@ -175,6 +237,49 @@ export function FileTreePanel({
   useEffect(() => {
     refresh().catch(console.error);
   }, [refresh]);
+
+  useEffect(() => {
+    loadedDirsRef.current = loadedDirs(children);
+  }, [children]);
+
+  const flushAutoRefresh = useCallback(async () => {
+    autoRefreshTimerRef.current = null;
+    const pending = [...pendingDirsRef.current];
+    pendingDirsRef.current.clear();
+    if (pending.length === 0) return;
+    for (const dir of pickLoadedDirs(pending, loadedDirsRef.current)) {
+      try {
+        await refreshDir(dir);
+      } catch {
+        // Folder bisa saja sudah dihapus/di-rename: buang cache anaknya.
+        if (!dir) continue;
+        setChildren((prev) => {
+          if (!(dir in prev)) return prev;
+          const next = { ...prev };
+          delete next[dir];
+          return next;
+        });
+      }
+    }
+  }, [refreshDir]);
+
+  useEventSubscription(WORKSPACE_FS_EVENT, (event) => {
+    const change = parseWorkspaceFsEvent(event, projectId);
+    if (!change) return;
+    for (const dir of change.dirs) pendingDirsRef.current.add(dir);
+    if (autoRefreshTimerRef.current !== null) return;
+    autoRefreshTimerRef.current = setTimeout(() => {
+      void flushAutoRefresh();
+    }, WORKSPACE_FS_DEBOUNCE_MS);
+  });
+
+  useEffect(() => () => {
+    if (autoRefreshTimerRef.current !== null) {
+      clearTimeout(autoRefreshTimerRef.current);
+      autoRefreshTimerRef.current = null;
+    }
+    pendingDirsRef.current.clear();
+  }, []);
 
   useEffect(() => {
     if (!creating) return;
@@ -309,15 +414,28 @@ export function FileTreePanel({
     setError(undefined);
     try {
       if (parent) await ensureExpanded(parent);
-      const result = clipboard.mode === "cut"
-        ? await api.movePath(projectId, { from: clipboard.path, parent })
-        : await api.copyPath(projectId, { from: clipboard.path, parent });
-      await refreshAfterTransfer(clipboard.path, result.path);
-      if (clipboard.mode === "cut") setClipboard(null);
-      setFocusPath(result.path);
-      setFocusType(clipboard.type);
+      const mode = clipboard.mode;
+      const items = pruneNestedEntries(clipboard.items);
+      const pasted: string[] = [];
+      let lastType: "file" | "dir" = items[items.length - 1]?.type ?? "file";
+      for (const item of items) {
+        const result = mode === "cut"
+          ? await api.movePath(projectId, { from: item.path, parent })
+          : await api.copyPath(projectId, { from: item.path, parent });
+        pasted.push(result.path);
+        lastType = item.type;
+        await refreshAfterTransfer(item.path, result.path);
+      }
+      if (mode === "cut") setClipboard(null);
+      const primary = pasted[pasted.length - 1] ?? null;
+      setSelection(pasted);
+      selectionAnchorRef.current = primary;
+      setFocusPath(primary);
+      setFocusType(lastType);
       notifyChange();
-      if (clipboard.type === "file" && clipboard.mode === "copy") onOpenFile(result.path);
+      if (mode === "copy" && items.length === 1 && items[0].type === "file" && primary) {
+        onOpenFile(primary);
+      }
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -342,27 +460,172 @@ export function FileTreePanel({
     return walk(rootEntries);
   }, [children, rootEntries]);
 
-  const deleteEntry = useCallback(async (entry: FileEntry) => {
+  /** Sumber drag: seluruh seleksi bila entri yang diseret termasuk di dalamnya. */
+  const dragSourcesFor = (entry: FileEntry): ExplorerEntryLike[] => {
+    const paths = selection.includes(entry.path) ? selection : [entry.path];
+    const items = pruneNestedEntries(
+      paths
+        .map((path) => findEntry(path) ?? (path === entry.path ? entry : null))
+        .filter((item): item is FileEntry => Boolean(item))
+        .map((item) => ({ path: item.path, type: item.type })),
+    );
+    return items.length > 0 ? items : [{ path: entry.path, type: entry.type }];
+  };
+
+  /** Target aksi menu kanan: seleksi (bila entri ikut terpilih) atau entri itu saja. */
+  const menuTargetsFor = (entry: FileEntry): FileEntry[] => {
+    if (!selection.includes(entry.path)) return [entry];
+    const items = selection
+      .map((path) => findEntry(path))
+      .filter((item): item is FileEntry => Boolean(item));
+    return items.length > 0 ? items : [entry];
+  };
+
+  /** Menu kanan → Copy relative path (banyak entri = satu path per baris). */
+  const copyRelativePaths = async (targets: ExplorerEntryLike[]) => {
+    await copyText(targets.map((item) => item.path).join("\n"));
+  };
+
+  /** Drag & drop pindah: satu `movePath` per sumber (guard ada di helper + backend). */
+  const moveEntries = async (sources: ExplorerEntryLike[], targetDir: string) => {
+    if (!projectId || actionBusy || createBusy || renameBusy) return;
+    const steps = planMove(sources, targetDir);
+    if (steps.length === 0) return;
+    setActionBusy(true);
+    setError(undefined);
+    try {
+      if (targetDir) await ensureExpanded(targetDir);
+      const moved: string[] = [];
+      for (const step of steps) {
+        const result = await api.movePath(projectId, step);
+        moved.push(result.path);
+        remapPathPrefix(step.from, result.path);
+        await refreshAfterTransfer(step.from, result.path);
+      }
+      const primary = moved[moved.length - 1] ?? null;
+      setSelection(moved);
+      selectionAnchorRef.current = primary;
+      setFocusPath(primary);
+      notifyChange();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  /** Collapse all: tutup semua folder tanpa membuang cache anaknya. */
+  const collapseAll = () => {
+    setExpanded(new Set());
+    setDropTarget(null);
+    if (creating) {
+      setCreating(null);
+      setCreateName("");
+      setCreateError(undefined);
+    }
+  };
+
+  /** Reveal active: expand folder induk file aktif di tab lalu scroll ke barisnya. */
+  const revealActive = async () => {
+    if (!projectId || !selectedPath) return;
+    const target = resolveRevealTarget(selectedPath, knownPaths);
+    if (!target) return;
+    const loaded = new Set(Object.keys(children));
+    for (const dir of ancestorDirsOf(target)) {
+      setExpanded((prev) => (prev.has(dir) ? prev : new Set(prev).add(dir)));
+      if (loaded.has(dir)) continue;
+      try {
+        const entries = await fetchDir(dir);
+        loaded.add(dir);
+        setChildren((prev) => ({ ...prev, [dir]: entries }));
+      } catch {
+        // folder induk belum/tidak bisa dimuat → biarkan pohon seperti adanya
+      }
+    }
+    setFocusPath(target);
+    setFocusType("file");
+    setSelection([target]);
+    selectionAnchorRef.current = target;
+    setRevealRequest({ path: target, token: Date.now() });
+  };
+
+  useEffect(() => {
+    if (!revealRequest) return;
+    const root = panelRef.current;
+    if (!root) return;
+    const row = Array.from(root.querySelectorAll<HTMLElement>("[data-explorer-path]"))
+      .find((element) => element.dataset.explorerPath === revealRequest.path);
+    if (!row) return;
+    row.scrollIntoView({ block: "nearest" });
+    setRevealRequest(null);
+  }, [children, expanded, revealRequest]);
+
+  const pasteLabel = () => {
+    if (!clipboard) return t("explorer.tree.paste");
+    if (clipboard.items.length === 1) {
+      return t("explorer.tree.pasteWithName", { name: basenameOf(clipboard.items[0].path) });
+    }
+    return t("explorer.tree.pasteCount", { count: clipboard.items.length });
+  };
+
+  const deleteEntries = useCallback(async (entries: FileEntry[]) => {
     if (!projectId || actionBusy || renameBusy) return;
-    const label = entry.type === "dir"
-      ? t("explorer.tree.folderLabel", { name: entry.name })
-      : entry.name;
+    const items = pruneNestedEntries(entries);
+    if (items.length === 0) return;
+    const label = items.length === 1
+      ? (items[0].type === "dir"
+        ? t("explorer.tree.folderLabel", { name: items[0].name })
+        : items[0].name)
+      : t("explorer.tree.deleteConfirmMany", { count: items.length });
     if (!globalThis.confirm(t("explorer.tree.deleteConfirm", { label }))) return;
     setActionBusy(true);
     setError(undefined);
     try {
-      await api.deletePath(projectId, entry.path);
-      if (clipboard?.path === entry.path) setClipboard(null);
-      if (focusPath === entry.path) {
+      const parents = new Set<string>();
+      for (const entry of items) {
+        await api.deletePath(projectId, entry.path);
+        parents.add(parentOf(entry.path));
+      }
+      const removed = (path: string) =>
+        items.some((entry) =>
+          path === entry.path || (entry.type === "dir" && isDescendantPath(path, entry.path))
+        );
+      setClipboard((prev) => {
+        if (!prev) return prev;
+        const remaining = prev.items.filter(
+          (item) => !items.some((entry) => item.path === entry.path),
+        );
+        return remaining.length > 0 ? { ...prev, items: remaining } : null;
+      });
+      setSelection((prev) => prev.filter((path) => !removed(path)));
+      if (focusPath && removed(focusPath)) {
         setFocusPath(null);
         setFocusType(null);
       }
-      if (renaming?.path === entry.path) {
+      if (renaming && removed(renaming.path)) {
         setRenaming(null);
         setRenameName("");
         setRenameError(undefined);
       }
-      await refreshDir(parentOf(entry.path));
+      setExpanded((prev) => {
+        const next = new Set<string>();
+        for (const path of prev) if (!removed(path)) next.add(path);
+        return next;
+      });
+      setChildren((prev) => {
+        const next: Record<string, FileEntry[]> = {};
+        for (const [path, list] of Object.entries(prev)) {
+          if (!removed(path)) next[path] = list;
+        }
+        return next;
+      });
+      for (const parent of parents) {
+        try {
+          await refreshDir(parent);
+        } catch {
+          // folder induk ikut terhapus (mis. yang dihapus adalah folder induknya)
+        }
+      }
       notifyChange();
     } catch (e) {
       setError((e as Error).message);
@@ -371,32 +634,39 @@ export function FileTreePanel({
     }
   }, [
     actionBusy,
-    clipboard?.path,
     focusPath,
     notifyChange,
     projectId,
     refreshDir,
     renameBusy,
-    renaming?.path,
+    renaming,
     t,
   ]);
 
   const deleteFocusedEntry = useCallback(() => {
     if (actionBusy || createBusy || renameBusy || creating || renaming) return;
+    const targets = selection
+      .map((path) => findEntry(path))
+      .filter((entry): entry is FileEntry => Boolean(entry));
+    if (targets.length > 0) {
+      void deleteEntries(targets);
+      return;
+    }
     const path = focusPath ?? selectedPath;
     if (!path) return;
     const entry = findEntry(path);
-    if (entry) void deleteEntry(entry);
+    if (entry) void deleteEntries([entry]);
   }, [
     actionBusy,
     createBusy,
     creating,
-    deleteEntry,
+    deleteEntries,
     findEntry,
     focusPath,
     renameBusy,
     renaming,
     selectedPath,
+    selection,
   ]);
 
   useEffect(() => {
@@ -439,7 +709,15 @@ export function FileTreePanel({
       }
       return next;
     });
-    setClipboard((prev) => (prev ? { ...prev, path: rewrite(prev.path) } : prev));
+    setClipboard((prev) =>
+      prev
+        ? { ...prev, items: prev.items.map((item) => ({ ...item, path: rewrite(item.path) })) }
+        : prev
+    );
+    setSelection((prev) => prev.map((path) => rewrite(path)));
+    selectionAnchorRef.current = selectionAnchorRef.current
+      ? rewrite(selectionAnchorRef.current)
+      : null;
   };
 
   const startRename = (entry: FileEntry) => {
@@ -601,12 +879,43 @@ export function FileTreePanel({
     );
   };
 
+  /**
+   * Handler drop untuk satu baris: folder jadi target dirinya sendiri, file
+   * jadi target folder induknya (mirip VS Code — menjatuhkan file ke file lain
+   * memindahkannya ke folder yang sama).
+   */
+  const dropHandlersFor = (entry: FileEntry) => {
+    const target = entry.type === "dir" ? entry.path : parentOf(entry.path);
+    return {
+      onDragOver: (event: DragEvent<HTMLButtonElement>) => {
+        if (!Array.from(event.dataTransfer.types).includes(EXPLORER_TREE_DRAG_MIME)) return;
+        event.stopPropagation();
+        if (!isValidDropTarget(dragSourcesRef.current, target)) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "move";
+        setDropTarget(target);
+      },
+      onDragLeave: () => setDropTarget((prev) => (prev === target ? null : prev)),
+      onDrop: (event: DragEvent<HTMLButtonElement>) => {
+        if (!Array.from(event.dataTransfer.types).includes(EXPLORER_TREE_DRAG_MIME)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        setDropTarget(null);
+        const payload = parseTreeDrag(readDragData(event.dataTransfer));
+        const sources = payload ?? dragSourcesRef.current;
+        dragSourcesRef.current = [];
+        void moveEntries(sources, target);
+      },
+    };
+  };
+
   const entryTone = (entry: FileEntry) => {
     const mark = markForPath(marks, activeDirtyPaths, entry.path, entry.type === "dir");
     const isDir = entry.type === "dir";
     const git = isDir ? mark.childGit : mark.git;
     const dirty = isDir ? mark.childDirty : mark.dirty;
-    const cutPending = clipboard?.mode === "cut" && clipboard.path === entry.path;
+    const cutPending = clipboard?.mode === "cut" &&
+      clipboard.items.some((item) => item.path === entry.path);
     return { mark, git, dirty, cutPending };
   };
 
@@ -625,10 +934,35 @@ export function FileTreePanel({
         isDir ? t("explorer.tree.titleModifiedChildren") : t("explorer.tree.titleModified"),
       );
     }
+    const inSelection = selection.includes(entry.path);
+    const dropActive = isDir && dropTarget === entry.path;
     return (
       <button
         type="button"
-        onClick={() => {
+        data-explorer-path={entry.path}
+        onClick={(event) => {
+          const mods = { toggle: event.metaKey || event.ctrlKey, range: event.shiftKey };
+          if (mods.toggle || mods.range) {
+            const result = applySelectionClick({
+              selected: selection,
+              anchor: selectionAnchorRef.current,
+              path: entry.path,
+              order: visibleOrder,
+              modifiers: mods,
+            });
+            selectionAnchorRef.current = result.anchor;
+            setSelection(result.selected);
+            setFocusPath(result.primary);
+            setFocusType(entry.type);
+            return;
+          }
+          const result = applySelectionClick({
+            selected: selection,
+            path: entry.path,
+            order: visibleOrder,
+          });
+          selectionAnchorRef.current = result.anchor;
+          setSelection(result.selected);
           if (isDir) {
             void toggle(entry);
             return;
@@ -637,17 +971,31 @@ export function FileTreePanel({
           setFocusType("file");
           onOpenFile(entry.path);
         }}
-        draggable={!isDir}
+        draggable
         onDragStart={(event) => {
-          if (isDir) return;
-          event.dataTransfer.setData("application/x-rnd-workspace-path", entry.path);
-          event.dataTransfer.setData("text/plain", entry.path);
-          event.dataTransfer.effectAllowed = "copy";
+          const sources = dragSourcesFor(entry);
+          dragSourcesRef.current = sources;
+          const dataTransfer = event.dataTransfer;
+          dataTransfer.setData(EXPLORER_TREE_DRAG_MIME, serializeTreeDrag(sources));
+          if (sources.length === 1 && sources[0].type === "file") {
+            // Kompatibel dengan drop ke chat sidebar (satu file).
+            dataTransfer.setData(WORKSPACE_PATH_MIME, sources[0].path);
+            dataTransfer.setData("text/plain", sources[0].path);
+          } else {
+            dataTransfer.setData("text/plain", sources.map((source) => source.path).join("\n"));
+          }
+          dataTransfer.effectAllowed = "copyMove";
         }}
+        onDragEnd={() => {
+          dragSourcesRef.current = [];
+          setDropTarget(null);
+        }}
+        {...dropHandlersFor(entry)}
         style={{ paddingLeft: depth * 12 + 8 }}
         className={cn(
           "flex w-full items-center gap-1.5 rounded-md py-1 pr-2 text-left text-xs transition-colors hover:bg-accent",
-          (entry.path === selectedPath || focused) && "bg-accent",
+          (entry.path === selectedPath || focused || inSelection) && "bg-accent",
+          dropActive && "bg-primary/10 ring-1 ring-primary ring-inset",
           cutPending && "opacity-50",
         )}
         title={titleBits.join(" — ")}
@@ -731,6 +1079,8 @@ export function FileTreePanel({
   const renderEntryMenu = (entry: FileEntry, depth: number): ReactNode => {
     if (renaming?.path === entry.path) return renderRenameRow(entry, depth);
     const isDir = entry.type === "dir";
+    const targets = menuTargetsFor(entry);
+    const multiple = targets.length > 1;
     const pasteParent = isDir ? entry.path : parentOf(entry.path);
     const menuBusy = actionBusy || createBusy || renameBusy;
     return (
@@ -761,7 +1111,7 @@ export function FileTreePanel({
           </ContextMenuItem>
           <ContextMenuSeparator />
           <ContextMenuItem
-            disabled={menuBusy}
+            disabled={menuBusy || multiple}
             onSelect={() => startRename(entry)}
           >
             <Pencil />
@@ -770,7 +1120,7 @@ export function FileTreePanel({
           <ContextMenuItem
             disabled={menuBusy}
             onSelect={() => {
-              setClipboard({ mode: "cut", path: entry.path, type: entry.type });
+              setClipboard({ mode: "cut", items: targets });
               setFocusPath(entry.path);
               setFocusType(entry.type);
             }}
@@ -781,7 +1131,7 @@ export function FileTreePanel({
           <ContextMenuItem
             disabled={menuBusy}
             onSelect={() => {
-              setClipboard({ mode: "copy", path: entry.path, type: entry.type });
+              setClipboard({ mode: "copy", items: targets });
               setFocusPath(entry.path);
               setFocusType(entry.type);
             }}
@@ -794,9 +1144,14 @@ export function FileTreePanel({
             onSelect={() => void pasteInto(pasteParent)}
           >
             <ClipboardPaste />
-            {clipboard
-              ? t("explorer.tree.pasteWithName", { name: basenameOf(clipboard.path) })
-              : t("explorer.tree.paste")}
+            {pasteLabel()}
+          </ContextMenuItem>
+          <ContextMenuItem
+            disabled={menuBusy}
+            onSelect={() => void copyRelativePaths(targets)}
+          >
+            <ClipboardCopy />
+            {t("explorer.tree.copyPath")}
           </ContextMenuItem>
           {!isDir && isPreviewableHtml(entry.path) && onPreviewFile
             ? (
@@ -820,7 +1175,7 @@ export function FileTreePanel({
           <ContextMenuItem
             variant="destructive"
             disabled={menuBusy}
-            onSelect={() => void deleteEntry(entry)}
+            onSelect={() => void deleteEntries(targets)}
           >
             <Trash2 />
             {t("explorer.tree.delete")}
@@ -884,6 +1239,26 @@ export function FileTreePanel({
           <Button
             variant="ghost"
             size="icon"
+            onClick={() => void revealActive()}
+            disabled={!projectId || !selectedPath || loading}
+            aria-label={t("explorer.tree.revealActive")}
+            title={t("explorer.tree.revealActive")}
+          >
+            <Crosshair />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={collapseAll}
+            disabled={expanded.size === 0}
+            aria-label={t("explorer.tree.collapseAll")}
+            title={t("explorer.tree.collapseAll")}
+          >
+            <ChevronsDownUp />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
             onClick={refresh}
             disabled={!projectId || loading}
             aria-label={t("explorer.tree.refresh")}
@@ -892,7 +1267,32 @@ export function FileTreePanel({
           </Button>
         </div>
       </div>
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-2 text-xs">
+      <div
+        className={cn(
+          "flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-2 text-xs",
+          dropTarget === "" && "bg-primary/5",
+        )}
+        onDragOver={(event) => {
+          if (!Array.from(event.dataTransfer.types).includes(EXPLORER_TREE_DRAG_MIME)) return;
+          if (!isValidDropTarget(dragSourcesRef.current, "")) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "move";
+          setDropTarget("");
+        }}
+        onDragLeave={(event) => {
+          if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+          setDropTarget((prev) => (prev === "" ? null : prev));
+        }}
+        onDrop={(event) => {
+          if (!Array.from(event.dataTransfer.types).includes(EXPLORER_TREE_DRAG_MIME)) return;
+          event.preventDefault();
+          setDropTarget(null);
+          const payload = parseTreeDrag(readDragData(event.dataTransfer));
+          const sources = payload ?? dragSourcesRef.current;
+          dragSourcesRef.current = [];
+          void moveEntries(sources, "");
+        }}
+      >
         {!configured && (
           <p className="px-2 py-4 text-xs text-muted-foreground">
             {t("explorer.tree.workspaceNotSet")}
@@ -936,14 +1336,31 @@ export function FileTreePanel({
               <ClipboardPaste />
               {t("explorer.tree.pasteIntoRoot")}
             </ContextMenuItem>
+            <ContextMenuSeparator />
+            <ContextMenuItem
+              disabled={!selectedPath || loading}
+              onSelect={() => void revealActive()}
+            >
+              <Crosshair />
+              {t("explorer.tree.revealActive")}
+            </ContextMenuItem>
+            <ContextMenuItem disabled={expanded.size === 0} onSelect={collapseAll}>
+              <ChevronsDownUp />
+              {t("explorer.tree.collapseAll")}
+            </ContextMenuItem>
           </ContextMenuContent>
         </ContextMenu>
         {clipboard ? (
           <p className="px-2 pt-1 text-[10px] text-muted-foreground">
-            {t("explorer.tree.clipboardInfo", {
-              mode: clipboard.mode,
-              name: basenameOf(clipboard.path),
-            })}
+            {clipboard.items.length === 1
+              ? t("explorer.tree.clipboardInfo", {
+                mode: clipboard.mode,
+                name: basenameOf(clipboard.items[0].path),
+              })
+              : t("explorer.tree.clipboardInfoMany", {
+                mode: clipboard.mode,
+                count: clipboard.items.length,
+              })}
           </p>
         ) : null}
       </div>

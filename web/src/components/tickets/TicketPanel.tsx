@@ -1,4 +1,5 @@
 import { Plus, RefreshCw } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { PanelHeader } from "@/components/PanelHeader";
 import {
@@ -10,7 +11,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
+import type { TicketProvider } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
+import { providerLabel } from "@/lib/ticket-board";
 
 export interface TicketPanelProps {
   count: number;
@@ -22,6 +25,8 @@ export interface TicketPanelProps {
   onRefresh: () => void;
   onCreate: () => void;
   canCreate: boolean;
+  /** Provider tiket remote yang terkonfigurasi (Jira/ClickUp/Linear) → badge. */
+  providers?: TicketProvider[];
 }
 
 export function TicketPanel({
@@ -34,6 +39,7 @@ export function TicketPanel({
   onRefresh,
   onCreate,
   canCreate,
+  providers = [],
 }: TicketPanelProps) {
   const { t } = useI18n();
 
@@ -66,6 +72,16 @@ export function TicketPanel({
       </div>
 
       <div className="flex flex-col gap-3 px-3 pb-3">
+        {providers.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {providers.map((provider) => (
+              <Badge key={provider} variant="outline" className="h-4 px-1 text-[10px]">
+                {providerLabel(provider)}
+              </Badge>
+            ))}
+          </div>
+        ) : null}
+
         <div className="flex flex-col gap-1.5">
           <span className="text-xs text-muted-foreground">
             {t("tickets.panel.filterAssignee")}

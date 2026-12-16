@@ -137,6 +137,29 @@ export const SINGLETONS: SingletonDef[] = [
     ],
   },
   {
+    kind: "linear",
+    label: "Linear (Board)",
+    fields: [
+      {
+        key: "apiKey",
+        label: "API Key",
+        placeholder: "lin_api_… (header Authorization, tanpa Bearer)",
+        type: "password",
+        secret: true,
+      },
+      {
+        key: "teamId",
+        label: "Team ID",
+        placeholder: "UUID team — wajib untuk list, create, dan transisi",
+      },
+      {
+        key: "projectId",
+        label: "Project ID (opsional)",
+        placeholder: "UUID project untuk issue baru",
+      },
+    ],
+  },
+  {
     kind: "github",
     label: "GitHub (Code)",
     fields: [

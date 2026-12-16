@@ -293,6 +293,12 @@ export const settingsAdvanced: MessageDict = {
   "settings.automation.autoBuild": "Auto-build on In Progress",
   "settings.automation.autoBuildDescription":
     "Trigger hanya To Do → In Progress. Default nonaktif.",
+  "settings.automation.autoTransition": "Pindahkan tiket setelah Build + Review",
+  "settings.automation.autoTransitionDescription":
+    "Setelah Build berhasil dan Review diterima, tiket dipindahkan dari In Progress ke Test — atau langsung ke Done bila tiket tidak punya langkah test (label no-test / deskripsi menyebut \"tanpa test\"). Run yang dibatalkan, review yang masih menunggu, dan review yang ditolak akan dilewati. Setiap perpindahan dicatat di timeline sebagai ticket.transitioned.",
+  "settings.automation.autoOpenPr": "Buka PR setelah Review",
+  "settings.automation.autoOpenPrDescription":
+    "Setelah Review diterima, buat pull request untuk branch aktif (butuh integrasi GitHub) dan tulis URL PR-nya ke deskripsi tiket.",
 
   // TerminalSettings
   "settings.terminal.title": "Terminal",

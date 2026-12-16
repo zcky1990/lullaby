@@ -4,6 +4,7 @@ import { applyHunks, diffHunks, diffLines } from "../diff.ts";
 import { safeParse } from "./llm.ts";
 import { hydrateChatRun, persistChatRun, persistChatRunSettled } from "./persist.ts";
 import { scheduleSkillLearn } from "./skill-learn.ts";
+import { notifyAutomationAfterRun } from "../automation.ts";
 import { deleteRun, getRun, pruneRuns, setRun } from "./state.ts";
 import type { ChatResponse, PendingChange, PendingFileChange, Run, ToolCall } from "./types.ts";
 
@@ -265,6 +266,8 @@ async function settle(run: Run): Promise<ChatResponse> {
   }
 
   if (run.finishedAt) {
+    // PROD-5: antrean Review habis untuk run yang sudah selesai → automation.
+    if (run.pendingChanges.size === 0) void notifyAutomationAfterRun(run);
     deleteRun(run.id);
     await persistChatRunSettled(run.id);
     return {
@@ -339,6 +342,7 @@ export async function decideChatChange(
     return reviewMissingError("hunk_not_found");
   }
   change.decisions.set(hunk, accept);
+  if (!accept) run.reviewRejected = true;
   change.touched = true;
   return await settle(run);
 }
@@ -357,6 +361,7 @@ export async function decideAllChatChanges(
     }
     change.touched = true;
   }
+  if (!accept) run.reviewRejected = true;
   return await settle(run);
 }
 

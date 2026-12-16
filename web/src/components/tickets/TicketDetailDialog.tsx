@@ -27,6 +27,7 @@ import { dispatchAutoBuild } from "@/lib/auto-build-events";
 import { requestChatOpen } from "@/lib/chat-drag";
 import { useI18n } from "@/lib/i18n";
 import { sanitizeHtml } from "@/lib/sanitize-html";
+import { externalProviderLabel, providerLabel } from "@/lib/ticket-board";
 import { cn } from "@/lib/utils";
 
 const STATUSES = ["Backlog", "To Do", "In Progress", "Test", "Done"];
@@ -103,7 +104,8 @@ export function TicketDetailDialog({
     setActionError(undefined);
     setEditing(false);
     setTicket(null);
-    const remoteSource = ticketSource === "clickup" || ticketSource === "jira"
+    const remoteSource = ticketSource === "clickup" || ticketSource === "jira" ||
+        ticketSource === "linear"
       ? ticketSource
       : undefined;
     const load = localId
@@ -218,17 +220,13 @@ export function TicketDetailDialog({
   const canDelete = isLocal && ticket?.syncStatus !== "synced";
   const canSync = isLocal && ticket?.syncStatus !== "synced" && syncProviders.length > 0;
   const displayKey = ticket?.key ?? ticketKey ?? "—";
-  const remoteLabel = ticket?.source === "clickup" ||
-      (ticket?.source === "local" && ticket.syncProvider === "clickup")
-    ? "ClickUp"
-    : "Jira";
-  const syncLabel = syncProviders.length === 1 && syncProviders[0] === "clickup"
-    ? "ClickUp"
-    : syncProviders.length === 1
-    ? "Jira"
-    : syncProvider === "clickup"
-    ? "ClickUp"
-    : "Jira";
+  const remoteLabel = externalProviderLabel({
+    source: ticket?.source,
+    syncProvider: ticket?.syncProvider,
+  });
+  const syncLabel = providerLabel(
+    syncProviders.length === 1 ? syncProviders[0]! : syncProvider,
+  );
   const isHtmlDescription = ticket?.description
     ? /<[a-z][\s\S]*>/i.test(ticket.description)
     : false;
@@ -314,7 +312,7 @@ export function TicketDetailDialog({
                         <SelectGroup>
                           {syncProviders.map((provider) => (
                             <SelectItem key={provider} value={provider}>
-                              {provider === "clickup" ? "ClickUp" : "Jira"}
+                              {providerLabel(provider)}
                             </SelectItem>
                           ))}
                         </SelectGroup>

@@ -7,65 +7,78 @@
 - Tiket **lokal** yang belum punya `jira_key` (atau belum muncul di remote)
 - Issue **Jira** (bila integrasi `jira` dikonfigurasi) — `source: "jira"`
 - Task **ClickUp** dari `listId` (bila integrasi `clickup` dikonfigurasi) — `source: "clickup"`
+- Issue **Linear** dari `teamId` (bila integrasi `linear` dikonfigurasi) — `source: "linear"`
 
-Respons menyertakan `providers: ["jira" | "clickup", …]` dan `errors` per provider bila ada.
+Respons menyertakan `providers: ["jira" | "clickup" | "linear", …]` dan `errors` per provider bila
+ada.
 
 ## Status Kanban
 
 Kolom kanonik: Backlog → To Do → In Progress → Test → Done.
 
 Matcher status mentah (Jira/ClickUp/lokal) ada di `web/src/lib/ticket-columns.ts` dan
-`src/tickets/status.ts` (mis. `Doing` → In Progress, `Open` → To Do).
+`src/tickets/status.ts` (mis. `Doing` → In Progress, `Open` → To Do). Linear memetakan state lewat
+`mapLinearState` (`src/integrations/linear.ts`): `Todo` → To Do, `In Progress` → In Progress, `Done`
+→ Done, `Canceled` → Backlog.
 
 Drag card memanggil `moveTicket`:
 
 - Lokal → `PATCH /local-tickets/:id` `{ status }`
-- Jira / ClickUp → `POST .../tickets/:key/transition` `{ status, source? }`
+- Jira / ClickUp / Linear → `POST .../tickets/:key/transition` `{ status, source? }`
 
 ## Tampilan board
 
-Board dirender oleh `web/src/components/TicketKanbanBoard.tsx` (dimuat lazy dari
-`TicketKanban.tsx`, PERF-7). Keputusan presentasional dipisah ke
-`web/src/lib/ticket-board.ts` supaya bisa dites tanpa DOM
-(`web/src/lib/ticket-board.test.ts`, guard sumber di `ticket-board-ui.test.ts`):
+Board dirender oleh `web/src/components/TicketKanbanBoard.tsx` (dimuat lazy dari `TicketKanban.tsx`,
+PERF-7). Keputusan presentasional dipisah ke `web/src/lib/ticket-board.ts` supaya bisa dites tanpa
+DOM (`web/src/lib/ticket-board.test.ts`, guard sumber di `ticket-board-ui.test.ts`):
 
-| Helper                     | Peran                                                                                      |
-| -------------------------- | ------------------------------------------------------------------------------------------ |
+| Helper                     | Peran                                                                                                                                                          |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `columnTone(column)`       | Dot + border atas + latar header per status kanonik (Backlog abu, To Do biru, In Progress amber, Test violet, Done emerald); status custom memakai tone netral |
-| `priorityStyle(priority)`  | `rank` untuk urutan, `accent` (bar kiri kartu), `badge` (warna Badge). Urgent/Highest/Critical/Blocker → merah, High → oranye, Medium → biru, Low → muted |
-| `sortColumnTickets(items)` | Urut prioritas paling mendesak → key (`localeCompare`), menyalin array (tidak memutasi)     |
-| `localBadge(ticket)`       | `local` / `error` untuk tiket lokal yang belum `synced`                                     |
-| `externalProviderLabel`    | `Jira` atau `ClickUp` untuk label link                                                      |
-| `assigneeInitials(name)`   | Inisial avatar bulat (`Ada Lovelace` → `AL`, kosong → `?`)                                  |
+| `priorityStyle(priority)`  | `rank` untuk urutan, `accent` (bar kiri kartu), `badge` (warna Badge). Urgent/Highest/Critical/Blocker → merah, High → oranye, Medium → biru, Low → muted      |
+| `sortColumnTickets(items)` | Urut prioritas paling mendesak → key (`localeCompare`), menyalin array (tidak memutasi)                                                                        |
+| `localBadge(ticket)`       | `local` / `error` untuk tiket lokal yang belum `synced`                                                                                                        |
+| `externalProviderLabel`    | `Jira`, `ClickUp`, atau `Linear` untuk label link provider                                                                                                     |
+| `providerLabel(kind)`      | Label provider dari kind integrasi (badge di `TicketPanel` + pilihan provider sync)                                                                            |
+| `assigneeInitials(name)`   | Inisial avatar bulat (`Ada Lovelace` → `AL`, kosong → `?`)                                                                                                     |
 
 Detail visual:
 
 - **Kolom** — `w-72`, `border-t-2` beraksen status, header sticky di dalam kolom (`border-b`
-  + latar tipis), nama status uppercase, dan Badge jumlah kartu (`tabular-nums`).
+  - latar tipis), nama status uppercase, dan Badge jumlah kartu (`tabular-nums`).
 - **Kartu** — aksen prioritas 2 px di kiri, key mono + Badge prioritas di baris atas, judul
-  `line-clamp-3` (`title` = judul lengkap), Badge status sync, footer assignee (avatar +
-  nama) dan link provider. Hover: border primary + shadow; `focus-visible` ring 2 px.
+  `line-clamp-3` (`title` = judul lengkap), Badge status sync, footer assignee (avatar + nama) dan
+  link provider. Hover: border primary + shadow; `focus-visible` ring 2 px.
 - **Kolom kosong** — placeholder dashed berisi ikon `Inbox` + label `tickets.kanban.empty`.
 - **Grip drag ke chat** tetap tombol terpisah di pojok kanan kartu (`pointerdown`
-  di-`stopPropagation` agar sensor dnd-kit tidak aktif), sekarang muncul saat hover/fokus
-  kartu.
-- Urutan kartu hanya presentasional: reorder di dalam kolom tidak dipersist (hanya
-  perpindahan kolom yang memanggil `onMove`), sehingga sorting prioritas aman.
+  di-`stopPropagation` agar sensor dnd-kit tidak aktif), sekarang muncul saat hover/fokus kartu.
+- Urutan kartu hanya presentasional: reorder di dalam kolom tidak dipersist (hanya perpindahan kolom
+  yang memanggil `onMove`), sehingga sorting prioritas aman.
 
 ## Tiket lokal
 
 - Dibuat dari UI (`TicketCreateDialog`) atau tool chat `create_ticket`
 - Edit deskripsi rich text di `TicketDetailDialog`
 - Hapus hanya selama belum punya `jira_key` (remote key)
-- Sync manual → Jira issue atau ClickUp task; set `jira_key`, `sync_provider`, `sync_status`
-- Body sync: `{ provider?: "jira" | "clickup" }` (default: Jira jika ada, else ClickUp)
+- Sync manual → Jira issue, ClickUp task, atau Linear issue; set `jira_key`, `sync_provider`,
+  `sync_status`
+- Body sync: `{ provider?: "jira" | "clickup" | "linear" }` (default: Jira → ClickUp → Linear)
+- Route sync: `POST /api/projects/:id/local-tickets/:id/sync` (dipakai UI) dan
+  `PUT /api/projects/:id/tickets/:id` (menerima UUID lokal atau `LOCAL-xxxxxx`)
 
 ## ClickUp
 
-Konfigurasi: Project Settings → Integrations → Ticket → ClickUp (`apiToken`, `listId`, …).
-Client: `src/integrations/clickup.ts`. Skill: `clickup-api`.
+Konfigurasi: Project Settings → Integrations → Ticket → ClickUp (`apiToken`, `listId`, …). Client:
+`src/integrations/clickup.ts`. Skill: `clickup-api`.
+
+## Linear (PROD-6)
+
+Konfigurasi: Project Settings → Integrations → Ticket → Linear (`apiKey`, `teamId`, `projectId?`).
+Client: `src/integrations/linear.ts` — GraphQL ke `https://api.linear.app/graphql` dengan header
+`Authorization: <apiKey>` (**tanpa** `Bearer`). Test koneksi memakai query `viewer`. Detail mapping
+state + error 401/403: [integrations.md](integrations.md#linear-prod-6).
 
 ## Automation
 
-Jika Global Settings → Automation aktif, drag **To Do → In Progress** memicu Chat Build.
-Detail: [automation.md](../automation.md).
+Jika Global Settings → Automation aktif, drag **To Do → In Progress** memicu Chat Build. Detail:
+[automation.md](../automation.md).

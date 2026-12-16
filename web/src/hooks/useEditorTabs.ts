@@ -1,7 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SetStateAction } from "react";
 import type { Menu } from "@/components/ActivityBar";
+import { api } from "@/lib/api";
 import { collectDirtyPaths, publishDirtyPaths, resolveDirtyFlag } from "@/lib/dirty-paths";
+import {
+  parseWorkspaceFsEvent,
+  WORKSPACE_FS_DEBOUNCE_MS,
+  WORKSPACE_FS_EVENT,
+} from "@/lib/explorer-refresh";
+import { useEventSubscription } from "@/lib/events-provider";
+import { decideFileDiskAction, isChangedFile } from "@/lib/file-reload";
+import { subscribeOpenProblem } from "@/lib/problems";
 import {
   PRIMARY,
   activeIdOf,
@@ -163,11 +172,87 @@ export function useEditorTabs(setMenu: (menu: Menu) => void, currentId: string |
     if (baseline !== undefined) diskContent.set(id, baseline);
 
     const changes: Partial<EditorTab> = dirty === undefined ? patch : { ...patch, dirty };
+    // VSX-3: isi yang kembali sinkron dengan disk (`dirty` -> false) juga
+    // menyelesaikan konflik "file berubah di disk".
+    const applied: Partial<EditorTab> = changes.dirty === false &&
+        changes.conflict === undefined
+      ? { ...changes, conflict: false }
+      : changes;
     setState((current) => ({
       ...current,
-      tabs: current.tabs.map((tab) => (tab.id === id ? { ...tab, ...changes } : tab)),
+      tabs: current.tabs.map((tab) => (tab.id === id ? { ...tab, ...applied } : tab)),
     }));
   }, []);
+
+  /**
+   * VSX-3 (LOCAL-E5D7FC): auto-reload tab file saat file berubah di disk
+   * (terminal, `git checkout`, chat `write_file`, editor lain).
+   *
+   * `paths` dari event `workspace.fs` digabung dulu (debounce + coalesce) baru
+   * di-fetch satu kali per tab. Tab bersih -> isi model diganti isi baru dari
+   * disk; tab dirty -> hanya ditandai `conflict` (banner di `FileTab`) dan isi
+   * edit user tidak pernah disentuh. Keputusan ada di helper murni
+   * `lib/file-reload` supaya bisa diuji tanpa Monaco.
+   */
+  const pendingChangedPathsRef = useRef(new Set<string>());
+  const diskSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const syncTabsWithDisk = useCallback(async () => {
+    diskSyncTimerRef.current = null;
+    const changed = [...pendingChangedPathsRef.current];
+    pendingChangedPathsRef.current.clear();
+    const projectId = currentId;
+    if (changed.length === 0 || !projectId) return;
+
+    for (const tab of tabsRef.current) {
+      if (tab.kind !== "file" || tab.loading || tab.binary || tab.error) continue;
+      const path = tab.ref ?? tab.title;
+      if (!isChangedFile(path, changed)) continue;
+      const base = { tabPath: path, changedPaths: changed };
+      let nextContent: string;
+      try {
+        const res = await api.readFile(projectId, path);
+        if (res.binary) continue;
+        nextContent = res.content;
+      } catch {
+        continue; // file bisa saja sudah dihapus / dipindah
+      }
+      // Baca ulang tab: dirty/isi bisa berubah selama fetch berlangsung.
+      const live = tabsRef.current.find((item) => item.id === tab.id);
+      if (!live) continue;
+      const action = decideFileDiskAction({
+        ...base,
+        dirty: live.dirty,
+        currentContent: live.content ?? "",
+        nextContent,
+      });
+      if (action === "reload") patchTab(live.id, { content: nextContent });
+      else if (action === "conflict" && !live.conflict) {
+        patchTab(live.id, { conflict: true });
+      }
+    }
+  }, [currentId, patchTab]);
+
+  useEventSubscription(WORKSPACE_FS_EVENT, (event) => {
+    const change = parseWorkspaceFsEvent(event, currentId);
+    if (!change || change.paths.length === 0) return;
+    for (const path of change.paths) pendingChangedPathsRef.current.add(path);
+    if (diskSyncTimerRef.current !== null) return;
+    diskSyncTimerRef.current = setTimeout(() => {
+      void syncTabsWithDisk();
+    }, WORKSPACE_FS_DEBOUNCE_MS);
+  });
+
+  useEffect(
+    () => () => {
+      if (diskSyncTimerRef.current !== null) {
+        clearTimeout(diskSyncTimerRef.current);
+        diskSyncTimerRef.current = null;
+      }
+      pendingChangedPathsRef.current.clear();
+    },
+    [],
+  );
 
   const closeTab = useCallback((id: string) => {
     if (!tabsRef.current.some((tab) => tab.id === id)) return;
@@ -177,6 +262,64 @@ export function useEditorTabs(setMenu: (menu: Menu) => void, currentId: string |
       groups: removeTab(current.groups, id),
     }));
   }, []);
+
+  /**
+   * VSX-2 (LOCAL-7A4B5E): buka file di baris terkait dari panel Problems.
+   *
+   * Panel tidak memegang `openFile` milik shell (`App.tsx` > 50.000 karakter,
+   * jadi tidak bisa ditulis ulang lewat tool — lihat `scripts/apply-*.ts`).
+   * Permintaannya masuk lewat `lib/problems.subscribeOpenProblem`, dan
+   * handler-nya tinggal di sini karena hook ini pemilik state tab: `focusTab`
+   * + `patchTab` + `line` (mekanisme yang sama dengan Find). `keepMenu = true`
+   * supaya panel Problems tetap terbuka saat file dibuka.
+   */
+  const openFileAtLine = useCallback(
+    async (path: string, line?: number) => {
+      if (!currentId) return;
+      const id = `file:${currentId}:${path}`;
+      const existing = tabsRef.current.find((tab) => tab.id === id);
+      if (existing && !existing.error) {
+        if (line) patchTab(id, { line });
+        setActiveTabId(id);
+        return;
+      }
+      if (existing) {
+        patchTab(id, { loading: true, error: undefined, line });
+        setActiveTabId(id);
+      } else {
+        focusTab({
+          id,
+          kind: "file",
+          title: path,
+          ref: path,
+          loading: true,
+          line,
+          preview: false,
+        }, true);
+      }
+      try {
+        const res = await api.readFile(currentId, path);
+        patchTab(id, {
+          content: res.content,
+          binary: res.binary,
+          size: res.size,
+          loading: false,
+          line,
+        });
+      } catch (error) {
+        patchTab(id, { loading: false, error: (error as Error).message });
+      }
+    },
+    [currentId, focusTab, patchTab, setActiveTabId],
+  );
+
+  useEffect(
+    () =>
+      subscribeOpenProblem(({ path, line }) => {
+        void openFileAtLine(path, line);
+      }),
+    [openFileAtLine],
+  );
 
   /** Tutup semua tab yang cocok; aktif berpindah ke tetangga terdekat. */
   const closeTabsWhere = useCallback(

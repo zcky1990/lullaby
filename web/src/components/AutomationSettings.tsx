@@ -3,12 +3,20 @@ import { Separator } from "@/components/ui/separator";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { useI18n } from "@/lib/i18n";
-import { api } from "@/lib/api";
+import { api, type AutomationSettings as AutomationSettingsPayload } from "@/lib/api";
+
+type ToggleKey = keyof AutomationSettingsPayload;
+
+const DEFAULTS: AutomationSettingsPayload = {
+  autoBuildOnInProgress: false,
+  autoTransitionAfterBuild: false,
+  autoOpenPrAfterReview: false,
+};
 
 export function AutomationSettings() {
-  const [enabled, setEnabled] = useState(false);
+  const [settings, setSettings] = useState<AutomationSettingsPayload>(DEFAULTS);
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<ToggleKey | null>(null);
   const [error, setError] = useState<string | undefined>();
   const { t } = useI18n();
 
@@ -19,7 +27,7 @@ export function AutomationSettings() {
     api
       .getAutomationSettings()
       .then((res) => {
-        if (!cancelled) setEnabled(res.autoBuildOnInProgress);
+        if (!cancelled) setSettings({ ...DEFAULTS, ...res });
       })
       .catch((e) => {
         if (!cancelled) setError((e as Error).message);
@@ -32,18 +40,36 @@ export function AutomationSettings() {
     };
   }, []);
 
-  const save = async (next: boolean) => {
-    setBusy(true);
+  const save = async (key: ToggleKey, next: boolean) => {
+    setBusy(key);
     setError(undefined);
     try {
-      const res = await api.saveAutomationSettings({ autoBuildOnInProgress: next });
-      setEnabled(res.autoBuildOnInProgress);
+      const res = await api.saveAutomationSettings({ ...settings, [key]: next });
+      setSettings({ ...DEFAULTS, ...res });
     } catch (e) {
       setError((e as Error).message);
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   };
+
+  const rows: { key: ToggleKey; label: string; description: string }[] = [
+    {
+      key: "autoBuildOnInProgress",
+      label: t("settings.automation.autoBuild"),
+      description: t("settings.automation.autoBuildDescription"),
+    },
+    {
+      key: "autoTransitionAfterBuild",
+      label: t("settings.automation.autoTransition"),
+      description: t("settings.automation.autoTransitionDescription"),
+    },
+    {
+      key: "autoOpenPrAfterReview",
+      label: t("settings.automation.autoOpenPr"),
+      description: t("settings.automation.autoOpenPrDescription"),
+    },
+  ];
 
   return (
     <section className="flex w-full flex-col gap-4">
@@ -67,19 +93,24 @@ export function AutomationSettings() {
           {t("settings.automation.loading")}
         </div>
       ) : (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border p-4">
-          <div className="flex min-w-0 flex-col gap-1">
-            <span className="text-xs font-medium">{t("settings.automation.autoBuild")}</span>
-            <span className="text-xs text-muted-foreground">
-              {t("settings.automation.autoBuildDescription")}
-            </span>
-          </div>
-          <Switch
-            checked={enabled}
-            onCheckedChange={(next) => void save(next)}
-            disabled={busy}
-            aria-label={t("settings.automation.autoBuild")}
-          />
+        <div className="flex flex-col gap-3">
+          {rows.map((row) => (
+            <div
+              key={row.key}
+              className="flex flex-wrap items-center justify-between gap-3 rounded-md border p-4"
+            >
+              <div className="flex min-w-0 flex-col gap-1">
+                <span className="text-xs font-medium">{row.label}</span>
+                <span className="text-xs text-muted-foreground">{row.description}</span>
+              </div>
+              <Switch
+                checked={settings[row.key]}
+                onCheckedChange={(next) => void save(row.key, next)}
+                disabled={busy !== null}
+                aria-label={row.label}
+              />
+            </div>
+          ))}
         </div>
       )}
 

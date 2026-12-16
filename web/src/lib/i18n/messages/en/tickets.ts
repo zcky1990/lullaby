@@ -11,7 +11,7 @@ export const tickets: MessageDict = {
   "tickets.panel.allUsers": "All users",
   "tickets.panel.unassigned": "Unassigned",
   "tickets.panel.hintPrefix":
-    "Local and Jira tickets. Drag cards between columns to change status, or drag the grip on a card into the chat panel to use it as context. The ticket detail has a ",
+    "Local, Jira, ClickUp, and Linear tickets. Drag cards between columns to change status, or drag the grip on a card into the chat panel to use it as context. The ticket detail has a ",
   "tickets.panel.hintAction": "Work on ticket",
   "tickets.panel.hintSuffix": " button.",
 

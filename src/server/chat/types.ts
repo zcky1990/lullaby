@@ -159,6 +159,15 @@ export interface Run {
     toolName: string;
     resolve: (decision: ToolPermissionDecision) => void;
   };
+  /**
+   * PROD-5: tiket milik run ini. Opsional — bila kosong, automation membaca
+   * key tiket dari prompt auto-build (`Kerjakan tiket LOCAL-xxxxxx: …`).
+   */
+  ticketKey?: string;
+  /** true = pengguna menolak minimal satu hunk di tab Review. */
+  reviewRejected?: boolean;
+  /** Automation pasca-review sudah dijalankan (idempotent per run). */
+  automationDone?: boolean;
 }
 
 export interface PendingChange {

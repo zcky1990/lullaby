@@ -95,4 +95,14 @@ export function bootstrapBackground(): void {
       log.warn("workflow cache prune skipped", { error: String(error) });
     }
   })();
+
+  void (async () => {
+    try {
+      // Explorer auto-refresh: `Deno.watchFs` per workspace → event `workspace.fs`.
+      const { startWorkspaceWatchers } = await import("../server/fs-watch.ts");
+      startWorkspaceWatchers();
+    } catch (error) {
+      log.warn("workspace watcher skipped", { error: String(error) });
+    }
+  })();
 }

@@ -43,6 +43,8 @@ export interface EditorTab {
   pageId?: string;
   preview?: boolean;
   dirty?: boolean;
+  /** VSX-3: file berubah di disk sementara tab punya edit (jangan ditimpa). */
+  conflict?: boolean;
   line?: number;
   /** Menu API: collection & request yang dibuka tab ini (LOCAL-CE1CE6). */
   apiCollectionId?: string;

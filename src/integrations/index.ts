@@ -7,6 +7,7 @@ import {
   GithubConfig,
   type IntegrationInput,
   JiraConfig,
+  LinearConfig,
   NotionConfig,
 } from "../config/schema.ts";
 import { testClickUp } from "./clickup.ts";
@@ -15,6 +16,7 @@ import { testDocmost } from "./docmost.ts";
 import { testGithub } from "./github.ts";
 import { request, type TestResult, truncate } from "./http.ts";
 import { testJira } from "./jira.ts";
+import { testLinear } from "./linear.ts";
 import { testNotion } from "./notion.ts";
 
 const optionalBaseUrl = z.preprocess(
@@ -58,7 +60,8 @@ async function testLlm(cfg: z.infer<typeof LlmConfig>): Promise<TestResult> {
   if ((cfg.provider ?? "openai").toLowerCase() === "cursor") {
     return {
       ok: false,
-      message: "Provider Cursor SDK telah dihapus. Gunakan OpenAI, Anthropic, atau provider OpenAI-compatible.",
+      message:
+        "Provider Cursor SDK telah dihapus. Gunakan OpenAI, Anthropic, atau provider OpenAI-compatible.",
       latencyMs: elapsed(),
     };
   }
@@ -120,6 +123,11 @@ export async function testIntegration(input: IntegrationInput): Promise<TestResu
       const parsed = ClickUpConfig.safeParse(input.config);
       if (!parsed.success) return invalid(parsed.error);
       return await testClickUp(parsed.data);
+    }
+    case "linear": {
+      const parsed = LinearConfig.safeParse(input.config);
+      if (!parsed.success) return invalid(parsed.error);
+      return await testLinear(parsed.data);
     }
     case "github": {
       const parsed = GithubConfig.safeParse(input.config);

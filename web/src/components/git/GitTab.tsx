@@ -16,7 +16,11 @@ import {
   Undo2,
 } from "lucide-react";
 import { GitDiffView, type GitHunkAction } from "@/components/git/GitDiffView";
+// VSX-8: diff dua kolom (Monaco) dengan fallback ke GitDiffView.
+import { GitDiffPane } from "@/components/git/GitDiffPane";
 import { GitFileSection } from "@/components/git/GitFileSection";
+// PROD-4: tombol "Buat PR" (dialog + panggilan integrasi GitHub project).
+import { GitPrButton } from "@/components/git/GitPrButton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -431,6 +435,11 @@ export function GitTab({
           disabled={busy}
           onClick={() => void runRemoteAction("Push", () => api.gitPush(projectId!))}
         />
+        <GitPrButton
+          projectId={projectId}
+          branch={status?.branch}
+          disabled={busy}
+        />
         <span className="mx-1 h-4 w-px bg-border" />
         <ToolbarButton
           label={t("git.tab.branch")}
@@ -807,7 +816,8 @@ export function GitTab({
                   </span>
                 )}
               </div>
-              <div className="min-h-0 flex-1 overflow-auto">
+              {/* VSX-8: pane diff punya scroll sendiri (Monaco + fallback teks). */}
+              <div className="min-h-0 flex-1 overflow-hidden">
                 {diffLoading ? (
                   <div className="flex items-center gap-2 p-3 text-xs text-muted-foreground">
                     <Spinner />
@@ -816,7 +826,13 @@ export function GitTab({
                 ) : diffError ? (
                   <p className="p-3 text-xs text-destructive">{diffError}</p>
                 ) : selected ? (
-                  <GitDiffView diff={diff} actions={hunkActions} busyHunk={hunkBusy} />
+                  <GitDiffPane
+                    projectId={projectId}
+                    selected={selected}
+                    diff={diff}
+                    actions={hunkActions}
+                    busyHunk={hunkBusy}
+                  />
                 ) : (
                   <p className="p-6 text-center text-xs text-muted-foreground">
                     {t("git.tab.noFileSelected")}

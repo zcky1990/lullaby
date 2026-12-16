@@ -33,10 +33,17 @@ export const explorer: MessageDict = {
   "explorer.tree.loading": "Loading files…",
   "explorer.tree.empty": "Folder is empty. Right-click to add a file/folder.",
   "explorer.tree.clipboardInfo": "Clipboard: {mode} {name}",
+  "explorer.tree.clipboardInfoMany": "Clipboard: {mode} {count} items",
+  "explorer.tree.deleteConfirmMany": "Delete {count} items?",
+  "explorer.tree.pasteCount": "Paste {count} items",
+  "explorer.tree.copyPath": "Copy relative path",
+  "explorer.tree.collapseAll": "Collapse all folders",
+  "explorer.tree.revealActive": "Reveal active file",
 
   // WorkspacePanel
   "explorer.workspace.title": "Workspace",
-  "explorer.workspace.hintPrefix": "Double-click a project name (or the pencil icon) to ",
+  "explorer.workspace.hintPrefix":
+    "Double-click a project name (or the pencil icon) to ",
   "explorer.workspace.hintAction": "rename",
   "explorer.workspace.hintSuffix":
     ". The name is only a label — the workspace folder & local data stay unchanged.",
@@ -44,7 +51,8 @@ export const explorer: MessageDict = {
   "explorer.workspace.pathPlaceholder": "Workspace folder…",
   "explorer.workspace.pathPlaceholderManual": "/path/to/workspace",
   "explorer.workspace.pickFolder": "Choose folder",
-  "explorer.workspace.pickFolderUnsupported": "Folder picker is only available in the desktop app",
+  "explorer.workspace.pickFolderUnsupported":
+    "Folder picker is only available in the desktop app",
   "explorer.workspace.pickWorkspaceAria": "Choose workspace folder",
   "explorer.workspace.createProject": "Create project",
   "explorer.workspace.empty": "No projects yet.",
@@ -59,7 +67,7 @@ export const explorer: MessageDict = {
   "explorer.workspace.deleteAria": "Delete project {name}",
   "explorer.workspace.deleteTitle": "Delete project",
   "explorer.workspace.deleteConfirm":
-    "Delete project \"{name}\"?\n\nLocal data (chat, tickets, sync meta) is deleted too. The workspace folder on disk is not deleted.",
+    'Delete project "{name}"?\n\nLocal data (chat, tickets, sync meta) is deleted too. The workspace folder on disk is not deleted.',
 
   // QuickOpen
   "explorer.quickOpen.title": "Quick Open",
@@ -80,13 +88,32 @@ export const explorer: MessageDict = {
   "explorer.find.matchCase": "Match case",
   "explorer.find.regex": "Regex",
   "explorer.find.searching": "Searching…",
-  "explorer.find.results": "{count} results in {files} files · {scanned} files scanned",
+  "explorer.find.results":
+    "{count} results in {files} files · {scanned} files scanned",
   "explorer.find.idleHint": "Type to search file contents",
   "explorer.find.truncatedSuffix": " · results truncated",
   "explorer.find.noProject": "Select a project with a workspace first.",
   "explorer.find.emptyPrompt":
     "Search text across all workspace files. Click a result to open the file at that line.",
   "explorer.find.noResults": "No results.",
+
+  // FindTab — replace (VSX-6)
+  "explorer.find.replacePlaceholder": "Replace with…",
+  "explorer.find.replaceAria": "Replace text",
+  "explorer.find.replaceAll": "Replace all",
+  "explorer.find.replaceFile": "Replace in this file",
+  "explorer.find.replaceFileAria": "Replace in {path}",
+  "explorer.find.replaceFileConfirm":
+    "Replace in {path} (at least {count} matches)? This cannot be undone.",
+  "explorer.find.replaceAllConfirm":
+    "Replace all occurrences in {files} files (at least {count} matches)? This cannot be undone.",
+  "explorer.find.replacing": "Replacing…",
+  "explorer.find.replaceDone": "Replaced {count} occurrences in {files} files.",
+  "explorer.find.replaceDoneFile": "Replaced {count} occurrences in {path}.",
+  "explorer.find.replaceSkipped":
+    "{count} file(s) skipped: unsaved changes in the editor.",
+  "explorer.find.replaceDirtyHint": "Save this file first before replacing.",
+  "explorer.find.replaceFailed": "Replace failed.",
 
   // SearchableMarkdown
   "explorer.searchableMarkdown.placeholder": "Search in markdown…",

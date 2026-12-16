@@ -127,6 +127,7 @@ memori setelah selesai. Field yang tidak dikirim saat `PUT` mempertahankan nilai
 | `POST` | `/api/projects/:id/files/copy`                 | Salin `{ from, parent?, name? }`               |
 | `GET`  | `/api/projects/:id/files/index`                | Indeks semua file workspace (untuk Quick Open) |
 | `GET`  | `/api/projects/:id/files/find?q=&case=&regex=` | Cari teks di file workspace                    |
+| `POST` | `/api/projects/:id/files/replace`              | Replace teks `{ q, replace, case?, regex?, paths?, skip? }` |
 | `GET`  | `/api/projects/:id/files/content?path=`        | Baca file                                      |
 | `PUT`  | `/api/projects/:id/files/content`              | Tulis langsung (tanpa Review)                  |
 

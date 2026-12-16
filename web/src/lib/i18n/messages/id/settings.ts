@@ -63,6 +63,36 @@ export const settings: MessageDict = {
   "settings.global.editor.typeScriptHint":
     "Matikan bila Anda memakai language server (LSP) untuk TS/JS: worker ±7 MB tidak akan diunduh dan chunk language service tidak dimuat. Syntax highlighting tetap aktif; perubahan berlaku untuk editor yang dibuka setelah aplikasi dimuat ulang.",
 
+  // GlobalSettingsView — Editor behavior (VSX-5)
+  "settings.global.editor.behaviorDescription":
+    "Perilaku editor: word wrap, indentasi, minimap, dan fitur tampilan. Perubahan langsung berlaku di editor yang terbuka tanpa memuat ulang aplikasi.",
+  "settings.global.editor.tabSize": "Ukuran tab",
+  "settings.global.editor.tabSizeHint":
+    "Deteksi indentasi otomatis dimatikan supaya nilai ini selalu dipakai.",
+  "settings.global.editor.renderWhitespace": "Tampilkan whitespace",
+  "settings.global.editor.renderWhitespace.none": "Tidak pernah",
+  "settings.global.editor.renderWhitespace.selection": "Saat diseleksi",
+  "settings.global.editor.renderWhitespace.all": "Selalu",
+  "settings.global.editor.wordWrapLabel": "Wrap baris panjang",
+  "settings.global.editor.insertSpacesLabel": "Tab menyisipkan spasi",
+  "settings.global.editor.insertSpacesHint": "Matikan untuk menyisipkan karakter tab.",
+  "settings.global.editor.minimapLabel": "Tampilkan minimap",
+  "settings.global.editor.stickyScrollLabel": "Tempelkan scope di bagian atas editor",
+  "settings.global.editor.stickyScrollHint":
+    "Modul fitur baru diunduh saat opsi ini dinyalakan; editor yang terbuka dimuat ulang sekali.",
+  "settings.global.editor.inlayHintsLabel": "Hint nama parameter inline",
+  "settings.global.editor.inlayHintsHint":
+    "Hint datang dari layanan TypeScript atau LSP. Modul fitur baru diunduh saat opsi ini dinyalakan.",
+  "settings.global.editor.fontLigaturesLabel": "Aktifkan ligatur font",
+  "settings.global.editor.fontLigaturesHint":
+    "Hanya berlaku untuk font yang punya ligatur (mis. Fira Code, JetBrains Mono).",
+
+  // VSX-4: format on save (Global Settings → Appearance → Editor)
+  "settings.global.editor.formatOnSaveLabel": "Format file saat menyimpan",
+  "settings.global.editor.formatOnSaveHint":
+    "Menjalankan Format Document Monaco sebelum Cmd/Ctrl+S menulis file. Markdown dan bahasa tanpa formatter dilewati; kalau format gagal file tetap disimpan apa adanya.",
+  "editor.formatOnSaveFailed": "Format saat menyimpan gagal — file disimpan apa adanya.",
+
   "settings.global.editorTheme.auto": "Auto",
   "settings.global.editorTheme.light": "Light",
   "settings.global.editorTheme.dark": "Dark",

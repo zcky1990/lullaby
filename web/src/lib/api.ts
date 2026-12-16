@@ -134,6 +134,19 @@ export interface GitCommitDetail extends GitCommit {
   diff: string;
 }
 
+/**
+ * VSX-8 (LOCAL-EC43A3): dua sisi isi file untuk diff editor Monaco +
+ * `git diff --unified=0` untuk penanda gutter editor.
+ */
+export interface GitFileViewResponse {
+  original: string;
+  modified: string;
+  unified0: string;
+  binary: boolean;
+  truncated: boolean;
+  untracked: boolean;
+}
+
 export type WorkflowRunStatus =
   | "running"
   | "success"
@@ -384,8 +397,8 @@ export interface LocalDocumentsResponse {
   documents: LocalDocSummary[];
 }
 
-export type TicketSource = "local" | "jira" | "clickup";
-export type TicketProvider = "jira" | "clickup";
+export type TicketSource = "local" | "jira" | "clickup" | "linear";
+export type TicketProvider = "jira" | "clickup" | "linear";
 
 export interface TicketSummary {
   key: string;
@@ -594,6 +607,12 @@ export interface ChatRequestPayload {
   messages: { role: string; content: string; attachments?: ChatAttachment[] }[];
 }
 
+export interface AutomationSettings {
+  autoBuildOnInProgress: boolean;
+  autoTransitionAfterBuild: boolean;
+  autoOpenPrAfterReview: boolean;
+}
+
 export interface ChatStreamOptions {
   onStep?: (step: ChatStep) => void;
   signal?: AbortSignal;
@@ -671,6 +690,19 @@ export interface WorkspaceFindMatch {
 export interface WorkspaceFindResponse {
   matches: WorkspaceFindMatch[];
   scanned: number;
+  truncated: boolean;
+  error?: string;
+}
+
+export interface WorkspaceReplaceFile {
+  path: string;
+  replacements: number;
+}
+
+export interface WorkspaceReplaceResponse {
+  files: WorkspaceReplaceFile[];
+  total: number;
+  skipped: string[];
   truncated: boolean;
   error?: string;
 }
@@ -762,6 +794,21 @@ export const api = {
       `/api/projects/${projectId}/files/find?q=${encodeURIComponent(query)}&case=${
         options.caseSensitive ? "1" : "0"
       }&regex=${options.regex ? "1" : "0"}`,
+    ),
+  replaceInFiles: (
+    projectId: string,
+    payload: {
+      q: string;
+      replace: string;
+      case?: boolean;
+      regex?: boolean;
+      paths?: string[];
+      skip?: string[];
+    },
+  ) =>
+    request<WorkspaceReplaceResponse>(
+      `/api/projects/${projectId}/files/replace`,
+      jsonInit("POST", payload, { timeoutMs: 120_000 }),
     ),
   readFile: (projectId: string, path: string) =>
     request<FileContentResponse>(
@@ -1117,6 +1164,19 @@ export const api = {
         staged ? "1" : "0"
       }`,
     ),
+  // VSX-8: isi dua sisi file (diff editor) + `--unified=0` (gutter editor).
+  // `sides: false` melewati pembacaan isi — dipakai gutter yang hanya butuh diff.
+  gitFileView: (
+    projectId: string,
+    path: string,
+    staged: boolean,
+    options: { sides?: boolean } = {},
+  ) =>
+    request<GitFileViewResponse>(
+      `/api/projects/${projectId}/git/file-view?path=${encodeURIComponent(path)}&staged=${
+        staged ? "1" : "0"
+      }&sides=${options.sides === false ? "0" : "1"}`,
+    ),
   gitShow: (projectId: string, hash: string) =>
     request<{ commit: GitCommitDetail }>(
       `/api/projects/${projectId}/git/show?hash=${encodeURIComponent(hash)}`,
@@ -1224,11 +1284,14 @@ export const api = {
       "/api/settings/chat-tools",
       jsonInit("PUT", payload),
     ),
-  getAutomationSettings: () =>
-    request<{ autoBuildOnInProgress: boolean }>("/api/settings/automation"),
-  saveAutomationSettings: (payload: { autoBuildOnInProgress: boolean }) =>
-    request<{ autoBuildOnInProgress: boolean }>(
-      "/api/settings/automation",
+  getAutomationSettings: () => request<AutomationSettings>("/api/settings/automation"),
+  saveAutomationSettings: (payload: Partial<AutomationSettings>) =>
+    request<AutomationSettings>("/api/settings/automation", jsonInit("PUT", payload)),
+  // VSX-4: format on save (`app_settings.editor_format_on_save`).
+  getEditorSettings: () => request<{ formatOnSave: boolean }>("/api/settings/editor"),
+  saveEditorSettings: (payload: { formatOnSave: boolean }) =>
+    request<{ formatOnSave: boolean }>(
+      "/api/settings/editor",
       jsonInit("PUT", payload),
     ),
   getWorkflowSettings: () =>
