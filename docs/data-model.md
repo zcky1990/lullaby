@@ -61,6 +61,82 @@ dengan badge read-only; tidak ada import/sync SDK baru.
 Tabel + trigger tombstone legacy (`src/db/chat-tombstones.ts`) untuk agent Cursor yang pernah
 dihapus user. Tetap di DB agar migrasi/restore lama aman; app tidak lagi mirror agent dari SDK.
 
+### `chat_runs`
+
+Snapshot run chat yang harus bertahan setelah restart — dipakai tab Review agar hunk Keep/Revert
+masih bisa diputuskan setelah aplikasi dibuka lagi (`src/server/chat/persist.ts`).
+
+| Kolom | Arti |
+| --- | --- |
+| `id`, `project_id`, `session_id` | Identitas run + project/sesi pemiliknya |
+| `status` | `running` \| `resumable` \| `review` \| `interrupted` |
+| `pending_changes` | JSON array perubahan yang sudah diterapkan ke disk (`callId`, `path`, `before`/`after`, hunk, `decisions`) |
+| `error` | Pesan error terakhir (diisi saat run ditandai `interrupted`) |
+| `created_at`, `finished_at` | Waktu mulai / selesai (`finished_at` NULL selama `running`) |
+
+Arti status:
+
+| Status | Arti |
+| --- | --- |
+| `running` | run masih dikerjakan proses yang hidup |
+| `resumable` | **BG-6**: run terputus karena proses mati dan masih bisa dilanjutkan (`POST /api/projects/:id/chat/runs/:runId/resume`) |
+| `review` | run selesai, hunk Keep/Revert belum diputuskan |
+| `interrupted` | run berhenti dan tidak bisa dilanjutkan (mis. dibatalkan, error, atau baris lama tanpa konfigurasi run) |
+
+Index: `(project_id, created_at)` dan `(status)`.
+
+BG-6 (`LOCAL-487C4B`) menambah kolom **konfigurasi run** lewat `ensureColumn` idempotent (DB lama
+ikut; nilainya NULL untuk baris lama) supaya `resumeChatRun(runId)` tidak butuh request asli:
+
+| Kolom (BG-6) | Isi |
+| --- | --- |
+| `provider_id` | id `llm_providers` yang dipakai run |
+| `model` | model yang diminta saat run mulai |
+| `mode` | `plan` \| `build` |
+| `skill_id` | skill aktif (`/skill-name`), NULL bila tidak ada |
+| `max_steps` | batas langkah saat run mulai (NULL = unlimited) |
+| `temperature` | temperature varian model (`low`/`medium`/`high`) |
+
+### `chat_run_steps`
+
+Journal langkah run (**BG-6**, `LOCAL-487C4B`): setiap langkah agent ditulis ke SQLite sehingga
+riwayat yang dulu hanya ada di ring buffer memori `src/server/chat/run-stream.ts` (400 langkah)
+tidak hilang saat proses mati, dan run bisa dilanjutkan dari langkah terakhir.
+
+```sql
+chat_run_steps(
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  run_id       TEXT NOT NULL,        -- → chat_runs.id
+  seq          INTEGER NOT NULL,     -- urutan langkah per run (sama dengan seq RunStream)
+  type         TEXT NOT NULL,        -- step | turn | tool_call | tool_result | needs_review
+  tool_call_id TEXT,                 -- id tool call dari LLM; NULL untuk type step/turn
+  payload_json TEXT NOT NULL,        -- isi frame/langkah
+  created_at   TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (run_id, tool_call_id)
+)
+```
+
+| `type` | Arti |
+| --- | --- |
+| `step` | frame `ChatStepEvent` — dipakai untuk mengisi ulang ring buffer saat replay/reattach |
+| `turn` | satu `ChatTurn` (percakapan: user/assistant/tool) |
+| `tool_call` | tool mulai dieksekusi |
+| `tool_result` | tool selesai + hasilnya |
+| `needs_review` | tool non-idempoten yang **tidak** diulang otomatis saat resume |
+
+- Satu baris per tool call di-*upsert* memakai `tool_call_id` (state `tool_call` → `tool_result`),
+  jadi `UNIQUE (run_id, tool_call_id)` yang menjamin idempotency: step yang sudah punya
+  `tool_result` di-skip saat resume. Baris `step`/`turn` menyimpan `tool_call_id` NULL — di SQLite
+  NULL dianggap berbeda, sehingga tidak bentrok dengan constraint unik itu.
+- Index `(run_id, seq)` untuk replay berurutan per run.
+- **Pruning**: `pruneChatRunSteps(keepHours)` menghapus step milik run yang sudah tidak ada di
+  `chat_runs` **dan** lebih tua dari batas waktu; `deleteChatRun(runId)` juga menghapus step-nya
+  (tidak ada baris yatim).
+- Aturan idempotency lengkap (skip step yang sudah punya result, tool non-idempoten
+  `write_terminal`/`create_ticket`/`sync_ticket`/`create_api_request` dkk → `needs_review`,
+  `write_file` diulang hanya bila hash file di disk belum berubah):
+  [features/background-runs.md](features/background-runs.md#resume-setelah-crash-bg-6).
+
 ### `local_tickets`
 
 Backlog lokal: title, description (HTML disanitasi), status Kanban, priority, type, labels,  

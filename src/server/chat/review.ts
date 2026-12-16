@@ -1,6 +1,7 @@
 import type { ChatChange } from "../../db/db.ts";
 import { readWorkspaceFile, removeWorkspaceFile, writeWorkspaceFile } from "../../fs/workspace.ts";
 import { applyHunks, diffHunks, diffLines } from "../diff.ts";
+import { journalTurn } from "./journal.ts";
 import { safeParse } from "./llm.ts";
 import { hydrateChatRun, persistChatRun, persistChatRunSettled } from "./persist.ts";
 import { scheduleSkillLearn } from "./skill-learn.ts";
@@ -280,11 +281,14 @@ async function settle(run: Run): Promise<ChatResponse> {
   }
 
   for (const call of run.pendingBatch) {
-    run.turns.push({
-      role: "tool",
+    const toolTurn = {
+      role: "tool" as const,
       toolCallId: call.id,
       content: run.batchResults.get(call.id) ?? "Tidak dijalankan.",
-    });
+    };
+    run.turns.push(toolTurn);
+    // BG-6: hasil tool yang baru disetujui ikut masuk journal.
+    await journalTurn(run, toolTurn);
   }
   run.pendingBatch = [];
   run.batchResults.clear();

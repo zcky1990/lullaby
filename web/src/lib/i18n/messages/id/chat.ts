@@ -95,6 +95,13 @@ export const chat: MessageDict = {
   "chat.backgroundRun.cancel": "Hentikan run",
   "chat.backgroundRun.quitAnyway": "Keluar sekarang",
 
+  // Resume run background (BG-6): run berhenti di tengah jalan (crash / app ditutup)
+  "chat.backgroundRun.resumableTitle": "Run terhenti di tengah jalan · {count} langkah tersimpan",
+  "chat.backgroundRun.resumableHint":
+    "Run belum selesai (aplikasi ditutup atau crash). Lanjutkan dari langkah terakhir yang tersimpan.",
+  "chat.backgroundRun.resume": "Lanjutkan run",
+  "chat.backgroundRun.resuming": "Melanjutkan…",
+
   // Konteks & lampiran
   "chat.context.loading": "Membaca dokumen/tiket…",
   "chat.attachment.remove": "Hapus {name}",

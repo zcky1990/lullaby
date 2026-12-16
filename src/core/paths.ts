@@ -110,6 +110,17 @@ export function instancePath(): string {
 }
 
 /**
+ * Berkas log daemon headless (BG-5).
+ *
+ * Daemon di-spawn `detached` (induknya langsung keluar) sehingga stdout/stderr
+ * tidak punya tujuan; semua `console.*` dialihkan ke berkas ini oleh
+ * `src/core/daemon.ts`. Dipisah dari `data.db` dan ditulis mode 0600.
+ */
+export function daemonLogPath(): string {
+  return join(appDataDir(), "daemon.log");
+}
+
+/**
  * cwd untuk sesi terminal milik aplikasi (tanpa project).
  *
  * Sesi project memakai `projects.workspace_path`; sesi aplikasi tidak punya

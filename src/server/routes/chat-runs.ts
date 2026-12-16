@@ -16,7 +16,17 @@
  * - `GET  /api/projects/:id/chat/runs/:runId`                   snapshot (langkah + hasil akhir)
  * - `GET  /api/projects/:id/chat/runs/:runId/stream?fromSeq=N`  NDJSON: replay lalu live
  * - `POST /api/projects/:id/chat/runs/:runId/cancel`            hentikan run
+ * - `POST /api/projects/:id/chat/runs/:runId/resume`            BG-6: lanjutkan run
+ *   yang terputus dari journal (`chat_run_steps`)
  */
+import {
+  chatRunJournalSummary,
+  type ChatRunRow,
+  getChatRun,
+  listResumableChatRuns,
+} from "../../db/db.ts";
+import { resumeChatRun } from "../chat/agent.ts";
+import { parseSqliteTime } from "../chat/persist.ts";
 import { isAuthorized, json } from "../http.ts";
 import {
   getArchivedRunStream,
@@ -33,6 +43,7 @@ const ACTIVE_PATH = "/api/chat/runs/active";
 const LIST_PATTERN = /^\/api\/projects\/([^/]+)\/chat\/runs$/;
 const STREAM_PATTERN = /^\/api\/projects\/([^/]+)\/chat\/runs\/([^/]+)\/stream$/;
 const CANCEL_PATTERN = /^\/api\/projects\/([^/]+)\/chat\/runs\/([^/]+)\/cancel$/;
+const RESUME_PATTERN = /^\/api\/projects\/([^/]+)\/chat\/runs\/([^/]+)\/resume$/;
 const SNAPSHOT_PATTERN = /^\/api\/projects\/([^/]+)\/chat\/runs\/([^/]+)$/;
 
 /** Batas langkah di snapshot JSON (replay penuh pakai `/stream`). */
@@ -42,6 +53,7 @@ const HEARTBEAT_MS = 15_000;
 
 export type ChatRunStatus =
   | "running"
+  | "resumable"
   | "awaiting_review"
   | "review"
   | "done"
@@ -53,7 +65,8 @@ export type ChatRunRoute =
   | { kind: "list"; projectId: string }
   | { kind: "snapshot"; projectId: string; runId: string }
   | { kind: "stream"; projectId: string; runId: string }
-  | { kind: "cancel"; projectId: string; runId: string };
+  | { kind: "cancel"; projectId: string; runId: string }
+  | { kind: "resume"; projectId: string; runId: string };
 
 function safeDecode(value: string): string {
   try {
@@ -82,6 +95,14 @@ export function matchChatRunRoute(pathname: string): ChatRunRoute | null {
       kind: "cancel",
       projectId: safeDecode(cancel[1]),
       runId: safeDecode(cancel[2]),
+    };
+  }
+  const resume = RESUME_PATTERN.exec(pathname);
+  if (resume) {
+    return {
+      kind: "resume",
+      projectId: safeDecode(resume[1]),
+      runId: safeDecode(resume[2]),
     };
   }
   const snapshot = SNAPSHOT_PATTERN.exec(pathname);
@@ -142,6 +163,29 @@ function summaryOf(stream: RunStream, run?: Run) {
   };
 }
 
+/**
+ * BG-6: ringkasan run `resumable` — run yang terputus karena proses mati
+ * sehingga tidak ada di memory/arsip stream. `lastSeq` diambil dari journal
+ * (`chat_run_steps`) supaya UI tahu sudah berapa langkah yang tercatat.
+ */
+async function resumableSummaryOf(row: ChatRunRow) {
+  const journal = await chatRunJournalSummary(row.id);
+  const startedAt = parseSqliteTime(row.created_at) ?? null;
+  const finishedAt = parseSqliteTime(row.finished_at) ?? null;
+  return {
+    runId: row.id,
+    projectId: row.project_id,
+    sessionId: row.session_id,
+    status: "resumable" as const,
+    mode: row.mode ?? null,
+    lastSeq: journal.lastSeq,
+    steps: journal.count,
+    startedAt,
+    finishedAt,
+    lastActivityAt: finishedAt ?? startedAt,
+  };
+}
+
 function numberParam(url: URL, name: string): number | undefined {
   const raw = url.searchParams.get(name);
   if (raw === null || raw.trim() === "") return undefined;
@@ -159,13 +203,21 @@ function handleActive(req: Request): Response {
   });
 }
 
-function handleList(projectId: string, req: Request): Response {
+async function handleList(projectId: string, req: Request): Promise<Response> {
   if (req.method.toUpperCase() !== "GET") return json({ error: "method_not_allowed" }, 405);
   pruneRuns();
   const active = listActiveRuns().filter((run) => run.projectId === projectId);
-  return json({
-    runs: active.flatMap((run) => (run.stream ? [summaryOf(run.stream, run)] : [])),
-  });
+  const runs: unknown[] = active.flatMap((run) => (run.stream ? [summaryOf(run.stream, run)] : []));
+  // BG-6: run yang terputus hanya ada di `chat_runs` (bukan memory) — ikut
+  // dikirim supaya UI bisa menawarkan tombol "Lanjutkan run".
+  try {
+    for (const row of await listResumableChatRuns(projectId)) {
+      runs.push(await resumableSummaryOf(row));
+    }
+  } catch {
+    // DB terkunci / belum siap: daftar run aktif tetap dikembalikan.
+  }
+  return json({ runs });
 }
 
 function handleSnapshot(projectId: string, runId: string, req: Request, url: URL): Response {
@@ -310,10 +362,30 @@ function handleCancel(projectId: string, runId: string, req: Request): Response 
 }
 
 /**
+ * BG-6: lanjutkan run yang terputus (`resumable`) dari journal-nya.
+ * Response = `ChatResponse` yang sama dengan `POST /api/projects/:id/chat`.
+ */
+async function handleResume(projectId: string, runId: string, req: Request): Promise<Response> {
+  if (req.method.toUpperCase() !== "POST") return json({ error: "method_not_allowed" }, 405);
+  const row = await getChatRun(runId);
+  if (!row || row.project_id !== projectId) return json({ error: "run_not_found" }, 404);
+  const response = await resumeChatRun(runId);
+  if (response.status === "error") {
+    const status = response.error === "run_not_found"
+      ? 404
+      : response.error === "run_already_running"
+      ? 409
+      : 400;
+    return json(response, status);
+  }
+  return json(response);
+}
+
+/**
  * Handler modul run chat. Mengembalikan `null` bila path bukan milik modul ini
  * sehingga rantai handler di `main.ts` bisa lanjut.
  */
-export function handleChatRunRequest(req: Request): Response | null {
+export async function handleChatRunRequest(req: Request): Promise<Response | null> {
   const url = new URL(req.url);
   const route = matchChatRunRoute(url.pathname);
   if (!route) return null;
@@ -324,13 +396,15 @@ export function handleChatRunRequest(req: Request): Response | null {
       case "active":
         return handleActive(req);
       case "list":
-        return handleList(route.projectId, req);
+        return await handleList(route.projectId, req);
       case "snapshot":
         return handleSnapshot(route.projectId, route.runId, req, url);
       case "stream":
         return handleStream(route.projectId, route.runId, req, url);
       case "cancel":
         return handleCancel(route.projectId, route.runId, req);
+      case "resume":
+        return await handleResume(route.projectId, route.runId, req);
     }
   } catch (error) {
     return json({ error: (error as Error).message }, 500);

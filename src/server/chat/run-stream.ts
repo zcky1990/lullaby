@@ -131,6 +131,21 @@ export function pushRunStep(
   return event;
 }
 
+/**
+ * BG-6: isi ulang ring buffer dari journal (`chat_run_steps`) saat run
+ * di-resume, supaya UI yang menempel ulang (`fromSeq=0`) tetap melihat langkah
+ * lama. Sengaja tidak menyiarkan apa pun dan tidak menulis journal lagi.
+ */
+export function restoreRunStream(run: Run, events: ChatStepEvent[]): RunStream {
+  const stream = ensureRunStream(run);
+  const ordered = [...events].sort((a, b) => a.seq - b.seq);
+  stream.steps = ordered.slice(-MAX_RUN_STEPS);
+  stream.dropped = Math.max(0, ordered.length - stream.steps.length);
+  stream.seq = ordered.reduce((max, event) => Math.max(max, event.seq ?? 0), 0);
+  stream.lastActivityAt = Date.now();
+  return stream;
+}
+
 export function subscribeRunSteps(stream: RunStream, sink: RunStepSink): () => void {
   stream.subscribers.add(sink);
   return () => {

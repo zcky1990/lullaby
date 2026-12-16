@@ -110,7 +110,7 @@ Deno.test("chat_runs: review mode `end` tetap bisa di-revert setelah restart", a
   }
 });
 
-Deno.test("chat_runs: run terputus ditandai interrupted dan bisa di-Keep", async () => {
+Deno.test("chat_runs: run terputus ditandai resumable dan bisa di-Keep", async () => {
   const root = await Deno.makeTempDir();
   try {
     await Deno.writeTextFile(join(root, "app.ts"), "export const a = 1;\n");
@@ -124,10 +124,13 @@ Deno.test("chat_runs: run terputus ditandai interrupted dan bisa di-Keep", async
     deleteRun(run.id);
     await rehydrateChatRuns();
 
+    // BG-6: run yang punya konfigurasi provider ditandai `resumable` (journal-nya
+    // masih bisa dilanjutkan), bukan langsung `interrupted`.
     const stored = await getChatRun(run.id);
-    equal(stored?.status, "interrupted");
+    equal(stored?.status, "resumable");
     const hydrated = getRun(run.id);
     equal(hydrated?.interrupted, true);
+    equal(hydrated?.resumable, true);
     equal(hydrated?.pendingChanges.size, 1);
 
     const response = await decideAllChatChanges(run.id, true);

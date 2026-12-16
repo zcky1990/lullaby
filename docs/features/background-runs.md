@@ -1,4 +1,4 @@
-# Run chat yang tetap jalan saat window ditutup (REL-3 / BG-1…BG-4)
+# Run chat yang tetap jalan saat window ditutup (REL-3 / BG-1…BG-5)
 
 Menutup window Lullaby saat masih ada run chat berjalan **tidak** membunuh run
 itu. Window diparkir atau disembunyikan ke tray, proses tetap hidup, dan langkah
@@ -8,6 +8,11 @@ ke run itu saat aplikasi dibuka/di-reload.
 Sebelumnya `close` selalu berakhir di `Deno.exit(0)`
 (`src/desktop/window.ts`), sehingga run yang sedang memanggil model / menulis
 file ikut mati di tengah jalan.
+
+BG-1…BG-4 membuat window **disembunyikan** di proses yang sama. BG-5 memisahkan
+prosesnya: `lullaby --daemon` menjalankan server tanpa window sama sekali, dan
+proses window menjadi **thin client** yang menempel ke daemon itu — jadi Quit
+dari tray / `POST /quit?force=1` / Cmd+Q hanya menutup thin client, bukan run.
 
 ## Mode background (`chat_background_mode`)
 
@@ -51,6 +56,7 @@ i18n key: `settings.tools.backgroundTitle`,
 | X di title bar / Cmd+W / Alt+F4 | **ya** | `background`, tray tidak tersedia | fallback `park` (minimize) |
 | `POST /quit` | ya | `park`/`background` | window diparkir/disembunyikan, bukan keluar |
 | `POST /quit?force=1` | ya | apa saja | tetap keluar (tombol "Quit anyway") |
+| X di title bar (thin client) | ya/tidak | apa saja | hanya thin client keluar; daemon + run tetap hidup |
 
 Menu tray: **Show window**, **Running sessions (n)**, **Cancel all runs**
 (`cancelAllActiveRuns()`), **Quit** (`Deno.exit(0)`).
@@ -72,13 +78,85 @@ Karena window bisa hidup tanpa terlihat, membuka aplikasi lagi tidak boleh
 menjalankan server + penulis SQLite kedua:
 
 - setelah listen, `main.ts` menulis `<appData>/instance.json`
-  (`{ pid, port, token, startedAt }`, mode `0600` — berisi token sesi),
+  (`{ pid, port, token, startedAt, daemon? }`, mode `0600` — berisi token sesi),
 - saat start, `main.ts` membaca berkas itu **sebelum** `bootstrap()` (jangan buka
   DB): bila `GET /api/health` di port itu menjawab, proses baru memanggil
   `POST /api/instance/open-window` (auth `x-app-token`) supaya instance lama
   menampilkan window-nya, lalu keluar,
+- BG-5: jawaban `{ ok: false }` berarti instance itu **tidak punya window**
+  (daemon) → proses baru menjadi thin client (lihat bagian daemon),
 - berkas basi (proses mati / port dipakai hal lain) dihapus dan start normal,
-- berkas dihapus di `forceProcessExit()` (`src/desktop/window.ts`).
+- berkas dihapus di `forceProcessExit()` (`src/desktop/window.ts`) — tetapi
+  **tidak** oleh thin client (`setInstanceOwner(false)`): berkas itu milik daemon.
+
+## Daemon headless & thin client (BG-5)
+
+"Background" cara lama masih berarti window di-`hide()` di proses yang **sama**:
+Quit dari tray, `POST /quit?force=1`, Cmd+Q, atau crash tetap membunuh run. BG-5
+memisahkan server dari window:
+
+```
+lullaby --daemon         # proses A: bootstrap + Deno.serve + instance.json, TANPA window
+lullaby                  # proses B: tidak listen apa pun → window memuat
+                         #            http://127.0.0.1:<port> milik proses A
+```
+
+Alur:
+
+1. `main.ts` membaca flag `--daemon` (atau env `LULLABY_DAEMON=1`) lewat
+   `daemonRequested()` (`src/core/daemon.ts`) lalu memanggil `setDaemonMode(true)`
+   (`src/desktop/window.ts`).
+2. Mode daemon: `bootstrap()` + `Deno.serve` + `writeInstanceFile({ …, daemon: true })`
+   tetap jalan, tetapi `createMainWindow()` **dilewati** (`if (!DAEMON) …`) dan
+   lapisan desktop menolak membuat/mendaftarkan window apa pun
+   (`if (daemonMode) return null;` di `createMainWindow()` **dan**
+   `createSecondaryWindow()`).
+3. Karena tidak ada window/tray yang menahan event loop, daemon menjalankan
+   `startDaemonKeepAlive()` (`src/core/daemon.ts`): `setInterval` 30 detik yang
+   menahan runtime tetap hidup **dan** menulis ulang `instance.json` bila
+   berkasnya hilang.
+4. Proses window (`lullaby` biasa) menemukan instance hidup tanpa window →
+   `attachThinClient()`: `setAppAddress()` diarahkan ke alamat daemon (guard SSRF
+   Menu API tetap memblok API aplikasi sendiri), `setInstanceOwner(false)`, lalu
+   `createSecondaryWindow({ url })` membuka window ke `http://127.0.0.1:<port>/`.
+   Proses ini **tidak** `bootstrap()`, **tidak** membuka SQLite, **tidak**
+   `Deno.serve`.
+5. Auth: thin client tidak punya server sendiri. Cookie `app_token` datang dari
+   respons HTML daemon (mekanisme yang sama dengan window biasa), dan semua
+   `/api/*` relatif otomatis menuju daemon karena origin window adalah alamat
+   daemon.
+6. Menutup window thin client hanya mengakhiri proses itu
+   (`requestAppClose()` → `forceProcessExit()`), daemon + run chat tetap hidup.
+   Sebaliknya `POST /quit`, Cmd+Q, atau tray **Quit** di daemon: `/quit` tanpa
+   `force` tidak mematikan daemon (tidak ada window untuk diparkir),
+   `POST /quit?force=1` mematikannya.
+7. Daemon dimatikan lewat `POST /api/instance/shutdown` (auth `x-app-token`) —
+   satu-satunya jalan resmi. `shutdownInstance()` (`src/core/daemon.ts`) memanggil
+   endpoint itu lalu **menunggu** `/api/health` berhenti menjawab (`probeInstance()`),
+   jadi "daemon basi" tetap terdeteksi oleh single-instance seperti biasa.
+
+### Spawn detached
+
+`spawnDetachedDaemon()` (`src/core/daemon.ts`) menjalankan
+`new Deno.Command(Deno.execPath(), { args: ["--daemon"], detached: true })` dengan
+stdin/stdout/stderr `null` (proses induk langsung keluar; daemon menulis lognya
+sendiri lewat `installDaemonLog()`):
+
+- binary desktop: `daemonSpawnArgs()` menghasilkan `["--daemon"]` (entrypoint
+  tertanam di binary),
+- dev (`deno run main.ts`): `Deno.execPath()` adalah binary `deno`, jadi
+  argumennya `["run", "-A", <main.ts>, "--daemon"]`.
+
+CLI: `lullaby --spawn-daemon` men-spawn daemon detached lalu keluar (menolak
+kalau sudah ada instance hidup, karena daemon baru akan langsung keluar sendiri).
+
+### Log daemon
+
+Proses `detached` kehilangan stdout induknya, jadi `installDaemonLog()` menimpa
+`console.log/warn/error/debug` dengan penulis berkas
+`<appData>/daemon.log` (mode `0600`, diputar ke `daemon.log.1` setelah 2 MB).
+`src/core/logger.ts` memakai `console.*` tepat saat emit, jadi `log.info()` dkk.
+ikut tertulis. Best-effort: gagal membuka berkas → console tetap apa adanya.
 
 ## Kebijakan & sumber kebenaran
 
@@ -99,6 +177,17 @@ menjalankan server + penulis SQLite kedua:
   `src/desktop/window.ts`. Dipakai oleh event `close` OS, binding
   `windowControl: close` (title bar frameless), dan route `/quit`.
 - `showMainWindow()` dipakai `POST /api/instance/open-window`.
+- BG-5: `src/core/daemon.ts` — `parseDaemonFlag()`, `daemonRequested()`,
+  `daemonSpawnArgs()`, `spawnDetachedDaemon()`, `installDaemonLog()`,
+  `instanceUrl()`, `startDaemonKeepAlive()`, `shutdownInstance()`.
+  Semua murni (tanpa `Deno.BrowserWindow`) sehingga bisa diuji `deno test` biasa.
+- BG-5: `src/core/instance.ts` — `INSTANCE_SHUTDOWN_PATH`,
+  `requestShutdown()`, dan `requestOpenWindow()` yang kini hanya `true` bila
+  instance benar-benar menampilkan window (`{ ok: true }`).
+- BG-5: `src/core/paths.ts` — `daemonLogPath()`.
+- BG-5: `src/desktop/window.ts` — `setDaemonMode()` / `isDaemonMode()`,
+  `setInstanceOwner()`, `createSecondaryWindow({ url })`, dan
+  `attachWindowBindings()` (binding didaftarkan ulang per window).
 
 ## Reattach: stream milik run, bukan milik koneksi
 
@@ -121,10 +210,11 @@ Endpoint (`src/server/routes/chat-runs.ts`, dirangkai di `main.ts`):
 | Method | Path | Fungsi |
 | --- | --- | --- |
 | `GET` | `/api/chat/runs/active` | ringkasan semua run aktif (dipakai badge UI) |
-| `GET` | `/api/projects/:id/chat/runs` | run aktif milik project |
+| `GET` | `/api/projects/:id/chat/runs` | run aktif milik project (+ run `resumable` dari `chat_runs`, BG-6) |
 | `GET` | `/api/projects/:id/chat/runs/:runId` | snapshot: status, `lastSeq`, langkah terakhir, `result` |
 | `GET` | `/api/projects/:id/chat/runs/:runId/stream?fromSeq=N` | NDJSON: `hello` → replay → live → `end` |
 | `POST` | `/api/projects/:id/chat/runs/:runId/cancel` | hentikan run (sama seperti `/chat/cancel`) |
+| `POST` | `/api/projects/:id/chat/runs/:runId/resume` | lanjutkan run `resumable` dari journal (BG-6) |
 
 Frame stream memakai bentuk yang sama dengan `POST /chat` supaya klien bisa
 memakai parser yang sama:
@@ -141,7 +231,7 @@ memakai parser yang sama:
   `running` milik session aktif; kalau sesi belum dipilih setelah reload → run
   `running` terbaru project) dan `parseChatRunFrame()`.
 - `web/src/lib/chat-run-api.ts` — klien HTTP (`listChatRuns`, `streamChatRun`,
-  `cancelChatRun`, `quitAppNow`).
+  `cancelChatRun`, `resumeChatRun`, `quitAppNow`).
 - `web/src/lib/useChatRunStream.ts` — saat mount / project / sesi berubah dan
   panel chat terlihat: daftar run → buka stream `fromSeq=0` → frame `step` diumpan
   ke `mergeStep` (buffer per frame milik `ChatSidebar`), frame `end` →
@@ -150,6 +240,7 @@ memakai parser yang sama:
 - `web/src/components/ChatBackgroundRunBanner.tsx` — banner di atas composer:
   "Run masih berjalan di background · N langkah" + **Hentikan run** +
   **Keluar sekarang** (`POST /quit?force=1`). i18n key `chat.backgroundRun.*`.
+  Untuk run `resumable` (BG-6) banner yang sama menampilkan **Lanjutkan run**.
 
 `POST /api/projects/:id/chat` tidak berubah: run tidak dibatalkan saat klien
 memutus koneksi, dan langkahnya tidak hilang karena tersimpan di ring buffer run.
@@ -210,6 +301,84 @@ dipakai di `advance()` (`agent.ts`) sebagai
 `background` pilihan `writeReviewMode: "before"` diabaikan — write langsung
 diterapkan lalu di-review di akhir, supaya run bisa selesai tanpa ditunggui.
 
+## Resume setelah crash (BG-6)
+
+Run yang terputus karena proses mati (crash, `kill -9`, daemon dimatikan di tengah
+run) dulu hanya menyisakan hunk Review: `rehydrateChatRuns()` →
+`markInterruptedChatRuns()` menandai run `running` sebagai `interrupted`, dan
+riwayat langkahnya hilang bersama ring buffer memori. BG-6 (`LOCAL-487C4B`)
+menambahkan **journal langkah** + **re-entry loop** sehingga run seperti itu bisa
+dilanjutkan.
+
+### Yang di-journal
+
+Setiap langkah agent ditulis ke tabel `chat_run_steps` (`src/db/db.ts`; skema:
+[data-model.md](../data-model.md#chat_run_steps)), sinkron dengan frame yang
+di-publish `run-stream.ts`:
+
+| `type` | Isi |
+| --- | --- |
+| `step` | frame `ChatStepEvent` — sumber replay ring buffer |
+| `turn` | satu `ChatTurn` (percakapan) |
+| `tool_call` | tool mulai dieksekusi (`tool_call_id` terisi) |
+| `tool_result` | tool selesai + hasilnya (baris `tool_call` yang sama, di-upsert) |
+| `needs_review` | tool non-idempoten yang tidak diulang otomatis |
+
+Konfigurasi run ikut disimpan di `chat_runs` lewat `ensureColumn`
+(`provider_id`, `model`, `mode`, `skill_id`, `max_steps`, `temperature`), jadi
+re-entry tidak butuh request `POST /chat` aslinya.
+
+### Aturan idempotency
+
+- Satu baris per tool call (`UNIQUE (run_id, tool_call_id)`): step yang **sudah
+  punya `tool_result`** di-skip saat resume — tool tidak dieksekusi dua kali.
+- Tool **non-idempoten** — `write_terminal`, `create_ticket`, `sync_ticket`,
+  `create_api_request` dkk — tidak pernah diulang otomatis: barisnya ditandai
+  `needs_review`, hasilnya dilaporkan ke model dan ke UI (`ChatResponse.needsReview`
+  + langkah `Butuh review: …` di stream), dan langkah itu harus dicek manual.
+- `write_file` hanya diulang bila **hash** isi file di disk masih sama dengan hash
+  sebelum eksekusi (file belum tersentuh); kalau isi di disk sudah sama dengan
+  hasil tulis, langkah di-skip supaya tidak menulis dua kali.
+
+### Re-entry, bootstrap, dan UI
+
+- `resumeChatRun(runId)` (`src/server/chat/agent.ts`) memuat konfigurasi run +
+  journal, menyusun ulang `turns`, lalu masuk lagi ke `advance()` dari langkah
+  terakhir.
+- Ring buffer run diisi ulang dari journal lebih dulu, jadi UI yang menempel
+  (reattach BG-1) tetap menampilkan langkah lama — bukan mulai dari kosong.
+- Bootstrap: run `running` yang prosesnya sudah mati ditandai **`resumable`**
+  (bukan langsung `interrupted`), sehingga masih bisa dilanjutkan.
+- Endpoint: `POST /api/projects/:id/chat/runs/:runId/resume` → `ChatResponse`
+  (`done`/`approval_required`/`error`/`cancelled`); `404 run_not_found` bila run
+  tidak ada, `409 run_already_running` bila run itu masih berjalan.
+  `GET /api/projects/:id/chat/runs` ikut mengembalikan run `resumable` — dibaca
+  dari `chat_runs`, bukan dari memory (jadi tetap ada setelah proses restart).
+- UI: `ChatBackgroundRunBanner` menampilkan banner kuning
+  "Run terhenti di tengah jalan · N langkah tersimpan" + tombol **Lanjutkan run**
+  (berubah jadi "Melanjutkan…" saat diklik). Sumber datanya
+  `useChatRunStream().resumable` (`pickResumableRun()` di
+  `web/src/lib/chat-run-stream.ts`) dan `resumeChatRun()`
+  (`web/src/lib/chat-run-api.ts`); setelah sukses hook menempel ke stream run
+  yang kini berjalan. i18n key `chat.backgroundRun.resumableTitle`,
+  `chat.backgroundRun.resumableHint`, `chat.backgroundRun.resume`,
+  `chat.backgroundRun.resuming` (`web/src/lib/i18n/messages/{en,id}/chat.ts`).
+- Journal tidak tumbuh selamanya: `pruneChatRunSteps(keepHours)` membuang step
+  milik run yang sudah tidak ada di `chat_runs` dan lebih tua dari batas waktu,
+  `deleteChatRun(runId)` ikut menghapus step-nya.
+
+Batasan BG-6:
+
+- Resume tetap butuh **proses ini hidup** — yang melanjutkan adalah server yang
+  sama. Kalau run harus lanjut tanpa aplikasi sama sekali, itu wilayah BG-5
+  (daemon headless + `--spawn-daemon`).
+- Run `interrupted` yang **tidak** punya konfigurasi provider (`provider_id` /
+  `model` NULL, mis. baris lama sebelum BG-6) tidak bisa di-resume; hanya hunk
+  Review-nya yang bisa dipakai.
+- Tool non-idempoten yang ditandai `needs_review` tidak diulang otomatis dan tidak
+  menghentikan run: hasilnya hanya dilaporkan (`needsReview`), jadi efek sampingnya
+  tetap perlu diperiksa/dijalankan manual oleh user.
+
 ## Batasan
 
 - `minimize()`/`hide()`/`show()` tidak terdokumentasi resmi di API
@@ -220,9 +389,31 @@ diterapkan lalu di-review di akhir, supaya run bisa selesai tanpa ditunggui.
   otomatis jatuh ke `park`. Ikon tray dicari di disk, sehingga pada build yang
   tidak menyertakan folder `icons/` tray dianggap tidak tersedia (pakai
   `LULLABY_TRAY_ICON` untuk menunjuk berkas PNG sendiri).
-- Belum ada mode daemon: quit total (`Cmd+Q`, `Quit` tray, `POST /quit?force=1`)
-  tetap mematikan proses, dan crash membiarkan run `running` ditandai
-  `interrupted` saat bootstrap berikutnya (tidak di-resume).
+- **Spike BG-5 lolos di macOS (Deno 2.9.8, `deno task desktop`).** Diverifikasi pada
+  binary desktop `dist/Lullaby.app/Contents/MacOS/laufey_webview`: `--daemon` hidup
+  tanpa window dan tetap hidup setelah shell peluncur keluar, `GET /api/health` di port
+  dari `instance.json` menjawab `{ ok: true }` (runtime desktop memilih portnya sendiri,
+  jadi port diambil dari `instance.json` — bukan `DENO_SERVE_ADDRESS` yang diset dari
+  shell), proses tanpa flag menjadi thin client
+  (`Lullaby thin client menempel ke daemon http://127.0.0.1:<port>/`, `window.json`
+  tersimpan = window benar-benar dibuat), membunuh proses thin client tidak menyentuh
+  daemon maupun `instance.json`, dan `POST /api/instance/shutdown` menghentikan daemon
+  lalu menghapus `instance.json`. Belum diverifikasi: apakah runtime desktop masih
+  memunculkan startup window sesaat pada mode daemon (tidak bisa dicek tanpa menonton
+  layar) dan perilaku di Windows/Linux. Kalau salah satu platform gagal → batalkan BG-5
+  (kembali ke `park`/`background` + tray) dan catat batasannya di sini.
+- Menutup thin client tidak menghentikan run, tetapi menutup **daemon** (Cmd+Q di
+  terminalnya, `POST /api/instance/shutdown`, atau `POST /quit?force=1`) tetap
+  mematikannya: run yang sedang berjalan ditandai `resumable` saat bootstrap
+  berikutnya dan **bisa dilanjutkan** lewat tombol "Lanjutkan run" (BG-6) selama
+  konfigurasi providernya tersimpan — tanpa itu (baris lama) run tetap
+  `interrupted` dan tidak bisa di-resume.
+- Daemon belum punya auto-start (launchd/systemd/Startup) maupun auto-shutdown
+  saat idle: `--daemon` harus dijalankan manual atau lewat `--spawn-daemon`.
+  Belum ada tombol UI untuk men-spawn/mematikan daemon.
+- Thin client memakai cookie `app_token` dari respons HTML daemon; cookie
+  berlaku per-host (`127.0.0.1`), bukan per-port, jadi window dari instance lain
+  di mesin yang sama akan menimpa cookie itu saat halamannya dimuat.
 - Run yang menunggu persetujuan tool saat tidak ada klien akan berhenti dengan
   `deny` setelah timeout izin 10 menit (`PERMISSION_TIMEOUT_MS`), bukan
   menggantung selamanya. Mode review `before` juga menunggu accept/reject tanpa
@@ -240,7 +431,7 @@ diterapkan lalu di-review di akhir, supaya run bisa selesai tanpa ditunggui.
 ```bash
 deno task check                       # termasuk src/desktop/window.ts
 deno test -A test/chat-run-stream.test.ts
-deno test -A test/background-runs.test.ts   # termasuk shouldNotifyRunEnd, forceDeferReview, runFinishedMessage
+deno test -A test/background-runs.test.ts   # termasuk shouldNotifyRunEnd, forceDeferReview, runFinishedMessage, flag --daemon, /api/instance/shutdown
 deno test -A test/desktop-window.test.ts
 npm --prefix web run test             # chat-run-stream.test.ts
 ```
@@ -261,6 +452,44 @@ di **Global Settings → Notifications** → mulai run panjang → tutup window
 `✅ Chat selesai · <project>: …` (webhook: `event: "chat.run.finished"`) → klik tray
 "Show window" → jalankan run lain **tanpa** menutup window → tidak ada notifikasi
 yang dikirim.
+
+Manual (BG-6, resume setelah crash):
+
+1. mulai run panjang di mode Build → matikan proses paksa (`kill -9` pada proses
+   window/daemon) di tengah run,
+2. buka aplikasi lagi →
+   `sqlite3 <appData>/data.db "select type, seq, tool_call_id from chat_run_steps where run_id = '<runId>' order by seq"`
+   menunjukkan baris `step`, `turn`, `tool_call`, dan `tool_result` untuk tiap tool
+   call, dan `select status from chat_runs where id = '<runId>'` = `resumable`,
+3. banner kuning "Run terhenti di tengah jalan · N langkah tersimpan" + tombol
+   **Lanjutkan run** muncul di atas composer,
+4. klik **Lanjutkan run** → `POST /api/projects/:id/chat/runs/:runId/resume` →
+   langkah lama tampil ulang (replay dari journal, bukan mulai dari kosong) dan run
+   lanjut sampai `done`,
+5. cek file yang sudah ditulis sebelum crash tidak ditulis dua kali (mtime /
+   `git diff`), dan tool non-idempoten (`write_terminal`) yang terputus tampil
+   sebagai langkah `needs_review`, tidak dijalankan ulang otomatis.
+
+Manual (BG-5, setelah spike di atas lolos):
+
+```bash
+lullaby --daemon                                  # atau: lullaby --spawn-daemon
+TOKEN=$(python3 -c 'import json,sys;print(json.load(open("<appData>/instance.json"))["token"])')
+PORT=$(python3 -c 'import json;print(json.load(open("<appData>/instance.json"))["port"])')
+curl -s -H "x-app-token: $TOKEN" http://127.0.0.1:$PORT/api/health   # {"ok":true,...}
+lullaby                                           # tanpa flag → thin client menempel ke daemon
+```
+
+1. window terbuka tanpa proses server kedua (`instance.json` tidak berubah pid),
+2. mulai run chat panjang → tutup window / Cmd+Q → proses daemon **masih hidup**
+   (`curl /api/health` tetap menjawab) dan run berlanjut sampai selesai
+   (`<appData>/daemon.log` mencatat langkahnya),
+3. `lullaby` lagi → window menempel ke daemon yang sama dan menempel ulang ke run
+   yang sedang berjalan,
+4. `curl -X POST -H "x-app-token: $TOKEN" http://127.0.0.1:$PORT/api/instance/shutdown`
+   → daemon berhenti, `instance.json` hilang, `curl /api/health` gagal konek,
+5. matikan daemon paksa (`kill -9`) → jalankan `lullaby` → berkas basi dihapus dan
+   aplikasi start normal (single-instance tidak tertipu berkas basi).
 
 ## Terkait
 

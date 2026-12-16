@@ -13,11 +13,24 @@ Implementasi: `src/server/router.ts` (+ `src/server/routes/*`). Input divalidasi
 | `GET`  | `/api/events`        | SSE activity     |
 | `GET`  | `/api/events/recent` | Snapshot events  |
 | `POST` | `/api/instance/open-window` | Tampilkan window instance ini (BG-3, auth `x-app-token`) |
+| `POST` | `/api/instance/shutdown` | Matikan instance/daemon (BG-5, auth `x-app-token`) |
+| `GET`/`POST` | `/quit`        | Tutup aplikasi (`?force=1` keluar sekarang; lihat catatan daemon) |
 
 - `/api/instance/open-window` didaftarkan langsung di `main.ts` (bukan `router.ts`). Dipakai proses
-  kedua yang membaca `<appData>/instance.json` (`{ pid, port, token, startedAt }`, mode `0600`):
-  bila `GET /api/health` di port itu menjawab, proses baru hanya memanggil endpoint ini lalu keluar
-  — tidak ada server/SQLite penulis kedua. Detail: `docs/features/background-runs.md`.
+  kedua yang membaca `<appData>/instance.json` (`{ pid, port, token, startedAt, daemon? }`, mode
+  `0600`): bila `GET /api/health` di port itu menjawab, proses baru hanya memanggil endpoint ini lalu
+  keluar — tidak ada server/SQLite penulis kedua. Jawaban `{ ok: false }` berarti instance itu tidak
+  punya window (daemon), dan proses baru menjadi **thin client** yang membuka window ke
+  `http://127.0.0.1:<port>` milik daemon. Detail: `docs/features/background-runs.md`.
+- `/api/instance/shutdown` (BG-5) adalah satu-satunya jalan resmi mematikan daemon headless: body
+  kosong, jawaban `{ ok: true, pid, daemon }`, lalu proses memanggil `forceProcessExit()`
+  (`instance.json` dihapus, `Deno.exit(0)`). Menutup window thin client **tidak** memanggil endpoint
+  ini. Pemanggil yang butuh kepastian prosesnya berhenti memakai `shutdownInstance()`
+  (`src/core/daemon.ts`) yang menunggu `/api/health` berhenti menjawab.
+- `/quit`: pada mode daemon `POST /quit` tanpa `force` **tidak** mematikan daemon (tidak ada window
+  untuk diparkir; jawabannya teks `Daemon is running in the background…`), sedangkan
+  `/quit?force=1` (tombol "Keluar sekarang" di banner run background) mematikannya. Pada mode window
+  perilakunya seperti REL-3: ada run aktif → window diparkir/disembunyikan ke tray.
 
 ## Backup & restore
 
@@ -84,7 +97,7 @@ router inti, jadi `router.ts` tidak berubah). Auth `app_token`.
   | id | Endpoint | Bentuk |
   | --- | --- | --- |
   | `openrouter` (default) | `https://openrouter.ai/api/v1/models` | satu provider `openrouter` berisi ratusan model `vendor/model` |
-  | `modelsdev` | `https://models.dev/api.json` | banyak provider, masing-masing dengan `baseUrl` sendiri |
+  | `modelsdev` | `https://models.dev/api.json` | banyak provider, masing-masing `baseUrl` sendiri |
 
   Tanpa `?source=` dipakai pilihan tersimpan (`app_settings.llm_catalog_source`, default
   `openrouter`). Nilai tak dikenal → default; `models.dev` / `models-dev` diterima sebagai alias.
@@ -227,10 +240,11 @@ Prefix: `/api/projects/:id/git/`
 | `GET`          | `/api/projects/:id/chat/sessions`      | List sesi                                              |
 | `GET`/`DELETE` | `/api/projects/:id/chat/sessions/:sid` | Detail / hapus                                         |
 | `GET` | `/api/chat/runs/active` | Semua run chat aktif (ringkasan) |
-| `GET` | `/api/projects/:id/chat/runs` | Run aktif milik project |
+| `GET` | `/api/projects/:id/chat/runs` | Run aktif milik project + run `resumable` (BG-6, dari `chat_runs`) |
 | `GET` | `/api/projects/:id/chat/runs/:runId` | Snapshot run: status, `lastSeq`, langkah, `result` |
 | `GET` | `/api/projects/:id/chat/runs/:runId/stream?fromSeq=N` | Reattach: NDJSON `hello` → replay → live → `end` |
 | `POST` | `/api/projects/:id/chat/runs/:runId/cancel` | Hentikan run (sama seperti `/chat/cancel`) |
+| `POST` | `/api/projects/:id/chat/runs/:runId/resume` | Lanjutkan run `resumable` dari journal (BG-6) |
 
 Response chat: `done` | `approval_required` | `error` | `cancelled`.
 
@@ -242,6 +256,18 @@ Response chat: `done` | `approval_required` | `error` | `cancelled`.
 - `approval_required` dipakai mode review `before` (agent menunggu keputusan sebelum menulis).
 - Klien menempel ulang lewat `/chat/runs/:runId/stream` (`web/src/lib/useChatRunStream.ts`); banner
   + tombol Cancel/Quit ada di `ChatBackgroundRunBanner`.
+- `POST /api/projects/:id/chat/runs/:runId/resume` (BG-6) melanjutkan run berstatus `resumable` dari
+  journal langkah (`chat_run_steps`): step yang sudah punya `tool_result` di-skip, tool non-idempoten
+  (`write_terminal`, `create_ticket`, `sync_ticket`, `create_api_request` dll) ditandai
+  `needs_review`, dan `write_file` diulang hanya bila hash isi file di disk belum berubah. Jawabannya
+  `ChatResponse` yang sama dengan `POST /chat` (`done` | `approval_required` | `error` |
+  `cancelled`); `404 run_not_found` bila run tidak ada, `409 run_already_running` bila run itu masih
+  berjalan. Detail: `docs/features/background-runs.md`.
+- Status run: `running` (sedang bekerja), `awaiting_review`/`review` (menunggu keputusan hunk),
+  `done`/`cancelled`/`error` (selesai), dan `resumable` (BG-6: proses mati di tengah run dan run
+  masih bisa dilanjutkan lewat `/resume`). `GET /api/projects/:id/chat/runs` kini menyertakan run
+  `resumable` — dibaca dari tabel `chat_runs`, bukan dari memory, jadi tetap terdaftar setelah
+  proses restart (banner "Lanjutkan run" di `ChatBackgroundRunBanner`).
 
 ## Static
 
@@ -250,7 +276,7 @@ Response chat: `done` | `approval_required` | `error` | `cancelled`.
 ## Preview (HTML di tab)
 
 `GET /api/projects/:id/files/content?path=` membalas JSON teks, bukan aset, jadi tidak bisa dipakai
-`<iframe>` untuk HTML yang membutuhkan aset relatif (`./style.css`, `<script src="app.js">`). Untuk
+`<iframe>` untuk HTML yang butuh aset relatif (`./style.css`, `<script src="app.js">`). Untuk
 itu ada route terpisah yang menyajikan file workspace apa adanya dengan Content-Type yang benar
 (`src/server/preview-mime.ts`). Didaftarkan di `main.ts` **sebelum** router utama dan **di luar**
 prefix `/api`, jadi tidak melewati gate `app_token` (hanya dapat diakses dari loopback).

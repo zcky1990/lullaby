@@ -2,6 +2,7 @@ import type { McpServerInput } from "../../config/schema.ts";
 import type { ChatChange, LlmProviderRow } from "../../db/db.ts";
 import type { DiffHunk } from "../diff.ts";
 import type { SkillInfo } from "../skills.ts";
+import type { RunJournal } from "./journal.ts";
 import type { RunStream } from "./run-stream.ts";
 
 export interface McpToolBinding {
@@ -76,6 +77,8 @@ export type ChatResponse =
     runId?: string;
     pendingChanges?: PendingFileChange[];
     reviewDeferred?: boolean;
+    /** BG-6: tool yang tidak diulang otomatis setelah resume (butuh review manual). */
+    needsReview?: Array<{ toolCallId: string; toolName: string; reason: string }>;
   }
   | {
     status: "approval_required";
@@ -148,6 +151,20 @@ export interface Run {
    * window ditutup atau webview direload.
    */
   stream?: RunStream;
+  /**
+   * BG-6: journal run yang dimuat saat resume (`resumeChatRun`). Tidak di-set
+   * untuk run baru, jadi semua tool dieksekusi seperti biasa.
+   */
+  journal?: RunJournal;
+  /** BG-6: hash isi file per tool call (idempotency `write_file` saat resume). */
+  toolHashes?: Map<string, { preHash?: string; postHash?: string }>;
+  /** BG-6: konfigurasi yang dipersist di `chat_runs` (bahan resume). */
+  skillName?: string;
+  maxSteps?: number | null;
+  /** true = run dihidrasi dari `chat_runs` berstatus `resumable`. */
+  resumable?: boolean;
+  /** BG-6: tool yang tidak diulang otomatis setelah resume. */
+  needsReview?: Array<{ toolCallId: string; toolName: string; reason: string }>;
   /** Present on ephemeral child runs created by spawn_agent. */
   parentRunId?: string;
   /** Child run ids spawned from this parent (in-flight + finished this turn). */

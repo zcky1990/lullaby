@@ -1,13 +1,15 @@
 import { log } from "../../core/logger.ts";
 import {
+  type ChatRunConfigInput,
   type ChatRunRow,
   deleteChatRun,
   findLatestPendingChatRun,
   getChatRun,
   getProject,
   listPendingChatRuns,
-  markInterruptedChatRuns,
+  markResumableChatRuns,
   pruneChatRuns,
+  pruneChatRunSteps,
   upsertChatRun,
 } from "../../db/db.ts";
 import type { ChatChange, LlmProviderRow } from "../../db/db.ts";
@@ -51,7 +53,7 @@ function sqliteFromMs(ms: number): string {
   return new Date(ms).toISOString().slice(0, 19).replace("T", " ");
 }
 
-function parseSqliteTime(value: string | null): number | undefined {
+export function parseSqliteTime(value: string | null): number | undefined {
   if (!value) return undefined;
   const normalized = value.includes("T") ? value : value.replace(" ", "T");
   const ms = Date.parse(normalized.endsWith("Z") ? normalized : `${normalized}Z`);
@@ -142,6 +144,21 @@ export function parsePendingChanges(json: string): Map<string, PendingChange> {
  * - `review` / `interrupted`: record final; bila tidak ada perubahan applied
  *   yang tersisa, barisnya dihapus (perilaku run normal tidak berubah).
  */
+/**
+ * BG-6: konfigurasi run yang ikut dipersist supaya run terputus bisa
+ * dilanjutkan tanpa menebak provider/model/mode/skill/langkah maksimum.
+ */
+export function runConfigForPersistence(run: Run): ChatRunConfigInput {
+  return {
+    providerId: run.provider?.id && run.provider.id !== "persisted" ? run.provider.id : null,
+    model: run.provider?.model ?? null,
+    mode: run.mode,
+    skillId: run.skillName ?? null,
+    maxSteps: run.maxSteps ?? null,
+    temperature: run.temperature ?? null,
+  };
+}
+
 export async function persistChatRun(
   run: Run,
   status: PersistedChatRunStatus,
@@ -159,6 +176,7 @@ export async function persistChatRun(
       status,
       pendingChanges: JSON.stringify(changes),
       finishedAt: status === "running" ? null : sqliteFromMs(run.finishedAt ?? Date.now()),
+      config: runConfigForPersistence(run),
     });
   } catch (error) {
     log.warn("chat run persistence skipped", { runId: run.id, error: String(error) });
@@ -208,7 +226,13 @@ async function hydrateRow(row: ChatRunRow): Promise<Run | undefined> {
     createdTickets: [],
     createdAt,
     finishedAt: parseSqliteTime(row.finished_at) ?? createdAt,
-    interrupted: row.status === "interrupted",
+    interrupted: row.status === "interrupted" || row.status === "resumable",
+    ...(row.status === "resumable" ? { resumable: true } : {}),
+    maxSteps: row.max_steps ?? undefined,
+    ...(row.skill_id ? { skillName: row.skill_id } : {}),
+    ...(row.temperature !== null && row.temperature !== undefined
+      ? { temperature: row.temperature }
+      : {}),
   };
   if (isExpired(run)) {
     await deleteChatRun(row.id);
@@ -237,14 +261,19 @@ export async function hydrateLatestChatRun(projectId: string): Promise<Run | und
 }
 
 /**
- * Bootstrap: tandai run yang masih `running` sebagai `interrupted` (pola
- * `workflow_runs`), buang record kedaluwarsa, lalu muat ulang run yang masih
- * punya perubahan untuk di-review. Mengembalikan jumlah run yang dipulihkan.
+ * Bootstrap: tandai run yang masih `running` sebagai `resumable` (bila punya
+ * konfigurasi provider) atau `interrupted` (pola `workflow_runs`), buang record
+ * + journal kedaluwarsa, lalu muat ulang run yang masih punya perubahan untuk
+ * di-review. Mengembalikan jumlah run yang dipulihkan.
  */
 export async function rehydrateChatRuns(): Promise<number> {
-  await markInterruptedChatRuns();
+  // BG-6: run `running` yang punya konfigurasi provider ditandai `resumable`
+  // (bisa dilanjutkan lewat `POST …/chat/runs/:runId/resume`), sisanya
+  // `interrupted` seperti sebelumnya.
+  await markResumableChatRuns();
   const keepHours = Math.max(1, Math.ceil(getPendingReviewTtlMs() / 3_600_000));
   await pruneChatRuns(keepHours);
+  await pruneChatRunSteps(keepHours);
   const rows = await listPendingChatRuns();
   let restored = 0;
   for (const row of rows) {

@@ -139,6 +139,17 @@ CREATE TABLE IF NOT EXISTS chat_runs (
   finished_at     TEXT
 );
 
+CREATE TABLE IF NOT EXISTS chat_run_steps (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  run_id       TEXT NOT NULL,
+  seq          INTEGER NOT NULL,
+  type         TEXT NOT NULL,
+  tool_call_id TEXT,
+  payload_json TEXT NOT NULL DEFAULT '{}',
+  created_at   TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (run_id, tool_call_id)
+);
+
 CREATE TABLE IF NOT EXISTS workflow_sessions (
   id         TEXT PRIMARY KEY,
   project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -240,6 +251,7 @@ const ENSURE_COLUMN_TABLES = new Set([
   "llm_providers",
   "chat_messages",
   "chat_sessions",
+  "chat_runs",
   "local_documents",
   "local_tickets",
 ]);
@@ -286,12 +298,22 @@ function migrate(db: DatabaseSync): void {
   ensureColumn(db, "local_tickets", "parent_id", "parent_id TEXT");
   ensureColumn(db, "local_tickets", "depends_on", "depends_on TEXT NOT NULL DEFAULT '[]'");
 
+  // BG-6: konfigurasi run supaya run yang terputus bisa dilanjutkan
+  // (`resumeChatRun`) tanpa menebak provider/model/mode yang dipakai.
+  ensureColumn(db, "chat_runs", "provider_id", "provider_id TEXT");
+  ensureColumn(db, "chat_runs", "model", "model TEXT");
+  ensureColumn(db, "chat_runs", "mode", "mode TEXT NOT NULL DEFAULT 'build'");
+  ensureColumn(db, "chat_runs", "skill_id", "skill_id TEXT");
+  ensureColumn(db, "chat_runs", "max_steps", "max_steps INTEGER");
+  ensureColumn(db, "chat_runs", "temperature", "temperature REAL");
+
   try {
     db.exec(`
       CREATE INDEX IF NOT EXISTS idx_chat_sessions_project ON chat_sessions(project_id);
       CREATE INDEX IF NOT EXISTS idx_chat_messages_session ON chat_messages(session_id);
       CREATE INDEX IF NOT EXISTS idx_chat_runs_project ON chat_runs(project_id, created_at);
       CREATE INDEX IF NOT EXISTS idx_chat_runs_status ON chat_runs(status);
+      CREATE INDEX IF NOT EXISTS idx_chat_run_steps_run ON chat_run_steps(run_id, seq);
       CREATE INDEX IF NOT EXISTS idx_local_tickets_project ON local_tickets(project_id);
       CREATE INDEX IF NOT EXISTS idx_events_created_at ON events(created_at);
       CREATE INDEX IF NOT EXISTS idx_roles_provider ON roles(provider_id);
@@ -1631,7 +1653,7 @@ export async function listWorkflowSessions(projectId: string): Promise<WorkflowS
   );
 }
 
-export type ChatRunStatus = "running" | "review" | "interrupted";
+export type ChatRunStatus = "running" | "resumable" | "review" | "interrupted";
 
 export interface ChatRunRow {
   id: string;
@@ -1642,6 +1664,23 @@ export interface ChatRunRow {
   error: string | null;
   created_at: string;
   finished_at: string | null;
+  /** BG-6: konfigurasi run yang dipakai saat `resumeChatRun`. */
+  provider_id: string | null;
+  model: string | null;
+  mode: string | null;
+  skill_id: string | null;
+  max_steps: number | null;
+  temperature: number | null;
+}
+
+/** Konfigurasi run yang dipersist (BG-6). `undefined`/`null` = jangan menimpa nilai lama. */
+export interface ChatRunConfigInput {
+  providerId?: string | null;
+  model?: string | null;
+  mode?: string | null;
+  skillId?: string | null;
+  maxSteps?: number | null;
+  temperature?: number | null;
 }
 
 export async function upsertChatRun(input: {
@@ -1651,13 +1690,22 @@ export async function upsertChatRun(input: {
   status: ChatRunStatus;
   pendingChanges: string;
   finishedAt?: string | null;
+  config?: ChatRunConfigInput;
 }): Promise<void> {
   const db = await getDb();
+  const config = input.config ?? {};
   db.prepare(
-    "INSERT INTO chat_runs (id, project_id, session_id, status, pending_changes, finished_at) " +
-      "VALUES (?, ?, ?, ?, ?, ?) " +
+    "INSERT INTO chat_runs (id, project_id, session_id, status, pending_changes, finished_at, " +
+      "provider_id, model, mode, skill_id, max_steps, temperature) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, 'build'), ?, ?, ?) " +
       "ON CONFLICT(id) DO UPDATE SET status = excluded.status, " +
-      "pending_changes = excluded.pending_changes, finished_at = excluded.finished_at",
+      "pending_changes = excluded.pending_changes, finished_at = excluded.finished_at, " +
+      "provider_id = COALESCE(excluded.provider_id, chat_runs.provider_id), " +
+      "model = COALESCE(excluded.model, chat_runs.model), " +
+      "mode = COALESCE(?, chat_runs.mode), " +
+      "skill_id = COALESCE(excluded.skill_id, chat_runs.skill_id), " +
+      "max_steps = COALESCE(excluded.max_steps, chat_runs.max_steps), " +
+      "temperature = COALESCE(excluded.temperature, chat_runs.temperature)",
   ).run(
     input.id,
     input.projectId,
@@ -1665,6 +1713,14 @@ export async function upsertChatRun(input: {
     input.status,
     input.pendingChanges,
     input.finishedAt ?? null,
+    config.providerId ?? null,
+    config.model ?? null,
+    config.mode ?? null,
+    config.skillId ?? null,
+    config.maxSteps ?? null,
+    config.temperature ?? null,
+    // Parameter kedua untuk `mode` (dipakai ON CONFLICT: null = jangan timpa).
+    config.mode ?? null,
   );
 }
 
@@ -1678,7 +1734,7 @@ export async function findLatestPendingChatRun(projectId: string): Promise<ChatR
   const db = await getDb();
   const row = db
     .prepare(
-      "SELECT * FROM chat_runs WHERE project_id = ? AND status IN ('review','interrupted') " +
+      "SELECT * FROM chat_runs WHERE project_id = ? AND status IN ('review','interrupted','resumable') " +
         "AND pending_changes != '[]' ORDER BY created_at DESC LIMIT 1",
     )
     .get(projectId);
@@ -1690,16 +1746,32 @@ export async function listPendingChatRuns(): Promise<ChatRunRow[]> {
   return rows<ChatRunRow>(
     db
       .prepare(
-        "SELECT * FROM chat_runs WHERE status IN ('review','interrupted') " +
+        "SELECT * FROM chat_runs WHERE status IN ('review','interrupted','resumable') " +
           "AND pending_changes != '[]' ORDER BY created_at",
       )
       .all(),
   );
 }
 
+/** BG-6: run terputus yang journal-nya masih bisa dilanjutkan (per project). */
+export async function listResumableChatRuns(projectId: string): Promise<ChatRunRow[]> {
+  const db = await getDb();
+  return rows<ChatRunRow>(
+    db
+      .prepare(
+        "SELECT * FROM chat_runs WHERE project_id = ? AND status = 'resumable' " +
+          "ORDER BY created_at DESC",
+      )
+      .all(projectId),
+  );
+}
+
 export async function deleteChatRun(id: string): Promise<void> {
   const db = await getDb();
-  db.prepare("DELETE FROM chat_runs WHERE id = ?").run(id);
+  withTransaction(db, () => {
+    db.prepare("DELETE FROM chat_run_steps WHERE run_id = ?").run(id);
+    db.prepare("DELETE FROM chat_runs WHERE id = ?").run(id);
+  });
 }
 
 export async function markInterruptedChatRuns(): Promise<void> {
@@ -1711,10 +1783,138 @@ export async function markInterruptedChatRuns(): Promise<void> {
   ).run();
 }
 
+/**
+ * BG-6: bootstrap. Run `running` yang punya konfigurasi provider ditandai
+ * `resumable` — journal-nya (`chat_run_steps`) masih bisa dilanjutkan lewat
+ * `POST /api/projects/:id/chat/runs/:runId/resume`. Sisanya (tanpa konfigurasi)
+ * jatuh ke `interrupted` seperti perilaku lama.
+ */
+export async function markResumableChatRuns(): Promise<void> {
+  const db = await getDb();
+  db.prepare(
+    "UPDATE chat_runs SET status = 'resumable', " +
+      "error = COALESCE(error, 'Aplikasi berhenti saat chat run berjalan.'), " +
+      "finished_at = COALESCE(finished_at, datetime('now')) " +
+      "WHERE status = 'running' AND provider_id IS NOT NULL AND provider_id != ''",
+  ).run();
+  await markInterruptedChatRuns();
+}
+
 export async function pruneChatRuns(keepHours: number): Promise<void> {
   const db = await getDb();
   const modifier = `-${Math.max(1, Math.floor(keepHours))} hours`;
   db.prepare(
     "DELETE FROM chat_runs WHERE COALESCE(finished_at, created_at) < datetime('now', ?)",
+  ).run(modifier);
+}
+
+/** BG-6: journal langkah run. Lihat `docs/data-model.md` (chat_run_steps). */
+export type ChatRunStepType = "step" | "turn" | "tool_call" | "tool_result" | "needs_review";
+
+export interface ChatRunStepRow {
+  id: number;
+  run_id: string;
+  seq: number;
+  type: string;
+  tool_call_id: string | null;
+  payload_json: string;
+  created_at: string;
+}
+
+/**
+ * Tambahkan satu baris journal. `seq` dihitung **di dalam transaksi** supaya
+ * journal tidak pernah punya nomor ganda walau proses mati di tengah tulis.
+ *
+ * Baris yang membawa `toolCallId` di-upsert: `UNIQUE (run_id, tool_call_id)`
+ * adalah kunci idempotency — satu tool call = satu baris (`tool_call` →
+ * `tool_result`), jadi resume tahu persis tool mana yang sudah selesai.
+ */
+export async function appendChatRunStep(input: {
+  runId: string;
+  type: ChatRunStepType;
+  payload: unknown;
+  toolCallId?: string | null;
+}): Promise<ChatRunStepRow> {
+  const db = await getDb();
+  const toolCallId = input.toolCallId ?? null;
+  const payload = JSON.stringify(input.payload ?? null);
+  let saved: ChatRunStepRow | undefined;
+  withTransaction(db, () => {
+    if (toolCallId) {
+      const existing = db
+        .prepare("SELECT * FROM chat_run_steps WHERE run_id = ? AND tool_call_id = ?")
+        .get(input.runId, toolCallId) as ChatRunStepRow | undefined;
+      if (existing) {
+        db.prepare("UPDATE chat_run_steps SET type = ?, payload_json = ? WHERE id = ?").run(
+          input.type,
+          payload,
+          existing.id,
+        );
+        saved = { ...existing, type: input.type, payload_json: payload };
+        return;
+      }
+    }
+    const next = db
+      .prepare("SELECT COALESCE(MAX(seq), 0) + 1 AS seq FROM chat_run_steps WHERE run_id = ?")
+      .get(input.runId) as { seq?: number } | undefined;
+    const seq = Number(next?.seq ?? 1);
+    db.prepare(
+      "INSERT INTO chat_run_steps (run_id, seq, type, tool_call_id, payload_json) " +
+        "VALUES (?, ?, ?, ?, ?)",
+    ).run(input.runId, seq, input.type, toolCallId, payload);
+    saved = {
+      id: 0,
+      run_id: input.runId,
+      seq,
+      type: input.type,
+      tool_call_id: toolCallId,
+      payload_json: payload,
+      created_at: "",
+    };
+  });
+  return saved!;
+}
+
+export async function listChatRunSteps(runId: string): Promise<ChatRunStepRow[]> {
+  const db = await getDb();
+  return rows<ChatRunStepRow>(
+    db.prepare("SELECT * FROM chat_run_steps WHERE run_id = ? ORDER BY seq").all(runId),
+  );
+}
+
+export async function getChatRunToolStep(
+  runId: string,
+  toolCallId: string,
+): Promise<ChatRunStepRow | null> {
+  const db = await getDb();
+  const row = db
+    .prepare("SELECT * FROM chat_run_steps WHERE run_id = ? AND tool_call_id = ?")
+    .get(runId, toolCallId);
+  return (row as ChatRunStepRow | undefined) ?? null;
+}
+
+export async function chatRunJournalSummary(
+  runId: string,
+): Promise<{ count: number; lastSeq: number }> {
+  const db = await getDb();
+  const row = db
+    .prepare(
+      "SELECT COUNT(*) AS count, COALESCE(MAX(seq), 0) AS lastSeq " +
+        "FROM chat_run_steps WHERE run_id = ?",
+    )
+    .get(runId) as { count?: number; lastSeq?: number } | undefined;
+  return { count: Number(row?.count ?? 0), lastSeq: Number(row?.lastSeq ?? 0) };
+}
+
+/**
+ * BG-6: buang journal lama supaya `data.db` tidak membengkak. Step milik run
+ * yang masih `running`/`resumable` tidak pernah dipangkas (itu bahan resume).
+ */
+export async function pruneChatRunSteps(keepHours: number): Promise<void> {
+  const db = await getDb();
+  const modifier = `-${Math.max(1, Math.floor(keepHours))} hours`;
+  db.prepare(
+    "DELETE FROM chat_run_steps WHERE created_at < datetime('now', ?) " +
+      "AND run_id NOT IN (SELECT id FROM chat_runs WHERE status IN ('running','resumable'))",
   ).run(modifier);
 }

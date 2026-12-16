@@ -1,14 +1,34 @@
 import { bootstrap, bootstrapBackground } from "./src/core/bootstrap.ts";
 import {
+  DAEMON_ENV,
+  daemonRequested,
+  installDaemonLog,
+  instanceUrl,
+  parseSpawnDaemonFlag,
+  spawnDetachedDaemon,
+  startDaemonKeepAlive,
+} from "./src/core/daemon.ts";
+import {
   clearInstanceFile,
+  INSTANCE_SHUTDOWN_PATH,
+  type InstanceInfo,
   probeInstance,
   readInstanceFile,
   requestOpenWindow,
   writeInstanceFile,
 } from "./src/core/instance.ts";
 import { setAppAddress } from "./src/server/api-client/send.ts";
-import { createMainWindow, requestAppClose, showMainWindow } from "./src/desktop/window.ts";
+import {
+  createMainWindow,
+  createSecondaryWindow,
+  forceProcessExit,
+  requestAppClose,
+  setDaemonMode,
+  setInstanceOwner,
+  showMainWindow,
+} from "./src/desktop/window.ts";
 import { isAuthorized, json } from "./src/server/http.ts";
+import { activeChatRunCount } from "./src/server/chat/background.ts";
 import { appToken } from "./src/server/session.ts";
 import { handleAppTerminalRequest } from "./src/server/routes/app-terminal.ts";
 import { handleBackupRequest } from "./src/server/routes/backup.ts";
@@ -26,23 +46,96 @@ import { handleTemplatesRequest } from "./src/server/templates.ts";
 import { handleTerminalRequest } from "./src/server/routes/terminal.ts";
 import { handleRequest as handleCoreRequest } from "./src/server/router.ts";
 
+function envValue(name: string): string | null {
+  try {
+    return Deno.env.get(name) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Single-instance (BG-3): instance lain mungkin masih hidup — mis. window-nya
- * baru saja disembunyikan ke tray sementara run chat masih berjalan. Membuka
- * server kedua berarti dua penulis SQLite ke `data.db` yang sama, jadi proses
- * ini hanya meminta instance lama menampilkan window-nya lalu keluar.
+ * BG-5: `lullaby --daemon` (atau `LULLABY_DAEMON=1`) = proses headless tanpa
+ * window. Semua yang lain (bootstrap, `Deno.serve`, `instance.json`) tetap sama
+ * supaya thin client menempel dengan cara yang sama seperti window biasa.
+ */
+const DAEMON = daemonRequested(Deno.args, envValue(DAEMON_ENV));
+const SPAWN_DAEMON = parseSpawnDaemonFlag(Deno.args);
+
+if (DAEMON) {
+  setDaemonMode(true);
+  // BG-5: proses di-spawn `detached`, jadi stdout induknya hilang — log wajib
+  // masuk berkas (`<appData>/daemon.log`) sebelum apa pun dicetak.
+  installDaemonLog();
+  console.log(`Lullaby daemon start (pid ${Deno.pid})`);
+}
+
+/**
+ * Spawn daemon detached lalu keluar. Hanya boleh jalan saat tidak ada instance
+ * hidup: daemon baru akan keluar sendiri kalau `instance.json` masih menjawab.
+ */
+if (SPAWN_DAEMON && !DAEMON) {
+  const current = readInstanceFile();
+  if (current && (await probeInstance(current))) {
+    console.log(`Lullaby sudah berjalan di proses ${current.pid}: daemon tidak di-spawn.`);
+    Deno.exit(0);
+  }
+  if (current) clearInstanceFile();
+  const spawned = spawnDetachedDaemon();
+  console.log(
+    spawned.pid === null
+      ? `Gagal memulai daemon: ${spawned.error ?? "unknown"}`
+      : `Lullaby daemon dimulai (pid ${spawned.pid}).`,
+  );
+  Deno.exit(spawned.pid === null ? 1 : 0);
+}
+
+/**
+ * BG-5: thin client — window yang menempel ke daemon yang sudah hidup.
+ *
+ * Proses ini **tidak** `bootstrap()` dan **tidak** `Deno.serve`: window memuat
+ * `http://127.0.0.1:<port>/` milik daemon, jadi tidak ada penulis SQLite kedua.
+ * Cookie sesi ikut didapat dari respons HTML daemon (mekanisme yang sama dengan
+ * window biasa), dan `instance.json` tetap milik daemon.
+ */
+async function attachThinClient(info: InstanceInfo): Promise<never> {
+  const url = instanceUrl(info);
+  // Guard SSRF Menu API memblok "API aplikasi sendiri"; alamatnya sekarang milik
+  // daemon, bukan server proses ini.
+  setAppAddress({ hostname: "127.0.0.1", port: info.port });
+  setInstanceOwner(false);
+  const win = createSecondaryWindow({ url, title: "Lullaby" });
+  if (!win) {
+    console.log(`Lullaby daemon di ${url} (runtime tanpa window: thin client dilewati).`);
+    Deno.exit(0);
+  }
+  console.log(`Lullaby thin client menempel ke daemon ${url}`);
+  // Window menjaga event loop proses ini hidup; keluar lewat event `close`.
+  await new Promise<void>(() => {});
+  Deno.exit(0);
+}
+
+/**
+ * Single-instance (BG-3) + thin client (BG-5): instance lain mungkin masih
+ * hidup — mis. window-nya baru saja disembunyikan ke tray, atau sebuah daemon
+ * headless. Membuka server kedua berarti dua penulis SQLite ke `data.db` yang
+ * sama.
  *
  * Pemeriksaan ini harus jalan **sebelum** `bootstrap()` (yang membuka DB).
  */
 const existing = readInstanceFile();
 if (existing) {
   if (await probeInstance(existing)) {
-    const shown = await requestOpenWindow(existing);
-    console.log(
-      shown
-        ? `Lullaby sudah berjalan di proses ${existing.pid}: window-nya ditampilkan.`
-        : `Lullaby sudah berjalan di proses ${existing.pid}.`,
-    );
+    if (DAEMON) {
+      console.log(`Lullaby daemon sudah berjalan di proses ${existing.pid}: keluar.`);
+      Deno.exit(0);
+    }
+    if (await requestOpenWindow(existing)) {
+      console.log(`Lullaby sudah berjalan di proses ${existing.pid}: window-nya ditampilkan.`);
+      Deno.exit(0);
+    }
+    // BG-5: instance hidup tanpa window (daemon) → jadilah thin client.
+    await attachThinClient(existing);
     Deno.exit(0);
   }
   // Berkas basi (proses mati / port dipakai hal lain): hapus lalu start normal.
@@ -64,7 +157,27 @@ function listenOptions(): Deno.ServeTcpOptions {
 }
 
 const opts = listenOptions();
-createMainWindow({ title: "Lullaby" });
+// BG-5: daemon headless — tidak ada window sama sekali, bukan window tersembunyi.
+if (!DAEMON) createMainWindow({ title: "Lullaby" });
+
+function text(body: string): Response {
+  return new Response(body, { headers: { "content-type": "text/plain" } });
+}
+
+/**
+ * BG-5: satu titik mematikan proses ini (daemon maupun window). `force=1` dan
+ * `POST /api/instance/shutdown` sama-sama berakhir di sini: `forceProcessExit()`
+ * menghapus `instance.json` lalu `Deno.exit(0)`.
+ */
+function shutDownProcess(reason: string): void {
+  console.log("shutdown", {
+    reason,
+    pid: Deno.pid,
+    daemon: DAEMON,
+    activeRuns: activeChatRunCount(),
+  });
+  forceProcessExit();
+}
 
 const server = Deno.serve(
   opts,
@@ -79,20 +192,41 @@ const server = Deno.serve(
       const force = ["1", "true", "yes"].includes(
         (url.searchParams.get("force") ?? "").toLowerCase(),
       );
+      // BG-5: daemon tidak punya window untuk diparkir. `/quit` biasa dibiarkan
+      // hidup supaya menutup window tidak mematikan run; `?force=1` (tombol
+      // "Keluar sekarang") tetap mematikan daemon.
+      if (DAEMON) {
+        if (force) {
+          shutDownProcess("quit?force=1");
+          return text("Stopping daemon...");
+        }
+        return text("Daemon is running in the background (POST /api/instance/shutdown to stop).");
+      }
       const parked = requestAppClose({ force });
-      return new Response(parked ? "Running in background..." : "Closing...", {
-        headers: { "content-type": "text/plain" },
-      });
+      return text(parked ? "Running in background..." : "Closing...");
     }
 
     // BG-3: dipakai proses kedua (instance.json) untuk meminta instance ini
     // menampilkan window yang mungkin sedang disembunyikan ke tray.
+    // BG-5: daemon menjawab `{ ok: false }` karena tidak punya window; pemanggil
+    // memakai jawaban itu untuk beralih ke mode thin client.
     if (pathname === "/api/instance/open-window") {
       if (req.method.toUpperCase() !== "POST") {
         return json({ error: "method_not_allowed" }, 405);
       }
       if (!isAuthorized(req)) return json({ error: "unauthorized" }, 401);
-      return json({ ok: showMainWindow() });
+      return json({ ok: showMainWindow(), daemon: DAEMON });
+    }
+
+    // BG-5: satu-satunya jalan resmi mematikan daemon (auth `x-app-token`).
+    // Dipanggil thin client / skrip, bukan oleh menutup window.
+    if (pathname === INSTANCE_SHUTDOWN_PATH) {
+      if (req.method.toUpperCase() !== "POST") {
+        return json({ error: "method_not_allowed" }, 405);
+      }
+      if (!isAuthorized(req)) return json({ error: "unauthorized" }, 401);
+      shutDownProcess("api/instance/shutdown");
+      return json({ ok: true, pid: Deno.pid, daemon: DAEMON });
     }
 
     // PREVIEW-01: `/preview/<projectId>/<path>` menyajikan aset workspace apa
@@ -144,13 +278,22 @@ const server = Deno.serve(
 if (server.addr.transport === "tcp") {
   setAppAddress({ hostname: server.addr.hostname, port: server.addr.port });
   // BG-3: penanda instance untuk proses berikutnya (dihapus saat exit).
-  writeInstanceFile({
+  const info: InstanceInfo = {
     pid: Deno.pid,
     port: server.addr.port,
     token: appToken(),
     startedAt: new Date().toISOString(),
-  });
+    ...(DAEMON ? { daemon: true } : {}),
+  };
+  writeInstanceFile(info);
+  // BG-5: daemon tidak punya window/tray yang menjaga runtime tetap hidup;
+  // timer keepalive menahan event loop sekaligus memulihkan `instance.json`.
+  if (DAEMON) startDaemonKeepAlive(info);
 }
 bootstrapBackground();
 
-console.log(`Lullaby listening on 127.0.0.1:${opts.port ?? "(auto)"}`);
+console.log(
+  DAEMON
+    ? `Lullaby daemon listening on 127.0.0.1:${opts.port ?? "(auto)"} (pid ${Deno.pid})`
+    : `Lullaby listening on 127.0.0.1:${opts.port ?? "(auto)"}`,
+);

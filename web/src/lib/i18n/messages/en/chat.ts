@@ -96,6 +96,13 @@ export const chat: MessageDict = {
   "chat.backgroundRun.cancel": "Stop run",
   "chat.backgroundRun.quitAnyway": "Quit anyway",
 
+  // Background run resume (BG-6): run stopped mid-way (crash / app closed)
+  "chat.backgroundRun.resumableTitle": "Run stopped mid-way · {count} steps saved",
+  "chat.backgroundRun.resumableHint":
+    "The run did not finish (the app was closed or crashed). Continue it from the last saved step.",
+  "chat.backgroundRun.resume": "Continue run",
+  "chat.backgroundRun.resuming": "Continuing…",
+
   // Context & attachments
   "chat.context.loading": "Reading documents/tickets…",
   "chat.attachment.remove": "Remove {name}",

@@ -1,9 +1,9 @@
 /**
  * Helper murni untuk menempel ulang (reattach) ke run chat yang masih berjalan
- * di server (REL-3 / BG-1).
+ * di server (REL-3 / BG-1) dan memilih run yang bisa dilanjutkan (BG-6).
  *
  * Dipisah dari hook React supaya bisa diuji tanpa DOM: yang diuji adalah
- * pemilihan run (`pickRunningRun`) dan parser frame NDJSON
+ * pemilihan run (`pickRunningRun`, `pickResumableRun`) dan parser frame NDJSON
  * (`/api/projects/:id/chat/runs/:runId/stream`).
  */
 import type { ChatResponse, ChatStep } from "@/lib/api";
@@ -14,7 +14,9 @@ export type ChatRunStatus =
   | "review"
   | "done"
   | "cancelled"
-  | "error";
+  | "error"
+  /** BG-6: run berhenti di tengah (crash / app ditutup) dan bisa dilanjutkan. */
+  | "resumable";
 
 /** Ringkasan run dari `GET /api/projects/:id/chat/runs`. */
 export interface ChatRunSummary {
@@ -87,4 +89,20 @@ export function pickRunningRun(
   const running = runs.filter((run) => run.status === "running");
   if (sessionId) return running.find((run) => run.sessionId === sessionId) ?? null;
   return running[0] ?? null;
+}
+
+/**
+ * BG-6: pilih run `resumable` (berhenti di tengah jalan, ada journal langkah).
+ *
+ * Polanya sama dengan `pickRunningRun`: bila `sessionId` diketahui hanya run
+ * milik session itu, kalau belum ambil run `resumable` pertama (terbaru menurut
+ * urutan server).
+ */
+export function pickResumableRun(
+  runs: ChatRunSummary[],
+  sessionId?: string | null,
+): ChatRunSummary | null {
+  const resumable = runs.filter((run) => run.status === "resumable");
+  if (sessionId) return resumable.find((run) => run.sessionId === sessionId) ?? null;
+  return resumable[0] ?? null;
 }

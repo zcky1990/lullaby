@@ -1,10 +1,10 @@
-import { equal, ok } from "node:assert/strict";
+import { deepEqual, equal, ok } from "node:assert/strict";
 import type { LlmProviderRow } from "../src/db/db.ts";
 import type { InstanceInfo } from "../src/core/instance.ts";
 import type { Run } from "../src/server/chat/types.ts";
 
 /**
- * BG-1/BG-2/BG-3/BG-4 — run chat benar-benar jalan tanpa window terlihat.
+ * BG-1/BG-2/BG-3/BG-4/BG-5 — run chat benar-benar jalan tanpa window terlihat.
  *
  * Yang dikunci di sini:
  * 1. `chatBackgroundMode` (`off` | `park` | `background`) + master switch lama
@@ -13,7 +13,10 @@ import type { Run } from "../src/server/chat/types.ts";
  * 3. berkas `instance.json` (single-instance): mode 0600, isi, hapus,
  * 4. probe `/api/health` + `POST /api/instance/open-window` ke instance hidup,
  * 5. BG-4: notifikasi akhir run hanya saat window tersembunyi + mode
- *    `background` memaksa review di akhir (`forceDeferReview()`).
+ *    `background` memaksa review di akhir (`forceDeferReview()`),
+ * 6. BG-5: parsing flag `--daemon`, argumen spawn detached, log daemon ke
+ *    berkas, `POST /api/instance/shutdown`, dan guard bahwa window tidak
+ *    dibuat/didaftarkan di mode daemon.
  */
 
 const dataDir = await Deno.makeTempDir();
@@ -24,6 +27,7 @@ const state = await import("../src/server/chat/state.ts");
 const instance = await import("../src/core/instance.ts");
 const paths = await import("../src/core/paths.ts");
 const runStream = await import("../src/server/chat/run-stream.ts");
+const daemon = await import("../src/core/daemon.ts");
 
 const PROVIDER: LlmProviderRow = {
   id: "bg-test",
@@ -86,6 +90,11 @@ function startTestServer(handler: (req: Request) => Response) {
     }
   }
   throw new Error("Tidak ada port lokal yang bebas untuk test.");
+}
+
+/** Potongan sumber relatif root workspace (guard lapisan desktop tidak bisa diuji fungsional). */
+function readSource(relativePath: string): string {
+  return Deno.readTextFileSync(new URL(`../${relativePath}`, import.meta.url));
 }
 
 Deno.test("background: mode default turun dari keepRunningOnClose", () => {
@@ -292,6 +301,188 @@ Deno.test("instance: probe instance hidup + minta open-window, lalu basi", async
 
   const dead: InstanceInfo = { pid: Deno.pid, port, token: "tok", startedAt: "" };
   equal(await instance.probeInstance(dead), false, "port mati = instance basi");
+});
+
+/* -------------------------------------------------------------------------- */
+/* BG-5: daemon headless + thin client                                         */
+/* -------------------------------------------------------------------------- */
+
+Deno.test("daemon: flag --daemon dibaca dari argumen dan env (BG-5)", () => {
+  equal(daemon.parseDaemonFlag(["--daemon"]), true);
+  equal(daemon.parseDaemonFlag(["--daemon=true"]), true);
+  equal(daemon.parseDaemonFlag(["--daemon", "--other"]), true);
+  equal(daemon.parseDaemonFlag([]), false);
+  equal(daemon.parseDaemonFlag(["--daemonx"]), false, "flag lain tidak boleh ikut terbaca");
+
+  equal(daemon.daemonRequested([], "1"), true, "env LULLABY_DAEMON=1 menyalakan mode daemon");
+  equal(daemon.daemonRequested([], "true"), true);
+  equal(daemon.daemonRequested([], "0"), false);
+  equal(daemon.daemonRequested([], null), false);
+  equal(daemon.daemonRequested(["--daemon"], undefined), true);
+
+  equal(daemon.parseSpawnDaemonFlag(["--spawn-daemon"]), true);
+  equal(daemon.parseSpawnDaemonFlag(["--daemon"]), false);
+});
+
+Deno.test("daemon: spawn detached memakai flag --daemon (BG-5)", () => {
+  deepEqual(
+    daemon.daemonSpawnArgs(
+      "/Applications/Lullaby.app/Contents/MacOS/Lullaby",
+      "file:///workspace/main.ts",
+    ),
+    ["--daemon"],
+    "binary desktop: entrypoint tertanam, cukup flag --daemon",
+  );
+  deepEqual(
+    daemon.daemonSpawnArgs("C:\\Program Files\\Lullaby\\lullaby.exe", "file:///workspace/main.ts"),
+    ["--daemon"],
+  );
+
+  const dev = daemon.daemonSpawnArgs("/usr/local/bin/deno", "file:///workspace/main.ts");
+  equal(dev[0], "run", "dev: Deno.execPath() adalah binary deno, jadi perlu `deno run`");
+  equal(dev[dev.length - 1], "--daemon");
+  ok(dev.some((arg) => arg.endsWith("main.ts")), `skrip utama harus ikut: ${dev.join(" ")}`);
+});
+
+Deno.test("daemon: log daemon dialihkan ke berkas 0600 (BG-5)", async () => {
+  const logPath = `${dataDir}/daemon-test.log`;
+  const original = {
+    log: console.log,
+    warn: console.warn,
+    error: console.error,
+    debug: console.debug,
+  };
+  try {
+    ok(daemon.installDaemonLog(logPath), "log berkas harus bisa dibuka");
+    console.log("halo daemon", { runs: 2 });
+    const content = await Deno.readTextFile(logPath);
+    ok(content.includes("halo daemon"), `log tidak masuk berkas: ${content}`);
+    ok(content.includes('{"runs":2}'), "argumen non-string diserialisasi");
+    const stat = await Deno.stat(logPath);
+    equal(stat.mode! & 0o777, 0o600, "berkas log ditulis mode 0600");
+  } finally {
+    console.log = original.log;
+    console.warn = original.warn;
+    console.error = original.error;
+    console.debug = original.debug;
+  }
+});
+
+Deno.test("daemon: instance menjawab { ok: false } dianggap tanpa window (BG-5)", async () => {
+  const server = startTestServer((req) => {
+    const { pathname } = new URL(req.url);
+    if (pathname === "/api/health") return new Response(JSON.stringify({ ok: true }));
+    if (pathname === instance.INSTANCE_OPEN_WINDOW_PATH && req.method === "POST") {
+      // Daemon: hidup, tetapi tidak ada window yang bisa ditampilkan.
+      return new Response(JSON.stringify({ ok: false, daemon: true }));
+    }
+    return new Response("not found", { status: 404 });
+  });
+  const port = (server.addr as Deno.NetAddr).port;
+  try {
+    const info: InstanceInfo = { pid: Deno.pid, port, token: "tok", startedAt: "", daemon: true };
+    equal(await instance.probeInstance(info), true, "daemon hidup tetap terdeteksi");
+    equal(
+      await instance.requestOpenWindow(info),
+      false,
+      "jawaban { ok: false } = tidak ada window → pemanggil masuk mode thin client",
+    );
+  } finally {
+    await server.shutdown();
+  }
+});
+
+Deno.test("daemon: POST /api/instance/shutdown mematikan instance (BG-5)", async () => {
+  let shuttingDown = false;
+  const server = startTestServer((req) => {
+    const { pathname } = new URL(req.url);
+    if (pathname === "/api/health") return new Response(JSON.stringify({ ok: true }));
+    if (pathname !== instance.INSTANCE_SHUTDOWN_PATH) {
+      return new Response("not found", { status: 404 });
+    }
+    if (req.headers.get("x-app-token") !== "tok") {
+      return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 });
+    }
+    if (req.method !== "POST") {
+      return new Response(JSON.stringify({ error: "method_not_allowed" }), { status: 405 });
+    }
+    // Server mati setelah respons terkirim (seperti `forceProcessExit()`).
+    setTimeout(() => {
+      shuttingDown = true;
+      void server.shutdown();
+    }, 10);
+    return new Response(JSON.stringify({ ok: true }));
+  });
+
+  const port = (server.addr as Deno.NetAddr).port;
+  const info: InstanceInfo = { pid: Deno.pid, port, token: "tok", startedAt: "", daemon: true };
+  try {
+    equal(
+      await instance.requestShutdown({ ...info, token: "salah" }),
+      false,
+      "token salah → 401, daemon tidak ikut mati",
+    );
+    ok(await daemon.shutdownInstance(info, 2000), "daemon harus berhenti setelah shutdown");
+    equal(shuttingDown, true);
+    equal(await instance.probeInstance(info, 200), false, "port sudah tidak menjawab");
+  } finally {
+    if (!shuttingDown) await server.shutdown();
+  }
+});
+
+Deno.test("daemon: window tidak dibuat/didaftarkan di mode daemon (BG-5)", () => {
+  const windowSource = readSource("src/desktop/window.ts");
+  const mainSource = readSource("main.ts");
+
+  ok(
+    windowSource.includes("export function setDaemonMode"),
+    "main.ts menyalakan mode daemon lewat setDaemonMode()",
+  );
+  ok(
+    windowSource.includes("export function createSecondaryWindow"),
+    "thin client butuh window kedua (server milik proses lain)",
+  );
+  ok(
+    windowSource.includes("attachWindowBindings"),
+    "win.bind() per-window: binding harus didaftarkan ulang di window kedua",
+  );
+
+  const guards = windowSource.match(/if \(daemonMode\) return null;/g) ?? [];
+  ok(guards.length >= 2, `window utama & thin client wajib dijaga, ditemukan ${guards.length}`);
+  for (
+    const fn of [
+      "export function createMainWindow",
+      "export function createSecondaryWindow",
+    ]
+  ) {
+    const start = windowSource.indexOf(fn);
+    ok(start > 0, `${fn} harus ada`);
+    ok(
+      windowSource.slice(start, start + 300).includes("if (daemonMode) return null;"),
+      `${fn} wajib dijaga mode daemon sebelum membuat/mendaftarkan window`,
+    );
+  }
+  ok(
+    windowSource.includes("if (ownsInstanceFile) clearInstanceFile();"),
+    "thin client tidak boleh menghapus instance.json milik daemon",
+  );
+
+  ok(mainSource.includes("setDaemonMode(true)"), "flag --daemon menyalakan mode daemon");
+  ok(
+    mainSource.includes("if (!DAEMON) createMainWindow("),
+    "daemon melewati createMainWindow() sama sekali",
+  );
+  ok(mainSource.includes("await bootstrap()"), "daemon tetap bootstrap (DB + rehydrate run)");
+  ok(mainSource.includes("Deno.serve("), "daemon tetap melayani API");
+  ok(
+    mainSource.includes("INSTANCE_SHUTDOWN_PATH"),
+    "POST /api/instance/shutdown didaftarkan di main.ts",
+  );
+  ok(mainSource.includes("attachThinClient"), "instance hidup tanpa window → thin client");
+  ok(mainSource.includes("createSecondaryWindow"), "thin client memakai window kedua");
+  ok(mainSource.includes("installDaemonLog"), "log daemon dialihkan ke berkas");
+  ok(mainSource.includes("startDaemonKeepAlive"), "daemon butuh keepalive agar runtime hidup");
+  ok(mainSource.includes("spawnDetachedDaemon"), "daemon di-spawn detached");
 });
 
 Deno.test({

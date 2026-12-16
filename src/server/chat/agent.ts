@@ -2,7 +2,9 @@ import type { LlmProviderRow } from "../../db/db.ts";
 import {
   appendChatMessage,
   createChatSession,
+  getChatRun,
   getChatSession,
+  getLlmProvider,
   getProject,
   listChatMessages,
 } from "../../db/db.ts";
@@ -25,11 +27,23 @@ import {
   setAdvance,
 } from "./review.ts";
 import { isFinalMaxStep, shouldContinueSteps, toolsForStep, turnsForStep } from "./max-steps.ts";
-import { addAutoApprovedTool, readChatToolsSettings } from "./settings.ts";
+import { addAutoApprovedTool, type ChatToolsSettings, readChatToolsSettings } from "./settings.ts";
 import { scheduleSkillLearn } from "./skill-learn.ts";
 import { describeToolCall, emitChatStep, summarizeToolResult } from "./steps.ts";
-import { deleteRun, pruneRuns, setRun } from "./state.ts";
-import { finishRunStream } from "./run-stream.ts";
+import { deleteRun, getRun, isRunActive, pruneRuns, setRun } from "./state.ts";
+import {
+  dropIncompleteAssistantTurn,
+  hashText,
+  journalNeedsReview,
+  journalToolHashes,
+  journalToolResult,
+  journalToolStart,
+  journalTurn,
+  loadRunJournal,
+  pendingBatchOf,
+  resumeDecisionFor,
+} from "./journal.ts";
+import { finishRunStream, restoreRunStream } from "./run-stream.ts";
 import { notifyRunFinished } from "./finish-notify.ts";
 import { forceDeferReview } from "./background.ts";
 import {
@@ -38,7 +52,7 @@ import {
   mcpPrompt,
   type McpServerSummary,
 } from "./mcp-tools.ts";
-import { persistChatRun } from "./persist.ts";
+import { parsePendingChanges, parseSqliteTime, persistChatRun } from "./persist.ts";
 import { mergeSessionTranscript } from "./session-transcript.ts";
 import { runSpawnAgent } from "./subagent.ts";
 import {
@@ -53,7 +67,9 @@ import {
 import type {
   ChatResponse,
   ChatStep,
+  ChatTurn,
   Run,
+  ToolCall,
   ToolPermissionDecision,
   VisibleMessage,
 } from "./types.ts";
@@ -222,6 +238,10 @@ async function cancelledResponse(run: Run): Promise<ChatResponse> {
  * them after the answer is complete.
  */
 async function finishRun(run: Run, response: ChatResponse): Promise<ChatResponse> {
+  // BG-6: tool yang sengaja tidak diulang saat resume dilaporkan ke UI.
+  if (response.status === "done" && run.needsReview?.length) {
+    response = { ...response, needsReview: run.needsReview };
+  }
   finishRunStream(run, response);
   notifyRunFinished(run, response);
   if (response.status === "done" && run.pendingChanges.size > 0) {
@@ -243,6 +263,187 @@ async function finishRun(run: Run, response: ChatResponse): Promise<ChatResponse
   deleteRun(run.id);
   await persistChatRun(run, "review");
   return response;
+}
+
+interface ToolBatchContext {
+  settings: ChatToolsSettings;
+  disabledTools: Set<string>;
+  applyWrites: boolean;
+  deferReview: boolean;
+}
+
+type ToolBatchOutcome = { kind: "done" } | { kind: "review" } | { kind: "cancelled" };
+
+/**
+ * Jalankan satu batch tool call (mode Build) sekaligus menulis journal-nya
+ * (BG-6). Dipisah dari `advance()` karena dipakai dua jalur: batch normal dari
+ * response model, dan batch yang terputus karena crash — yang terakhir
+ * dilanjutkan `resumeChatRun` **sebelum** model dipanggil lagi, supaya
+ * `tool_call_id` lama dipakai ulang dan idempotency tetap berlaku.
+ */
+async function executeToolBatch(
+  run: Run,
+  batch: ToolCall[],
+  ctx: ToolBatchContext,
+): Promise<ToolBatchOutcome> {
+  const { settings, disabledTools, applyWrites, deferReview } = ctx;
+  run.pendingBatch = batch;
+  run.batchResults = new Map();
+  let hasReviews = false;
+
+  for (const call of batch) {
+    if (isCancelled(run)) return { kind: "cancelled" };
+    const stepId = `tool-${call.id}`;
+    const label = describeToolCall(call);
+
+    // BG-6: saat resume, tool yang sudah punya `tool_result` di journal tidak
+    // boleh dieksekusi ulang; tool non-idempoten yang terputus → needs_review.
+    const decision = await resumeDecisionFor(run, call);
+    if (decision.kind === "skip") {
+      emitChatStep(run, {
+        id: stepId,
+        kind: "tool",
+        status: "done",
+        title: label,
+        toolName: call.name,
+        detail: `Sudah dijalankan sebelum crash: ${summarizeToolResult(decision.result)}`,
+      });
+      run.batchResults.set(call.id, decision.result);
+      continue;
+    }
+    if (decision.kind === "needs_review") {
+      await journalNeedsReview(run, call, decision.reason);
+      run.needsReview = [
+        ...(run.needsReview ?? []),
+        { toolCallId: call.id, toolName: call.name, reason: decision.reason },
+      ];
+      emitChatStep(run, {
+        id: stepId,
+        kind: "tool",
+        status: "error",
+        title: `Butuh review: ${label}`,
+        toolName: call.name,
+        detail: decision.reason,
+      });
+      run.batchResults.set(
+        call.id,
+        `Perlu review manual: ${decision.reason} Periksa hasilnya lalu jalankan ulang bila perlu.`,
+      );
+      continue;
+    }
+
+    const permission = call.name === SPAWN_AGENT_TOOL_NAME
+      ? { outcome: "allowed" as const }
+      : await ensureToolPermission(run, call, label, settings);
+    if (permission.outcome === "cancelled") return { kind: "cancelled" };
+    if (permission.outcome === "denied") {
+      run.batchResults.set(call.id, `Tool "${call.name}" dibatalkan oleh pengguna.`);
+      continue;
+    }
+    emitChatStep(run, {
+      id: stepId,
+      kind: "tool",
+      status: "running",
+      title: label,
+      toolName: call.name,
+    });
+    // BG-6: catat niat SEBELUM eksekusi supaya crash di tengah tool ketahuan
+    // saat resume (`tool_call` tanpa `tool_result`).
+    await journalToolStart(run, call);
+    let result: string;
+    try {
+      if (disabledTools.has(call.name)) {
+        result = `Tool "${call.name}" dinonaktifkan di Global Settings → Tools.`;
+      } else if (call.name === SPAWN_AGENT_TOOL_NAME) {
+        result = await runSpawnAgent(run, safeParse(call.arguments), {
+          deferReview,
+          disabledTools,
+        });
+      } else if (WRITE_TOOLS.has(call.name)) {
+        const prepared = await prepareWriteChange(run, call);
+        if (prepared.change) {
+          // Hash isi file (sebelum/sesudah) → resume tahu apakah penulisan
+          // sudah ter-apply ke disk atau belum.
+          await journalToolHashes(run, call, {
+            preHash: await hashText(prepared.change.before),
+            postHash: await hashText(prepared.change.after),
+          });
+          if (applyWrites) {
+            if (!run.workspace) {
+              result = "No workspace configured.";
+            } else {
+              result = await applyWriteFile(run.workspace, call);
+              await recordAppliedWrite(run, prepared.change, deferReview);
+              if (deferReview) {
+                emitChatStep(run, {
+                  id: `applied-${call.id}`,
+                  kind: "approval",
+                  status: "done",
+                  title: `Diterapkan: ${prepared.change.path}`,
+                  toolName: call.name,
+                  detail: "Perubahan bisa di-review atau di-revert di tab Review.",
+                });
+              }
+            }
+          } else {
+            run.pendingChanges.set(call.id, prepared.change);
+            hasReviews = true;
+            emitChatStep(run, {
+              id: stepId,
+              kind: "approval",
+              status: "done",
+              title: `Menunggu persetujuan: ${prepared.change.path}`,
+              toolName: call.name,
+              detail: "Buka Review untuk menerima atau menolak perubahan.",
+            });
+            continue;
+          }
+        } else {
+          result = prepared.result;
+        }
+      } else if (
+        !run.workspace &&
+        call.name !== "create_ticket" &&
+        call.name !== "use_skill" &&
+        call.name !== "list_api_collections" &&
+        call.name !== "get_api_collection" &&
+        call.name !== "create_api_request" &&
+        call.name !== "update_api_request" &&
+        !isMcpChatTool(call.name)
+      ) {
+        result = "No workspace configured.";
+      } else {
+        result = await executeTool(run, call);
+      }
+    } catch (error) {
+      result = `Error: ${(error as Error).message}`;
+    }
+    await journalToolResult(run, call, result);
+    emitChatStep(run, {
+      id: stepId,
+      kind: "tool",
+      status: result.startsWith("Error:") ? "error" : "done",
+      title: label,
+      toolName: call.name,
+      detail: summarizeToolResult(result),
+    });
+    run.batchResults.set(call.id, result);
+  }
+
+  if (hasReviews) return { kind: "review" };
+
+  for (const call of batch) {
+    const toolTurn: ChatTurn = {
+      role: "tool",
+      toolCallId: call.id,
+      content: run.batchResults.get(call.id) ?? "Tidak dijalankan.",
+    };
+    run.turns.push(toolTurn);
+    await journalTurn(run, toolTurn);
+  }
+  run.pendingBatch = [];
+  run.batchResults.clear();
+  return { kind: "done" };
 }
 
 export async function advance(run: Run): Promise<ChatResponse> {
@@ -278,6 +479,24 @@ export async function advance(run: Run): Promise<ChatResponse> {
     const deferReview = settings.writeReviewMode === "end" || forceDeferReview();
     const applyWrites = settings.autoApproveWrites || deferReview;
     const maxSteps = settings.maxSteps;
+    // BG-6: konfigurasi run (provider/model/mode/maxSteps) ikut dipersist supaya
+    // run yang terputus bisa dilanjutkan tanpa menebak setelannya.
+    run.maxSteps = maxSteps;
+    // Child run (`spawn_agent`) sementara: tidak punya baris `chat_runs` sendiri.
+    if (!run.parentRunId) await persistChatRun(run, "running");
+    const batchContext: ToolBatchContext = { settings, disabledTools, applyWrites, deferReview };
+    // BG-6: lanjutkan batch tool yang terputus — sebelum model dipanggil lagi,
+    // jadi `tool_call_id` lama dipakai ulang dan tool yang sudah punya hasil
+    // tidak dieksekusi dua kali.
+    const resumeBatch = run.mode === "build" ? pendingBatchOf(run.turns) : [];
+    if (resumeBatch.length) {
+      const outcome = await executeToolBatch(run, resumeBatch, batchContext);
+      if (outcome.kind === "cancelled") return cancelledResponse(run);
+      if (outcome.kind === "review") {
+        run.emit = undefined;
+        return approvalResponse(run);
+      }
+    }
     for (let step = 0; shouldContinueSteps(step, maxSteps); step++) {
       if (isCancelled(run)) return cancelledResponse(run);
       const finalStep = isFinalMaxStep(step, maxSteps);
@@ -325,7 +544,9 @@ export async function advance(run: Run): Promise<ChatResponse> {
           (run.mode === "plan"
             ? "(Mode plan: tidak ada tool yang dijalankan. Aktifkan mode Build untuk implementasi.)"
             : "(selesai)");
-        run.turns.push({ role: "assistant", content: message });
+        const assistantTurn: ChatTurn = { role: "assistant", content: message };
+        run.turns.push(assistantTurn);
+        await journalTurn(run, assistantTurn);
         await appendChatMessage(run.sessionId, "assistant", message, run.changes);
         emitChatStep(run, {
           id: "assistant-final",
@@ -344,11 +565,13 @@ export async function advance(run: Run): Promise<ChatResponse> {
       }
 
       if (run.mode === "plan") {
-        run.turns.push({
+        const planAssistantTurn: ChatTurn = {
           role: "assistant",
           content: response.text,
           toolCalls: response.toolCalls,
-        });
+        };
+        run.turns.push(planAssistantTurn);
+        await journalTurn(run, planAssistantTurn);
         const planAllowed = new Set([
           "use_skill",
           "list_documents",
@@ -370,11 +593,13 @@ export async function advance(run: Run): Promise<ChatResponse> {
             : { outcome: "allowed" as const };
           if (permission.outcome === "cancelled") return cancelledResponse(run);
           if (permission.outcome === "denied") {
-            run.turns.push({
+            const deniedTurn: ChatTurn = {
               role: "tool",
               toolCallId: call.id,
               content: `Tool "${call.name}" dibatalkan oleh pengguna.`,
-            });
+            };
+            run.turns.push(deniedTurn);
+            await journalTurn(run, deniedTurn);
             continue;
           }
           emitChatStep(run, {
@@ -413,128 +638,27 @@ export async function advance(run: Run): Promise<ChatResponse> {
             toolName: call.name,
             detail: summarizeToolResult(result),
           });
-          run.turns.push({ role: "tool", toolCallId: call.id, content: result });
+          const planToolTurn: ChatTurn = { role: "tool", toolCallId: call.id, content: result };
+          run.turns.push(planToolTurn);
+          await journalTurn(run, planToolTurn);
         }
         continue;
       }
 
-      run.turns.push({
+      const assistantToolTurn: ChatTurn = {
         role: "assistant",
         content: response.text,
         toolCalls: response.toolCalls,
-      });
+      };
+      run.turns.push(assistantToolTurn);
+      await journalTurn(run, assistantToolTurn);
 
-      const batch = response.toolCalls;
-      run.pendingBatch = batch;
-      run.batchResults = new Map();
-      let hasReviews = false;
-
-      for (const call of batch) {
-        if (isCancelled(run)) return cancelledResponse(run);
-        const stepId = `tool-${call.id}`;
-        const label = describeToolCall(call);
-        const permission = call.name === SPAWN_AGENT_TOOL_NAME
-          ? { outcome: "allowed" as const }
-          : await ensureToolPermission(run, call, label, settings);
-        if (permission.outcome === "cancelled") return cancelledResponse(run);
-        if (permission.outcome === "denied") {
-          run.batchResults.set(call.id, `Tool "${call.name}" dibatalkan oleh pengguna.`);
-          continue;
-        }
-        emitChatStep(run, {
-          id: stepId,
-          kind: "tool",
-          status: "running",
-          title: label,
-          toolName: call.name,
-        });
-        let result: string;
-        try {
-          if (disabledTools.has(call.name)) {
-            result = `Tool "${call.name}" dinonaktifkan di Global Settings → Tools.`;
-          } else if (call.name === SPAWN_AGENT_TOOL_NAME) {
-            result = await runSpawnAgent(run, safeParse(call.arguments), {
-              deferReview,
-              disabledTools,
-            });
-          } else if (WRITE_TOOLS.has(call.name)) {
-            const prepared = await prepareWriteChange(run, call);
-            if (prepared.change) {
-              if (applyWrites) {
-                if (!run.workspace) {
-                  result = "No workspace configured.";
-                } else {
-                  result = await applyWriteFile(run.workspace, call);
-                  await recordAppliedWrite(run, prepared.change, deferReview);
-                  if (deferReview) {
-                    emitChatStep(run, {
-                      id: `applied-${call.id}`,
-                      kind: "approval",
-                      status: "done",
-                      title: `Diterapkan: ${prepared.change.path}`,
-                      toolName: call.name,
-                      detail: "Perubahan bisa di-review atau di-revert di tab Review.",
-                    });
-                  }
-                }
-              } else {
-                run.pendingChanges.set(call.id, prepared.change);
-                hasReviews = true;
-                emitChatStep(run, {
-                  id: stepId,
-                  kind: "approval",
-                  status: "done",
-                  title: `Menunggu persetujuan: ${prepared.change.path}`,
-                  toolName: call.name,
-                  detail: "Buka Review untuk menerima atau menolak perubahan.",
-                });
-                continue;
-              }
-            } else {
-              result = prepared.result;
-            }
-          } else if (
-            !run.workspace &&
-            call.name !== "create_ticket" &&
-            call.name !== "use_skill" &&
-            call.name !== "list_api_collections" &&
-            call.name !== "get_api_collection" &&
-            call.name !== "create_api_request" &&
-            call.name !== "update_api_request" &&
-            !isMcpChatTool(call.name)
-          ) {
-            result = "No workspace configured.";
-          } else {
-            result = await executeTool(run, call);
-          }
-        } catch (error) {
-          result = `Error: ${(error as Error).message}`;
-        }
-        emitChatStep(run, {
-          id: stepId,
-          kind: "tool",
-          status: result.startsWith("Error:") ? "error" : "done",
-          title: label,
-          toolName: call.name,
-          detail: summarizeToolResult(result),
-        });
-        run.batchResults.set(call.id, result);
-      }
-
-      if (hasReviews) {
+      const outcome = await executeToolBatch(run, response.toolCalls, batchContext);
+      if (outcome.kind === "cancelled") return cancelledResponse(run);
+      if (outcome.kind === "review") {
         run.emit = undefined;
         return approvalResponse(run);
       }
-
-      for (const call of batch) {
-        run.turns.push({
-          role: "tool",
-          toolCallId: call.id,
-          content: run.batchResults.get(call.id) ?? "Tidak dijalankan.",
-        });
-      }
-      run.pendingBatch = [];
-      run.batchResults.clear();
     }
     if (isCancelled(run)) return cancelledResponse(run);
     const message = "(selesai)";
@@ -671,6 +795,7 @@ export async function startChat(
     changes: [],
     projectId,
     mode: effectiveMode,
+    ...(activeSkill ? { skillName: activeSkill.name } : {}),
     skills: skillMap,
     mcpTools: new Map(),
     createdTickets: [],
@@ -679,6 +804,85 @@ export async function startChat(
     abort: new AbortController(),
     allowedTools: new Set(),
   };
+  // BG-6: journal percakapan awal (system + pesan user) supaya resume bisa
+  // membangun ulang `turns` tanpa bergantung pada UI.
+  run.toolHashes = new Map();
+  for (const turn of run.turns) await journalTurn(run, turn);
+  setRun(run);
+  await persistChatRun(run, "running");
+  return await advance(run);
+}
+
+const RESUMABLE_STATUSES = new Set(["resumable", "interrupted", "running"]);
+
+/**
+ * BG-6: lanjutkan run yang terputus (proses mati / crash) dari journal.
+ *
+ * Urutannya:
+ * 1. status `resumable` + konfigurasi (`provider_id`, `model`, `mode`,
+ *    `skill_id`, `max_steps`, `temperature`) dibaca dari `chat_runs`,
+ * 2. journal (`chat_run_steps`) dimuat: `turns` membangun ulang percakapan,
+ *    `steps` mengisi ulang ring buffer (UI reattach tetap melihat langkah lama),
+ *    `tools` jadi dasar idempotency per `tool_call_id`,
+ * 3. `advance()` melanjutkan batch tool yang terputus lalu loop model seperti
+ *    biasa.
+ */
+export async function resumeChatRun(runId: string): Promise<ChatResponse> {
+  pruneRuns();
+  const row = await getChatRun(runId);
+  if (!row) return { status: "error", error: "run_not_found" };
+  if (!RESUMABLE_STATUSES.has(row.status)) {
+    return { status: "error", error: "run_not_resumable", sessionId: row.session_id };
+  }
+  const live = getRun(runId);
+  if (live && isRunActive(live)) {
+    return { status: "error", error: "run_already_running", sessionId: row.session_id };
+  }
+
+  const provider = row.provider_id ? await getLlmProvider(row.provider_id) : null;
+  if (!provider) {
+    return { status: "error", error: "provider_missing", sessionId: row.session_id };
+  }
+
+  const journal = await loadRunJournal(runId);
+  const project = await getProject(row.project_id);
+  const workspace = project?.workspace_path ?? null;
+  const slug = projectSlug(project?.name ?? "", row.project_id);
+  const skills = await loadEnabledSkills(workspace, slug);
+  const mode = row.mode === "plan" ? "plan" : "build";
+  // Mode Plan: assistant turn yang belum selesai dibuang supaya model cukup
+  // mengulang rencananya (tool Plan read-only, tidak ada efek samping ganda).
+  const turns = mode === "plan" ? dropIncompleteAssistantTurn(journal.turns) : [...journal.turns];
+  const pending = live?.pendingChanges.size
+    ? live.pendingChanges
+    : parsePendingChanges(row.pending_changes);
+
+  const run: Run = {
+    id: row.id,
+    provider: { ...provider, model: row.model ?? provider.model },
+    workspace,
+    sessionId: row.session_id,
+    temperature: row.temperature ?? undefined,
+    turns,
+    pendingBatch: [],
+    pendingChanges: pending,
+    batchResults: new Map(),
+    changes: live?.changes ?? [],
+    projectId: row.project_id,
+    mode,
+    skills: new Map(skills.map((skill) => [skill.name, skill])),
+    mcpTools: new Map(),
+    createdTickets: live?.createdTickets ?? [],
+    createdAt: parseSqliteTime(row.created_at) ?? Date.now(),
+    allowedTools: new Set(),
+    abort: new AbortController(),
+    journal,
+    toolHashes: new Map(),
+    ...(row.skill_id ? { skillName: row.skill_id } : {}),
+    ...(row.max_steps ? { maxSteps: row.max_steps } : {}),
+    resumable: true,
+  };
+  restoreRunStream(run, journal.steps);
   setRun(run);
   await persistChatRun(run, "running");
   return await advance(run);

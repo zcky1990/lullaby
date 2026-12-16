@@ -21,6 +21,38 @@ export function isDesktopRuntime(): boolean {
   return typeof Deno.BrowserWindow === "function";
 }
 
+/* -------------------------------------------------------------------------- */
+/* Mode daemon & thin client (BG-5)                                            */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * `true` = proses ini daemon headless (BG-5): tidak punya window sama sekali.
+ *
+ * `main.ts` menyetelnya dari flag `--daemon` **sebelum** lapisan desktop
+ * dipakai, sehingga `createMainWindow()`/`createSecondaryWindow()` tidak pernah
+ * membuat window atau mendaftarkan binding di proses daemon.
+ */
+let daemonMode = false;
+
+export function setDaemonMode(value: boolean): void {
+  daemonMode = value;
+}
+
+export function isDaemonMode(): boolean {
+  return daemonMode;
+}
+
+/**
+ * `false` = `instance.json` milik proses **lain** (thin client menempel ke
+ * daemon). Keluar dari proses thin client tidak boleh menghapus penanda
+ * instance daemon yang masih hidup.
+ */
+let ownsInstanceFile = true;
+
+export function setInstanceOwner(value: boolean): void {
+  ownsInstanceFile = value;
+}
+
 /** Batas panjang judul window (window manager memotong jauh di bawah ini). */
 const MAX_TITLE = 200;
 
@@ -253,15 +285,22 @@ function serveAppUrl(): string | null {
 }
 
 /**
+ * Arahkan window ke URL aplikasi, dengan retry singkat.
+ *
  * Second windows are not auto-navigated when `Deno.serve` comes up — only the
- * adopted startup window is. Retry briefly until the address is live.
+ * adopted startup window is. Address bisa juga milik proses lain (thin client
+ * BG-5: daemon), jadi `resolveUrl` dipanggil ulang sampai berhasil.
  */
-function scheduleAppNavigation(win: Deno.BrowserWindow): void {
+function navigateWhenReady(
+  win: Deno.BrowserWindow,
+  resolveUrl: () => string | null,
+  maxAttempts = 50,
+): void {
   const api = windowApi(win);
   if (typeof api.navigate !== "function") return;
 
   const go = (): boolean => {
-    const url = serveAppUrl();
+    const url = resolveUrl();
     if (!url) return false;
     try {
       api.navigate!(url);
@@ -276,8 +315,13 @@ function scheduleAppNavigation(win: Deno.BrowserWindow): void {
   let attempts = 0;
   const timer = setInterval(() => {
     attempts += 1;
-    if (go() || attempts >= 50) clearInterval(timer);
+    if (go() || attempts >= maxAttempts) clearInterval(timer);
   }, 100);
+}
+
+/** Window kedua milik proses ini butuh navigasi manual ke server sendiri. */
+function scheduleAppNavigation(win: Deno.BrowserWindow): void {
+  navigateWhenReady(win, serveAppUrl);
 }
 
 /**
@@ -287,6 +331,9 @@ function scheduleAppNavigation(win: Deno.BrowserWindow): void {
  * (minimize/hide) dan proses tetap hidup supaya run selesai;
  * `event.preventDefault()` didukung runtime desktop. Tanpa run aktif,
  * perilakunya tetap seperti dulu: proses langsung keluar.
+ *
+ * BG-5: di mode thin client, run hidup di proses daemon — menutup window hanya
+ * mengakhiri proses thin client ini (daemon tidak ikut mati).
  */
 function exitWhenWindowCloses(win: Deno.BrowserWindow): void {
   win.addEventListener("close", (event) => {
@@ -436,11 +483,13 @@ let processExiting = false;
  * Defer a tick so the current HTTP/binding response can finish.
  * BG-3: penanda instance dihapus di sini supaya proses berikutnya tidak
  * mencoba memakai instance yang sudah mati.
+ * BG-5: thin client tidak memiliki `instance.json` (milik daemon), jadi berkas
+ * itu tidak boleh dihapus saat prosesnya keluar.
  */
 export function forceProcessExit(delayMs = 20): void {
   if (processExiting) return;
   processExiting = true;
-  clearInstanceFile();
+  if (ownsInstanceFile) clearInstanceFile();
   setTimeout(() => {
     try {
       Deno.exit(0);
@@ -891,59 +940,14 @@ function resolved(value: boolean): Promise<boolean> {
   return Promise.resolve(value);
 }
 
-export function createMainWindow(options: { title: string }): Deno.BrowserWindow | null {
-  if (!isDesktopRuntime()) return null;
-
-  const statePath = windowStatePath();
-  const saved = readSavedGeometry(statePath);
-
-  /**
-   * Dedicated title bar (`TitleBar`) + tab strip. Supaya tidak ada bar judul
-   * kedua dari OS:
-   *
-   * - Windows/Linux: `frameless: true` -> kontrol window dirender webview,
-   * - macOS: `transparentTitlebar: true` -> traffic light native di atas title
-   *   bar kustom (lihat `src/desktop/window-chrome.ts`).
-   *
-   * Creation-only options are ignored on the adopted startup window, so when
-   * chrome needs `frameless` / `transparentTitlebar` we hide that window first
-   * and open a second one (see `discardAdoptedStartupWindow`).
-   *
-   * Escape hatch: `LULLABY_FRAMED_WINDOW=1` (frame OS penuh) dan
-   * `LULLABY_FRAMELESS_WINDOW=1` (paksa frameless di semua platform).
-   */
-  const chrome = resolveChrome();
-  const needsCreationOnlyChrome = chrome.frameless || chrome.transparentTitlebar;
-  const bootstrap = needsCreationOnlyChrome ? adoptStartupWindow() : null;
-
-  const win = new Deno.BrowserWindow({
-    title: options.title,
-    width: saved.width,
-    height: saved.height,
-    x: saved.x,
-    y: saved.y,
-    frameless: chrome.frameless,
-    /**
-     * Creation-only. Hanya dikirim saat memang dipakai (`overlay`): pada
-     * `frameless` tidak ada title bar OS untuk dibuat transparan.
-     */
-    ...(chrome.transparentTitlebar ? { transparentTitlebar: true } : {}),
-  });
-
-  if (needsCreationOnlyChrome) {
-    if (bootstrap) keepBootstrapHidden(bootstrap, win);
-    scheduleAppNavigation(win);
-  }
-
-  mainWindow = win;
-  // BG-2: pada mode `background`, tray disiapkan sejak awal supaya penutupan
-  // window yang pertama sudah bisa menyembunyikan window (bukan minimize).
-  if (chatBackgroundMode() === "background") void ensureTray(win);
-  trackGeometry(win, statePath, saved);
-  // REL-3: close dari OS juga harus menghormati run chat yang masih berjalan,
-  // bukan hanya chrome frameless.
-  exitWhenWindowCloses(win);
-
+/**
+ * Daftarkan seluruh binding webview → proses ini untuk satu window.
+ *
+ * Binding di Deno desktop bersifat **per-window**: `createSecondaryWindow()`
+ * wajib mendaftarkan ulang semuanya, kalau tidak `chooseDirectory`,
+ * `windowControl`, `windowDrag`, dsb. tidak ada di window itu.
+ */
+function attachWindowBindings(win: Deno.BrowserWindow, chrome: WindowChrome): void {
   const drag: DragState = { active: false, startX: 0, startY: 0, windowX: 0, windowY: 0 };
 
   win.bind("appInfo", () =>
@@ -991,6 +995,127 @@ export function createMainWindow(options: { title: string }): Deno.BrowserWindow
       dragWindow(win, drag, payload as { phase?: unknown; screenX?: unknown; screenY?: unknown }),
     );
   });
+}
 
+/**
+ * Konstruktor window dengan opsi creation-only (chrome + geometri tersimpan).
+ *
+ * Dipakai window utama dan window thin client (`createSecondaryWindow`) supaya
+ * `frameless`/`transparentTitlebar` hanya ditulis di satu tempat: keduanya
+ * opsi yang tidak bisa diubah setelah window dibuat.
+ */
+function constructWindow(
+  title: string,
+  chrome: WindowChrome,
+  saved: WindowGeometry,
+): Deno.BrowserWindow {
+  return new Deno.BrowserWindow({
+    title,
+    width: saved.width,
+    height: saved.height,
+    x: saved.x,
+    y: saved.y,
+    frameless: chrome.frameless,
+    /**
+     * Creation-only. Hanya dikirim saat memang dipakai (`overlay`): pada
+     * `frameless` tidak ada title bar OS untuk dibuat transparan.
+     */
+    ...(chrome.transparentTitlebar ? { transparentTitlebar: true } : {}),
+  });
+}
+
+/**
+ * Pasang window ke proses ini: geometri, close handler, dan binding webview.
+ * Navigasi ke URL aplikasi dilakukan pemanggil (`scheduleAppNavigation` untuk
+ * server proses ini, `navigateWhenReady` untuk daemon pada mode thin client).
+ */
+function attachWindow(
+  win: Deno.BrowserWindow,
+  chrome: WindowChrome,
+  saved: WindowGeometry,
+  statePath: string,
+): void {
+  mainWindow = win;
+  trackGeometry(win, statePath, saved);
+  // REL-3: close dari OS juga harus menghormati run chat yang masih berjalan,
+  // bukan hanya chrome frameless.
+  exitWhenWindowCloses(win);
+  attachWindowBindings(win, chrome);
+  // BG-2: pada mode `background`, tray disiapkan sejak awal supaya penutupan
+  // window yang pertama sudah bisa menyembunyikan window (bukan minimize).
+  if (chatBackgroundMode() === "background") void ensureTray(win);
+}
+
+export function createMainWindow(options: { title: string }): Deno.BrowserWindow | null {
+  // BG-5: daemon headless tidak punya window — jangan buat/daftarkan apa pun.
+  if (daemonMode) return null;
+  if (!isDesktopRuntime()) return null;
+
+  const statePath = windowStatePath();
+  const saved = readSavedGeometry(statePath);
+
+  /**
+   * Dedicated title bar (`TitleBar`) + tab strip. Supaya tidak ada bar judul
+   * kedua dari OS:
+   *
+   * - Windows/Linux: `frameless: true` -> kontrol window dirender webview,
+   * - macOS: `transparentTitlebar: true` -> traffic light native di atas title
+   *   bar kustom (lihat `src/desktop/window-chrome.ts`).
+   *
+   * Creation-only options are ignored on the adopted startup window, so when
+   * chrome needs `frameless` / `transparentTitlebar` we hide that window first
+   * and open a second one (see `discardAdoptedStartupWindow`).
+   *
+   * Escape hatch: `LULLABY_FRAMED_WINDOW=1` (frame OS penuh) dan
+   * `LULLABY_FRAMELESS_WINDOW=1` (paksa frameless di semua platform).
+   */
+  const chrome = resolveChrome();
+  const needsCreationOnlyChrome = chrome.frameless || chrome.transparentTitlebar;
+  const bootstrap = needsCreationOnlyChrome ? adoptStartupWindow() : null;
+
+  const win = constructWindow(options.title, chrome, saved);
+
+  if (needsCreationOnlyChrome) {
+    if (bootstrap) keepBootstrapHidden(bootstrap, win);
+    scheduleAppNavigation(win);
+  }
+
+  attachWindow(win, chrome, saved, statePath);
+  return win;
+}
+
+/**
+ * Window tambahan yang menempel ke server **proses lain** (BG-5 thin client).
+ *
+ * Proses thin client tidak pernah `Deno.serve`: window memuat
+ * `http://127.0.0.1:<port>/` milik daemon (alamat dari `instance.json`), dan
+ * cookie sesi ikut didapat dari respons HTML daemon — tidak ada server, SQLite,
+ * atau penulis kedua di proses ini. Binding webview didaftarkan ulang di sini
+ * karena `win.bind()` bersifat per-window.
+ *
+ * Mengembalikan `null` bila mode daemon (daemon tidak boleh punya window) atau
+ * runtime bukan desktop.
+ */
+export function createSecondaryWindow(
+  options: { url: string; title?: string },
+): Deno.BrowserWindow | null {
+  // BG-5: daemon tidak punya window sama sekali.
+  if (daemonMode) return null;
+  if (!isDesktopRuntime()) return null;
+  const url = options.url.trim();
+  if (!url) return null;
+
+  const statePath = windowStatePath();
+  const saved = readSavedGeometry(statePath);
+  const chrome = resolveChrome();
+  const needsCreationOnlyChrome = chrome.frameless || chrome.transparentTitlebar;
+  const bootstrap = needsCreationOnlyChrome ? adoptStartupWindow() : null;
+
+  const win = constructWindow(options.title ?? APP_NAME, chrome, saved);
+  if (needsCreationOnlyChrome && bootstrap) keepBootstrapHidden(bootstrap, win);
+
+  attachWindow(win, chrome, saved, statePath);
+  // Thin client: URL milik proses lain (daemon), jadi tidak lewat serveAppUrl().
+  navigateWhenReady(win, () => url, 100);
   return win;
 }

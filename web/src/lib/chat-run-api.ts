@@ -1,5 +1,6 @@
 /**
- * Klien HTTP untuk run chat yang bisa di-attach ulang (REL-3 / BG-1).
+ * Klien HTTP untuk run chat yang bisa di-attach ulang (REL-3 / BG-1) dan
+ * dilanjutkan setelah berhenti di tengah jalan (BG-6).
  *
  * Dipisah dari `lib/api.ts` (berkas besar) mengikuti pola `lib/terminal-api.ts`
  * dan `lib/chat-review-api.ts`, tetapi memakai `ApiError` yang sama supaya
@@ -9,6 +10,7 @@
  * - `GET  /api/projects/:id/chat/runs`                        daftar run aktif project
  * - `GET  /api/projects/:id/chat/runs/:runId/stream?fromSeq=` NDJSON: replay → live → end
  * - `POST /api/projects/:id/chat/runs/:runId/cancel`          hentikan run
+ * - `POST /api/projects/:id/chat/runs/:runId/resume`          lanjutkan run `resumable`
  */
 import { ApiError, type ChatResponse, type ChatStep } from "@/lib/api";
 import { parseChatRunFrame, type ChatRunSummary } from "@/lib/chat-run-stream";
@@ -54,6 +56,37 @@ export function cancelChatRun(
     if (!res.ok) throw new ApiError(res.status, data?.error ?? `HTTP ${res.status}`, data);
     return { ok: data?.ok === true, cancelled: data?.cancelled === true };
   });
+}
+
+/**
+ * `POST /api/projects/:id/chat/runs/:runId/resume` — lanjutkan run `resumable`.
+ *
+ * Respons berbentuk `ChatResponse` yang sama dengan `POST /chat`
+ * (`{ status: "done" | "approval_required" | "error" | "cancelled", … }`).
+ * 404 `run_not_found` dilempar sebagai `ApiError` supaya pemanggil bisa
+ * membersihkan banner "Lanjutkan run".
+ */
+export async function resumeChatRun(
+  projectId: string,
+  runId: string,
+): Promise<ChatResponse> {
+  const res = await fetch(
+    `/api/projects/${encodeURIComponent(projectId)}/chat/runs/${
+      encodeURIComponent(runId)
+    }/resume`,
+    { method: "POST", headers: { "content-type": "application/json" }, body: "{}" },
+  );
+  let data: unknown = null;
+  try {
+    data = await res.json();
+  } catch {
+    data = null;
+  }
+  if (!res.ok) {
+    const error = (data as { error?: string } | null)?.error ?? `HTTP ${res.status}`;
+    throw new ApiError(res.status, error, data);
+  }
+  return data as ChatResponse;
 }
 
 /**

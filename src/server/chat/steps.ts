@@ -1,5 +1,6 @@
 import { publish } from "../bus.ts";
 import { safeParse } from "./llm.ts";
+import { journalStep } from "./journal.ts";
 import { pushRunStep } from "./run-stream.ts";
 import type { ChatStep, Run, ToolCall } from "./types.ts";
 
@@ -13,6 +14,9 @@ import type { ChatStep, Run, ToolCall } from "./types.ts";
  */
 export function emitChatStep(run: Run, step: Omit<ChatStep, "ts"> & { ts?: number }): void {
   const event = pushRunStep(run, step);
+  // BG-6: setiap frame langkah juga masuk journal (`chat_run_steps`) supaya
+  // riwayat langkah selamat dari crash dan bisa diputar ulang saat resume.
+  journalStep(run, event);
   if (run.emit) {
     try {
       run.emit(event);
