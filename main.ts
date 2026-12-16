@@ -10,6 +10,7 @@ import { setAppAddress } from "./src/server/api-client/send.ts";
 import { createMainWindow, requestAppClose, showMainWindow } from "./src/desktop/window.ts";
 import { isAuthorized, json } from "./src/server/http.ts";
 import { appToken } from "./src/server/session.ts";
+import { handleAppTerminalRequest } from "./src/server/routes/app-terminal.ts";
 import { handleBackupRequest } from "./src/server/routes/backup.ts";
 import { handleChatReviewRequest } from "./src/server/routes/chat-review.ts";
 import { handleChatRunRequest } from "./src/server/routes/chat-runs.ts";
@@ -117,10 +118,15 @@ const server = Deno.serve(
     // TICKET-GRAPH (PROD-8): `GET /api/projects/:id/ticket-graph` (node/edge
     // dependensi + jalur kritis) dan `POST /api/projects/:id/ticket-breakdown`
     // (PRD → epic/story dalam satu batch transaksional).
+    //
+    // APP-TERMINAL: `/api/app-terminal` (WS) + `/api/app-terminals[/:id]` +
+    // `/api/settings/app-terminal` — sesi terminal milik aplikasi (tanpa project),
+    // dimatikan kecuali sakelar `app_terminal_enabled` aktif.
     return (await handleChatRunRequest(req)) ??
       (await handleChatReviewRequest(req)) ??
       (await handleDocStudioRequest(req)) ??
       (await handleTerminalRequest(req)) ??
+      (await handleAppTerminalRequest(req)) ??
       (await handleBackupRequest(req)) ??
       (await handleGitActionRequest(req)) ??
       (await handleGitFileViewRequest(req)) ??

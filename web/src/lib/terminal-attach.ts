@@ -5,6 +5,10 @@
  * mekanisme reconnect: begitu socket tertutup (HMR, refresh, jaringan putus,
  * server restart) terminal dianggap "Exited" selamanya. Helper di sini membuat
  * perakitan URL dan strategi backoff bisa diuji tanpa DOM/WebSocket.
+ *
+ * Dua jenis sesi: sesi project (`/api/projects/:id/terminal`) dan sesi milik
+ * aplikasi (`/api/app-terminal`, tanpa project). `projectId` kosong = sesi
+ * aplikasi, jadi komponen tidak perlu tahu bedanya.
  */
 
 export type TerminalStatus = "connecting" | "ready" | "reconnecting" | "closed" | "error";
@@ -12,6 +16,7 @@ export type TerminalStatus = "connecting" | "ready" | "reconnecting" | "closed" 
 export interface TerminalSocketParams {
   /** Origin WebSocket, mis. `ws://127.0.0.1:8123`. */
   origin: string;
+  /** Kosong (`""`) = sesi terminal milik aplikasi (tanpa project). */
   projectId: string;
   /** Id sesi stabil milik komponen; dipakai untuk reattach setelah reconnect. */
   sessionId: string;
@@ -27,17 +32,29 @@ export const MAX_RECONNECT_ATTEMPTS = 6;
 const RECONNECT_BASE_MS = 300;
 const RECONNECT_MAX_MS = 5_000;
 
-export function buildTerminalSocketUrl(params: TerminalSocketParams): string {
-  const search = new URLSearchParams({
+function terminalQuery(params: Omit<TerminalSocketParams, "origin" | "projectId">): string {
+  return new URLSearchParams({
     cols: String(Math.max(2, Math.floor(params.cols))),
     rows: String(Math.max(1, Math.floor(params.rows))),
     shell: params.shell,
     session: params.sessionId,
     replay: params.replay ? "1" : "0",
-  });
+  }).toString();
+}
+
+/** URL WebSocket sesi terminal milik aplikasi (tanpa project). */
+export function buildAppTerminalSocketUrl(
+  params: Omit<TerminalSocketParams, "projectId">,
+): string {
+  const origin = params.origin.replace(/\/+$/, "");
+  return `${origin}/api/app-terminal?${terminalQuery(params)}`;
+}
+
+export function buildTerminalSocketUrl(params: TerminalSocketParams): string {
+  if (!params.projectId.trim()) return buildAppTerminalSocketUrl(params);
   const origin = params.origin.replace(/\/+$/, "");
   return `${origin}/api/projects/${encodeURIComponent(params.projectId)}/terminal?${
-    search.toString()
+    terminalQuery(params)
   }`;
 }
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   MAX_RECONNECT_ATTEMPTS,
+  buildAppTerminalSocketUrl,
   buildTerminalSocketUrl,
   reconnectDelayMs,
   shortSessionId,
@@ -48,6 +49,36 @@ describe("buildTerminalSocketUrl", () => {
   it("meng-encode project id", () => {
     const url = buildTerminalSocketUrl({ ...base, projectId: "a b" });
     expect(url).toContain("/api/projects/a%20b/terminal");
+  });
+
+  it("projectId kosong berarti sesi terminal milik aplikasi", () => {
+    const url = new URL(buildTerminalSocketUrl({ ...base, projectId: "" }));
+    expect(url.pathname).toBe("/api/app-terminal");
+    expect(url.searchParams.get("session")).toBe("session-1");
+    expect(url.searchParams.get("replay")).toBe("1");
+  });
+
+  it("projectId hanya spasi juga dianggap sesi aplikasi", () => {
+    const url = new URL(buildTerminalSocketUrl({ ...base, projectId: "   " }));
+    expect(url.pathname).toBe("/api/app-terminal");
+  });
+});
+
+describe("buildAppTerminalSocketUrl", () => {
+  it("merakit endpoint + query yang sama dengan sesi project", () => {
+    const { projectId: _ignored, ...rest } = base;
+    const url = new URL(buildAppTerminalSocketUrl(rest));
+    expect(url.pathname).toBe("/api/app-terminal");
+    expect(url.searchParams.get("shell")).toBe("zsh");
+    expect(url.searchParams.get("cols")).toBe("120");
+    expect(url.searchParams.get("rows")).toBe("40");
+    expect(url.searchParams.get("session")).toBe("session-1");
+  });
+
+  it("membuang trailing slash pada origin", () => {
+    const { projectId: _ignored, ...rest } = base;
+    const url = buildAppTerminalSocketUrl({ ...rest, origin: "wss://example.test/" });
+    expect(url.startsWith("wss://example.test/api/app-terminal?")).toBe(true);
   });
 });
 

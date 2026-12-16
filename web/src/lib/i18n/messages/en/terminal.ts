@@ -4,6 +4,7 @@ import type { MessageDict } from "../../types";
 export const terminal: MessageDict = {
   // TerminalPanel
   "terminal.panel.title": "Terminal",
+  "terminal.panel.appTitle": "App terminal (no project)",
   "terminal.panel.resize": "Resize terminal",
   "terminal.panel.closeTab": "Close {title}",
   "terminal.panel.sessionTitle": "{title} · session {id}",
@@ -18,7 +19,7 @@ export const terminal: MessageDict = {
   "terminal.panel.hideSession": "Hide terminal",
   "terminal.panel.noProject": "No project yet",
   "terminal.panel.noProjectHint":
-    "Select a project in Workspace to open a terminal.",
+    "Select a project in Workspace, or turn on the app terminal in Global Settings → Terminal.",
   "terminal.panel.empty": "No terminals",
   "terminal.panel.emptyHint": "Click + to create a new session.",
   "terminal.panel.connecting": "Connecting…",
@@ -40,4 +41,9 @@ export const terminal: MessageDict = {
   "terminal.session.nextMatch": "Next match",
   "terminal.session.close": "Close",
   "terminal.session.closeFind": "Close find",
+
+  // Global Settings → Terminal (terminal milik aplikasi)
+  "settings.terminal.appTerminal": "App terminal",
+  "settings.terminal.appTerminalDescription":
+    "Shell session owned by the app (no project), opened in your home directory. Off by default.",
 };

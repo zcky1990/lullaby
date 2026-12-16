@@ -4,6 +4,7 @@ import type { MessageDict } from "../../types";
 export const terminal: MessageDict = {
   // TerminalPanel
   "terminal.panel.title": "Terminal",
+  "terminal.panel.appTitle": "Terminal aplikasi (tanpa project)",
   "terminal.panel.resize": "Resize terminal",
   "terminal.panel.closeTab": "Tutup {title}",
   "terminal.panel.sessionTitle": "{title} · sesi {id}",
@@ -18,7 +19,7 @@ export const terminal: MessageDict = {
   "terminal.panel.hideSession": "Sembunyikan terminal",
   "terminal.panel.noProject": "Belum ada project",
   "terminal.panel.noProjectHint":
-    "Pilih project di Workspace untuk membuka terminal.",
+    "Pilih project di Workspace, atau aktifkan terminal aplikasi di Global Settings → Terminal.",
   "terminal.panel.empty": "Tidak ada terminal",
   "terminal.panel.emptyHint": "Klik + untuk membuat session baru.",
   "terminal.panel.connecting": "Connecting…",
@@ -40,4 +41,9 @@ export const terminal: MessageDict = {
   "terminal.session.nextMatch": "Next match",
   "terminal.session.close": "Close",
   "terminal.session.closeFind": "Close find",
+
+  // Global Settings → Terminal (terminal milik aplikasi)
+  "settings.terminal.appTerminal": "Terminal aplikasi",
+  "settings.terminal.appTerminalDescription":
+    "Sesi shell milik aplikasi (tanpa project), dijalankan di direktori home. Default mati.",
 };

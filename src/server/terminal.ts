@@ -10,6 +10,10 @@
  *   (dulu di-drop karena `pty === null`).
  * - Ada ping/pong JSON: socket mati karena sleep/jaringan putus terdeteksi,
  *   bukan menggantung "ready" selamanya.
+ *
+ * `handleTerminal` juga dipakai terminal milik aplikasi
+ * (`routes/app-terminal.ts`) lewat parameter `scope` (`project` default,
+ * `app` = tanpa project, sakelarnya di `app-terminal-settings.ts`).
  */
 import { Pty } from "@sigma/pty-ffi";
 import type { TerminalShell } from "../config/schema.ts";
@@ -24,6 +28,7 @@ import {
   subscribeTerminalOutput,
   sweepTerminalSessions,
   type TerminalSession,
+  type TerminalSessionScope,
   writeTerminalInput,
 } from "./terminal-sessions.ts";
 import {
@@ -133,6 +138,7 @@ export function handleTerminal(
   req: Request,
   cwd: string,
   defaultShell: TerminalShell = "zsh",
+  scope: TerminalSessionScope = "project",
 ): Response {
   if (req.headers.get("upgrade")?.toLowerCase() !== "websocket") {
     return new Response("WebSocket upgrade required", { status: 400 });
@@ -230,7 +236,7 @@ export function handleTerminal(
   socket.onopen = () => {
     void (async () => {
       let session = requestedSessionId ? getTerminalSession(requestedSessionId) : undefined;
-      if (session && session.workspace !== cwd) session = undefined;
+      if (session && (session.workspace !== cwd || session.scope !== scope)) session = undefined;
       const shellPath = session?.shell ?? await resolveShellPath(shellKind);
       let created = false;
 
@@ -238,6 +244,7 @@ export function handleTerminal(
         session = createTerminalSession({
           id: requestedSessionId || undefined,
           workspace: cwd,
+          scope,
           shell: shellPath,
           shellKind,
           cols: initialSize.cols,

@@ -5,6 +5,7 @@ import {
   createTerminalSession,
   getTerminalSession,
   latestTerminalSession,
+  listAppTerminalSessions,
   listTerminalSessions,
   MAX_SESSIONS_PER_WORKSPACE,
   normalizeTerminalText,
@@ -172,6 +173,30 @@ Deno.test("registry: sesi di-scope per workspace", () => {
   const latestB = latestTerminalSession("/tmp/b");
   equal(latestB?.id, b.id);
   equal(serializeTerminalSession(a).workspace, "/tmp/a");
+  closeAllTerminalSessions();
+});
+
+Deno.test("registry: sesi aplikasi tidak tercampur dengan sesi workspace", () => {
+  closeAllTerminalSessions();
+  const project = freshSession();
+  const app = createTerminalSession({
+    workspace: WS,
+    scope: "app",
+    shell: "/bin/zsh",
+    shellKind: "zsh",
+    cols: 80,
+    rows: 24,
+  });
+  equal(project.scope, "project", "default scope tetap project");
+  equal(app.scope, "app");
+
+  equal(listTerminalSessions(WS).length, 1, "daftar project hanya berisi sesi project");
+  equal(latestTerminalSession(WS)?.id, project.id);
+
+  const appSessions = listAppTerminalSessions();
+  equal(appSessions.length, 1);
+  equal(appSessions[0].id, app.id);
+  equal(serializeTerminalSession(app).scope, "app");
   closeAllTerminalSessions();
 });
 

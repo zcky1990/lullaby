@@ -56,7 +56,8 @@ diasumsikan GitHub. Auth memakai credential git lokal.
 | Field | Arti |
 |---|---|
 | `id` | Id sesi (dibuat klien saat membuka tab, atau UUID server) |
-| `workspace` | cwd shell (= `projects.workspace_path`), sekaligus scope kepemilikan |
+| `workspace` | cwd shell (= `projects.workspace_path`), sekaligus scope kepemilikan sesi |
+| `scope` | `project` (default, terikat workspace) atau `app` (terminal milik aplikasi) |
 | `status` | `starting` → `ready` → `exited` / `error` |
 | `buffer` | `TerminalRingBuffer` (default 400.000 karakter, offset absolut) |
 | `subscribers` | Socket yang sedang menempel |
@@ -112,6 +113,34 @@ Default shell global: `GET`/`PUT` `/api/settings/terminal` → `{ shell }`
 | DELETE | `/api/projects/:id/terminals/:sessionId` | kill sesi (PTY ikut mati) |
 
 Ketiganya memeriksa `workspace` project: sesi milik workspace lain → `404 session_not_found`.
+
+### Terminal milik aplikasi (tanpa project)
+
+Sesi project butuh `projects.workspace_path`; tanpa project terpilih panel Terminal dulu hanya
+menampilkan "Belum ada project". Aplikasi sekarang punya **sesi terminal sendiri**:
+
+| Hal | Nilai |
+|---|---|
+| Sakelar | `app_settings.app_terminal_enabled`, `GET`/`PUT /api/settings/app-terminal` → `{ enabled, cwd }` (UI: Global Settings → Terminal) |
+| Default | **mati** — semua endpoint sesi aplikasi menjawab `403 app_terminal_disabled` |
+| cwd | `appTerminalCwd()` = `$HOME` (fallback `appDataDir()`) |
+| Scope sesi | `TerminalSession.scope = "app"`; `listTerminalSessions(workspace)` tidak pernah memuatnya |
+| WS | `/api/app-terminal?cols=&rows=&shell=&session=&replay=` (frame sama dengan sesi project) |
+| REST | `GET /api/app-terminals` (daftar + `cwd`), `GET`/`DELETE /api/app-terminals/:sessionId` |
+| Kill | `DELETE` hanya untuk sesi ber-scope `app`; id sesi project → `404 session_not_found` |
+
+- Modul: `src/server/routes/app-terminal.ts` (dimount dari `main.ts`, jadi `router.ts` tidak
+  berubah) + `src/server/app-terminal-settings.ts` (sakelar, tanpa impor PTY supaya bisa diuji).
+- Menyetel sakelar ke `false` **menutup semua sesi aplikasi yang masih hidup** — supaya tidak
+  ada PTY yatim yang tidak bisa di-kill lagi (endpoint sesi ikut 403).
+- `handleTerminal(req, cwd, defaultShell, scope)` dipakai kedua jenis sesi; sesi hanya bisa
+  di-reattach bila `workspace` **dan** `scope` cocok.
+- Di UI, panel Terminal memakai sesi aplikasi saat **tidak ada project terpilih**:
+  `TerminalPanel` mengirim `projectId` kosong dan `buildTerminalSocketUrl`
+  (`web/src/lib/terminal-attach.ts`) memilih `/api/app-terminal`. Nilai sakelar dibaca ulang
+  tiap panel dibuka, jadi switch di Global Settings langsung berlaku.
+- Agent chat tetap hanya melihat sesi workspace project (`list_terminals` / `read_terminal` /
+  `write_terminal`), jadi sesi aplikasi tidak pernah ikut terbaca agent.
 
 ### UI
 

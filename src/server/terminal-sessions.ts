@@ -11,11 +11,17 @@
  * socket hanya "menempel" (attach) atau "melepas" (detach). Sesi menyimpan ring
  * buffer output, jadi bisa di-replay ke UI dan dibaca agent kapan saja.
  *
+ * Sesi punya `scope`: `project` (terikat `projects.workspace_path`, default) atau
+ * `app` (terminal milik aplikasi, tanpa project — lihat `routes/app-terminal.ts`).
+ *
  * Modul ini sengaja tidak mengimpor `@sigma/pty-ffi` (controller di-inject dari
  * `terminal.ts`) supaya bisa diuji tanpa PTY sungguhan.
  */
 
 export type TerminalSessionStatus = "starting" | "ready" | "exited" | "error";
+
+/** Kepemilikan sesi: `project` (per workspace) atau `app` (terminal aplikasi). */
+export type TerminalSessionScope = "project" | "app";
 
 /** Jembatan ke PTY sungguhan; diimplementasikan di `terminal.ts`. */
 export interface TerminalController {
@@ -52,6 +58,8 @@ export interface TerminalSession {
   id: string;
   /** Workspace (cwd) tempat shell dijalankan — sekaligus scope kepemilikan sesi. */
   workspace: string;
+  /** `project` = terikat workspace project; `app` = terminal milik aplikasi. */
+  scope: TerminalSessionScope;
   shell: string;
   shellKind: string;
   cols: number;
@@ -75,6 +83,7 @@ export interface TerminalSession {
 export interface SerializedTerminalSession {
   id: string;
   workspace: string;
+  scope: TerminalSessionScope;
   shell: string;
   shellKind: string;
   status: TerminalSessionStatus;
@@ -262,6 +271,8 @@ function now(): number {
 export interface CreateTerminalSessionInput {
   id?: string;
   workspace: string;
+  /** Default `project` (perilaku lama). */
+  scope?: TerminalSessionScope;
   shell: string;
   shellKind: string;
   cols: number;
@@ -299,6 +310,7 @@ export function createTerminalSession(input: CreateTerminalSessionInput): Termin
   const session: TerminalSession = {
     id: input.id?.trim() || crypto.randomUUID(),
     workspace: input.workspace,
+    scope: input.scope ?? "project",
     shell: input.shell,
     shellKind: input.shellKind,
     cols: input.cols,
@@ -324,10 +336,19 @@ export function getTerminalSession(id: string): TerminalSession | undefined {
   return sessions.get(id.trim());
 }
 
-/** Sesi milik workspace tertentu, terbaru lebih dulu. */
+/** Sesi milik workspace tertentu (sesi aplikasi tidak ikut), terbaru lebih dulu. */
 export function listTerminalSessions(workspace?: string): TerminalSession[] {
   const all = [...sessions.values()].filter((session) =>
-    !session.closed && (workspace === undefined || session.workspace === workspace)
+    !session.closed && session.scope === "project" &&
+    (workspace === undefined || session.workspace === workspace)
+  );
+  return all.sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+/** Sesi milik aplikasi (tanpa project), terbaru lebih dulu. */
+export function listAppTerminalSessions(): TerminalSession[] {
+  const all = [...sessions.values()].filter((session) =>
+    !session.closed && session.scope === "app"
   );
   return all.sort((a, b) => b.updatedAt - a.updatedAt);
 }
@@ -506,6 +527,7 @@ export function serializeTerminalSession(session: TerminalSession): SerializedTe
   return {
     id: session.id,
     workspace: session.workspace,
+    scope: session.scope,
     shell: session.shell,
     shellKind: session.shellKind,
     status: session.status,

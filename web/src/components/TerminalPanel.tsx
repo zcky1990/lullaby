@@ -28,7 +28,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { api, type TerminalShell } from "@/lib/api";
 import { useI18n, type Translator } from "@/lib/i18n";
 import { shortSessionId } from "@/lib/terminal-attach";
-import { terminalApi } from "@/lib/terminal-api";
+import { appTerminalApi, appTerminalSettingsApi, terminalApi } from "@/lib/terminal-api";
 import { cn } from "@/lib/utils";
 
 // PERF-7: xterm.js diangkut TerminalSession, jadi modulnya dimuat saat panel
@@ -92,8 +92,14 @@ export function TerminalPanel({ projectId, open, onClose }: Props) {
   const [resizing, setResizing] = useState(false);
   const [shell, setShell] = useState<TerminalShell>("zsh");
   const [defaultReady, setDefaultReady] = useState(false);
+  // Terminal milik aplikasi (tanpa project): hanya aktif bila sakelarnya on.
+  const [appEnabled, setAppEnabled] = useState(false);
   const handlesRef = useRef<Map<string, TerminalHandle>>(new Map());
   const tabRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+
+  /** Tanpa project terpilih → panel memakai sesi terminal milik aplikasi. */
+  const appScope = projectId === null;
+  const canUseTerminal = !appScope || appEnabled;
 
   const addInstance = useCallback((nextShell: TerminalShell = shell) => {
     const id = crypto.randomUUID();
@@ -116,6 +122,9 @@ export function TerminalPanel({ projectId, open, onClose }: Props) {
     if (projectId) {
       // Kegagalan kill tidak boleh memblokir UI (sesi mungkin sudah mati).
       void terminalApi.kill(projectId, id).catch(() => undefined);
+    } else {
+      // Sesi aplikasi; gagal (mis. sakelar sudah mati) juga tidak fatal.
+      void appTerminalApi.kill(id).catch(() => undefined);
     }
     setInstances((current) => {
       const next = current.filter((item) => item.id !== id);
@@ -146,6 +155,15 @@ export function TerminalPanel({ projectId, open, onClose }: Props) {
       })
       .catch(() => {
         // keep zsh fallback
+      });
+    appTerminalSettingsApi
+      .get()
+      .then((res) => {
+        if (!cancelled) setAppEnabled(res.enabled);
+      })
+      .catch(() => {
+        // sakelar tidak terbaca → anggap mati
+        if (!cancelled) setAppEnabled(false);
       })
       .finally(() => {
         if (!cancelled) setDefaultReady(true);
@@ -157,9 +175,27 @@ export function TerminalPanel({ projectId, open, onClose }: Props) {
     // Sesi tanpa penonton dibersihkan `sweepTerminalSessions` (idle 2 jam).
   }, [projectId]);
 
+  // Sakelar bisa diubah di Global Settings saat panel sudah ter-mount, jadi
+  // baca ulang tiap panel dibuka (tanpa ini panel memakai nilai basi).
   useEffect(() => {
-    if (open && projectId && defaultReady && instances.length === 0) addInstance(shell);
-  }, [open, projectId, defaultReady, instances.length, addInstance, shell]);
+    if (!open) return;
+    let cancelled = false;
+    appTerminalSettingsApi
+      .get()
+      .then((res) => {
+        if (!cancelled) setAppEnabled(res.enabled);
+      })
+      .catch(() => {
+        // biarkan nilai terakhir
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (open && canUseTerminal && defaultReady && instances.length === 0) addInstance(shell);
+  }, [open, canUseTerminal, defaultReady, instances.length, addInstance, shell]);
 
   useEffect(() => {
     try {
@@ -229,7 +265,7 @@ export function TerminalPanel({ projectId, open, onClose }: Props) {
         <div className="flex min-w-0 flex-1 items-stretch">
           <div
             className="flex shrink-0 items-center px-1.5 text-muted-foreground"
-            title={t("terminal.panel.title")}
+            title={appScope ? t("terminal.panel.appTitle") : t("terminal.panel.title")}
           >
             <SquareTerminal className="size-3.5 shrink-0 opacity-80" aria-hidden />
             <span className="sr-only">{t("terminal.panel.title")}</span>
@@ -324,7 +360,7 @@ export function TerminalPanel({ projectId, open, onClose }: Props) {
               onClick={() => addInstance(shell)}
               aria-label={t("terminal.panel.newSession")}
               title={t("terminal.panel.newSessionTitle", { shell })}
-              disabled={!projectId}
+              disabled={!canUseTerminal}
             >
               <Plus className="size-3.5" />
             </Button>
@@ -336,7 +372,7 @@ export function TerminalPanel({ projectId, open, onClose }: Props) {
                   className="size-7 text-muted-foreground hover:text-foreground"
                   aria-label={t("terminal.panel.shellLabel")}
                   title={t("terminal.panel.shellLabel")}
-                  disabled={!projectId}
+                  disabled={!canUseTerminal}
                 >
                   <ChevronDown className="size-3.5" />
                 </Button>
@@ -407,7 +443,7 @@ export function TerminalPanel({ projectId, open, onClose }: Props) {
       </div>
 
       <div className="relative min-h-0 flex-1 bg-[var(--terminal,var(--background))]">
-        {!projectId ? (
+        {!canUseTerminal ? (
           <Empty className="h-full border-0 p-6">
             <EmptyHeader>
               <EmptyMedia variant="icon">
@@ -466,7 +502,7 @@ export function TerminalPanel({ projectId, open, onClose }: Props) {
                   ) : null}
                   <Suspense fallback={<div className="h-full w-full" />}>
                     <TerminalSession
-                      projectId={projectId}
+                      projectId={projectId ?? ""}
                       sessionId={instance.id}
                       shell={instance.shell}
                       active={open && selected}

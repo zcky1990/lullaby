@@ -108,3 +108,15 @@ export function windowStatePath(): string {
 export function instancePath(): string {
   return join(appDataDir(), "instance.json");
 }
+
+/**
+ * cwd untuk sesi terminal milik aplikasi (tanpa project).
+ *
+ * Sesi project memakai `projects.workspace_path`; sesi aplikasi tidak punya
+ * project, jadi shell dijalankan di direktori home pengguna (fallback ke
+ * `appDataDir()` bila `HOME`/`USERPROFILE` tidak tersedia).
+ */
+export function appTerminalCwd(): string {
+  const home = Deno.env.get("HOME") ?? Deno.env.get("USERPROFILE");
+  return home?.trim() || appDataDir();
+}
