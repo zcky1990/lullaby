@@ -1,10 +1,6 @@
 import { equal } from "node:assert/strict";
 import { join } from "node:path";
-import {
-  contentTypeFor,
-  parsePreviewPath,
-  previewHeaders,
-} from "../src/server/preview-mime.ts";
+import { contentTypeFor, parsePreviewPath, previewHeaders } from "../src/server/preview-mime.ts";
 import {
   matchPreviewRoute,
   resolvePreviewFile,

@@ -1,6 +1,5 @@
 import {
   AutomationSettingsInput,
-  ChatToolsSettingsInput,
   EditorSettingsInput,
   LspProbeInput,
   LspSettingsInput,
@@ -13,6 +12,7 @@ import {
   UiPreferencesInput,
   WorkflowSettingsInput,
 } from "../../config/schema.ts";
+import { ChatToolsSettingsPatchInput } from "../../config/schema_background_patch.ts";
 import { PromptsSettingsPatchInput } from "../../config/schema_prompts_patch.ts";
 import { log } from "../../core/logger.ts";
 import { getAppSetting, getProject, setAppSetting } from "../../db/db.ts";
@@ -38,8 +38,11 @@ import {
   readChatToolsSettings,
 } from "../chat/settings.ts";
 import {
+  CHAT_BACKGROUND_MODE_KEY,
+  chatBackgroundMode,
   KEEP_RUNNING_ON_CLOSE_KEY,
   parseKeepRunningOnClose,
+  setChatBackgroundMode,
   setKeepRunningOnClose,
 } from "../chat/background.ts";
 import { normalizeMaxSteps } from "../chat/max-steps.ts";
@@ -208,12 +211,14 @@ export async function getChatToolsSettingsHandler(): Promise<Response> {
     writeReviewMode: settings.writeReviewMode,
     reviewKeepHours: settings.reviewKeepHours,
     keepRunningOnClose,
+    // BG-2: mode efektif (`off` | `park` | `background`); dipakai UI Global Settings.
+    chatBackgroundMode: chatBackgroundMode(),
     tools: CHAT_TOOL_CATALOG,
   });
 }
 
 export async function saveChatToolsSettingsHandler(req: Request): Promise<Response> {
-  const parsed = ChatToolsSettingsInput.safeParse(await readJson(req));
+  const parsed = ChatToolsSettingsPatchInput.safeParse(await readJson(req));
   if (!parsed.success) {
     return json({ error: "invalid_input", issues: parsed.error.issues }, 400);
   }
@@ -243,6 +248,16 @@ export async function saveChatToolsSettingsHandler(req: Request): Promise<Respon
   await setAppSetting(CHAT_MAX_STEPS_KEY, maxSteps == null ? "" : String(maxSteps));
   await setAppSetting(CHAT_WRITE_REVIEW_MODE_KEY, writeReviewMode);
   await setAppSetting(CHAT_REVIEW_KEEP_HOURS_KEY, String(reviewKeepHours));
+  if (parsed.data.chatBackgroundMode !== undefined) {
+    // BG-2: berlaku langsung (`window.ts` membaca cache modul ini). `off`
+    // mematikan sakelar lama `keepRunningOnClose` supaya keduanya konsisten.
+    const mode = parsed.data.chatBackgroundMode;
+    setChatBackgroundMode(mode);
+    await setAppSetting(CHAT_BACKGROUND_MODE_KEY, mode);
+    const keep = mode !== "off";
+    setKeepRunningOnClose(keep);
+    await setAppSetting(KEEP_RUNNING_ON_CLOSE_KEY, keep ? "true" : "false");
+  }
   if (parsed.data.keepRunningOnClose !== undefined) {
     // Berlaku langsung: window.ts membaca cache ini, tidak perlu restart.
     setKeepRunningOnClose(parsed.data.keepRunningOnClose);
@@ -258,6 +273,7 @@ export async function saveChatToolsSettingsHandler(req: Request): Promise<Respon
     maxSteps,
     writeReviewMode,
     reviewKeepHours,
+    chatBackgroundMode: chatBackgroundMode(),
   });
   return await getChatToolsSettingsHandler();
 }
@@ -439,8 +455,8 @@ export async function saveLspSettingsHandler(req: Request): Promise<Response> {
   }
   const settings = await writeLspSettings(parsed.data);
   await record("settings.lsp_updated", {
-    enabled: settings.enabled,
-    servers: settings.servers.length,
+    enabled: parsed.data.enabled,
+    servers: parsed.data.servers.length,
   });
   return json({ settings });
 }

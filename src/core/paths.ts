@@ -97,3 +97,14 @@ export function configPath(): string {
 export function windowStatePath(): string {
   return join(appDataDir(), "window.json");
 }
+
+/**
+ * Penanda instance yang sedang berjalan (BG-3, single-instance).
+ *
+ * Isinya `{ pid, port, token, startedAt }`; `main.ts` menolak membuka server
+ * kedua bila instance di berkas ini masih hidup. Berkas memuat token sesi,
+ * jadi ditulis dengan mode 0600 (lihat `src/core/instance.ts`).
+ */
+export function instancePath(): string {
+  return join(appDataDir(), "instance.json");
+}

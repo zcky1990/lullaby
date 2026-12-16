@@ -16,8 +16,8 @@ import {
   checkGitRepository,
   commit as gitCommit,
   createTag,
-  type GitCommit,
   getStatus,
+  type GitCommit,
   latestTag,
   logRange,
   normalizeWorkspacePath,
@@ -422,7 +422,9 @@ export async function commitAndTag(input: {
       ? `[git] commit dibuat: ${message}`
       : "[git] tidak ada perubahan untuk di-commit — tag dibuat di HEAD",
     `[git] tag dibuat: ${tag}`,
-    pushed ? "[git] push --follow-tags selesai" : pushError
+    pushed
+      ? "[git] push --follow-tags selesai"
+      : pushError
       ? `[git] push gagal: ${pushError}`
       : "[git] push dilewati (push=0)",
   ];

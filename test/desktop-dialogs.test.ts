@@ -68,7 +68,7 @@ Deno.test("window.ts: binding chooseDirectory meneruskan judul + folder awal", (
   const source = readFile("../src/desktop/window.ts");
   const block = source.split("win.bind(").slice(1)
     .map((part) => part.slice(0, 400))
-    .find((part) => part.startsWith('"chooseDirectory"'));
+    .find((part) => part.trimStart().startsWith('"chooseDirectory"'));
   ok(block, "binding chooseDirectory harus ada");
   ok(
     block.includes("(title: unknown, defaultPath: unknown)"),
@@ -84,7 +84,9 @@ Deno.test("window.ts: binding chooseDirectory meneruskan judul + folder awal", (
 Deno.test("bindings.ts: klien webview mengirim judul + folder awal", () => {
   const source = readFile("../web/src/lib/bindings.ts");
   ok(
-    source.includes("chooseDirectory?: (title?: string, defaultPath?: string) => Promise<string | null>;"),
+    source.includes(
+      "chooseDirectory?: (title?: string, defaultPath?: string) => Promise<string | null>;",
+    ),
     "tipe binding harus memuat dua argumen opsional",
   );
   ok(
@@ -92,7 +94,7 @@ Deno.test("bindings.ts: klien webview mengirim judul + folder awal", () => {
     "pembungkus harus meneruskan kedua argumen",
   );
   ok(
-    source.includes("typeof getBindings()?.chooseDirectory === \"function\""),
+    source.includes('typeof getBindings()?.chooseDirectory === "function"'),
     "canPickDirectory dipakai tombol browse (disabled di browser biasa)",
   );
 });

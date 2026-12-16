@@ -22,11 +22,11 @@ import { contentTypeFor, parsePreviewPath, previewHeaders } from "../preview-mim
 import { matchPreviewRoute, plainText, resolvePreviewPath } from "../preview-resolve.ts";
 
 export {
+  matchPreviewRoute,
   MAX_PREVIEW_BYTES,
   PREVIEW_PREFIX,
   type PreviewFileResult,
   type PreviewRoute,
-  matchPreviewRoute,
   resolvePreviewFile,
   resolvePreviewPath,
 } from "../preview-resolve.ts";

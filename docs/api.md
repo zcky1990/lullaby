@@ -12,6 +12,12 @@ Implementasi: `src/server/router.ts` (+ `src/server/routes/*`). Input divalidasi
 | `GET`  | `/api/health`        | Open, tanpa auth |
 | `GET`  | `/api/events`        | SSE activity     |
 | `GET`  | `/api/events/recent` | Snapshot events  |
+| `POST` | `/api/instance/open-window` | Tampilkan window instance ini (BG-3, auth `x-app-token`) |
+
+- `/api/instance/open-window` didaftarkan langsung di `main.ts` (bukan `router.ts`). Dipakai proses
+  kedua yang membaca `<appData>/instance.json` (`{ pid, port, token, startedAt }`, mode `0600`):
+  bila `GET /api/health` di port itu menjawab, proses baru hanya memanggil endpoint ini lalu keluar
+  — tidak ada server/SQLite penulis kedua. Detail: `docs/features/background-runs.md`.
 
 ## Backup & restore
 
@@ -99,7 +105,8 @@ router inti, jadi `router.ts` tidak berubah). Auth `app_token`.
 ### Chat tools (`/api/settings/chat-tools`)
 
 `GET`/`PUT` `{ autoApproveWrites, disabledTools, autoApproveTools, maxSteps, writeReviewMode,
-reviewKeepHours }` (`null` `maxSteps` = unlimited). `writeReviewMode`:
+reviewKeepHours, keepRunningOnClose, chatBackgroundMode }` (`null` `maxSteps` = unlimited).
+`writeReviewMode`:
 
 - `end` (default) — `write_file` langsung diterapkan; review dilakukan setelah run selesai
   (respons `done` membawa `runId` + `pendingChanges` + `reviewDeferred: true`).
@@ -107,6 +114,16 @@ reviewKeepHours }` (`null` `maxSteps` = unlimited). `writeReviewMode`:
 
 `reviewKeepHours` (1–168, default 24) mengatur berapa lama run dengan hunk Keep/Revert tetap di
 memori setelah selesai. Field yang tidak dikirim saat `PUT` mempertahankan nilai tersimpan.
+
+`keepRunningOnClose` / `chatBackgroundMode` mengatur apa yang terjadi saat window ditutup sementara
+ada run chat berjalan (berlaku langsung, tanpa restart):
+
+- `chatBackgroundMode`: `off` (keluar) | `park` (default: window di-minimize) | `background`
+  (window disembunyikan ke tray). `off` juga mematikan `keepRunningOnClose`; `park`/`background`
+  menyalakannya.
+- `keepRunningOnClose: false` tetap berlaku sebagai master switch (`off`).
+- Env `LULLABY_KEEP_RUNNING_ON_CLOSE=0` selalu menang atas keduanya.
+- Detail: `docs/features/background-runs.md`.
 
 ## Projects
 
@@ -223,6 +240,8 @@ Response chat: `done` | `approval_required` | `error` | `cancelled`.
   yang seluruhnya di-revert dihapus). Run disimpan 10 menit sejak `finishedAt` agar review masih
   bisa dilakukan.
 - `approval_required` dipakai mode review `before` (agent menunggu keputusan sebelum menulis).
+- Klien menempel ulang lewat `/chat/runs/:runId/stream` (`web/src/lib/useChatRunStream.ts`); banner
+  + tombol Cancel/Quit ada di `ChatBackgroundRunBanner`.
 
 ## Static
 

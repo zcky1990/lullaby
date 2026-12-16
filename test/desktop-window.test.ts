@@ -247,3 +247,53 @@ Deno.test("window.ts: close memarkir window saat masih ada run chat berjalan (RE
     "harus ada jalan keluar paksa (quit anyway)",
   );
 });
+
+/**
+ * BG-2: mode `background` = window disembunyikan ke tray, bukan minimize.
+ *
+ * Tray tidak ada di semua backend/OS, jadi tray yang gagal dibuat (`null`) harus
+ * jatuh ke `parkWindow` — jangan pernah `hide()` tanpa tray, karena window yang
+ * tidak terlihat tidak bisa dipulihkan.
+ */
+Deno.test("window.ts: mode background menyembunyikan window ke tray (BG-2)", () => {
+  const source = readWindowSource();
+  ok(source.includes("shouldBackgroundWindow"), "keputusan background dari background.ts");
+  ok(source.includes("chatBackgroundMode()"), "mode dibaca untuk menyiapkan tray saat start");
+  ok(source.includes(".Tray"), "tray dibuat lewat Deno.Tray (dijaga typeof)");
+  ok(source.includes('typeof ctor === "function"'), "Deno.Tray bisa tidak ada di type lib");
+  ok(
+    source.includes("trayId === 0"),
+    "trayId 0 = backend tanpa status area → tray dianggap tidak ada",
+  );
+  ok(source.includes("function createTray"), "pembuatan tray lewat helper yang dijaga try/catch");
+  ok(source.includes("function ensureTray"), "tray dibuat malas (hanya saat mode background)");
+  ok(source.includes("function backgroundWindow"), "penyembunyian window ke background");
+  ok(
+    source.includes("if (!tray) return false;"),
+    "tanpa tray: jangan hide window (tidak ada cara memulihkannya)",
+  );
+  ok(source.includes("function showWindow"), "tray harus bisa menampilkan window kembali");
+  ok(source.includes("export function showMainWindow"), "dipakai POST /api/instance/open-window");
+  ok(source.includes("Show window"), "menu tray: Show window");
+  ok(source.includes("Running sessions ("), "menu tray: jumlah run berjalan");
+  ok(source.includes("Cancel all runs"), "menu tray: batalkan semua run");
+  ok(source.includes("cancelAllChatRuns"), "cancel all memakai kebijakan server");
+  ok(source.includes("startBackgroundKeepAlive"), "timer keepalive menjaga runtime tetap hidup");
+  ok(source.includes("stopBackgroundKeepAlive"), "timer dihentikan saat window tampil lagi");
+
+  const requestStart = source.indexOf("export function requestAppClose");
+  ok(requestStart > 0, "requestAppClose harus ada");
+  const requestBlock = source.slice(requestStart, requestStart + 700);
+  ok(requestBlock.includes("shouldBackgroundWindow()"), "mode background dicek lebih dulu");
+  ok(requestBlock.includes("backgroundWindow(mainWindow)"), "coba sembunyikan ke tray");
+  ok(requestBlock.includes("parkWindow(mainWindow)"), "fallback REL-3 kalau tray tidak ada");
+});
+
+/** BG-3: penanda instance dihapus saat proses keluar supaya tidak jadi berkas basi. */
+Deno.test("window.ts: exit menghapus instance.json", () => {
+  const source = readWindowSource();
+  const start = source.indexOf("export function forceProcessExit");
+  ok(start > 0, "forceProcessExit harus ada");
+  const block = source.slice(start, start + 500);
+  ok(block.includes("clearInstanceFile()"), "instance.json dihapus sebelum Deno.exit");
+});

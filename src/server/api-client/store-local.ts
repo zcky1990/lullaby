@@ -42,7 +42,7 @@ import {
   maskEnvironment,
   serializeCollection,
 } from "./types.ts";
-import { DEFAULT_GIT_SCOPE, type ApiGitScope } from "./git-scope.ts";
+import { type ApiGitScope, DEFAULT_GIT_SCOPE } from "./git-scope.ts";
 
 const SLUG_PATTERN = /^[a-zA-Z0-9_.-]+$/;
 const REQUEST_FIELDS = [

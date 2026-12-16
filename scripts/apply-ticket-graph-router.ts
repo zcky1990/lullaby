@@ -47,9 +47,9 @@ interface Step {
 const STEPS: Step[] = [
   {
     label: "import helper graf tiket dari ../tickets/graph.ts",
-    find: ['  upsertIntegration,', '} from "../db/db.ts";'].join("\n"),
+    find: ["  upsertIntegration,", '} from "../db/db.ts";'].join("\n"),
     replace: [
-      '  upsertIntegration,',
+      "  upsertIntegration,",
       '} from "../db/db.ts";',
       GRAPH_IMPORT,
     ].join("\n"),
@@ -160,7 +160,7 @@ const REQUIRED = [
  * serialisasi/update tiket lokal lain (mis. di ekor berkas) yang perlu
  * ditangani terpisah.
  */
-const FORBIDDEN_BEFORE = ["parent_id", "depends_on", "from \"../tickets/graph.ts\""];
+const FORBIDDEN_BEFORE = ["parent_id", "depends_on", 'from "../tickets/graph.ts"'];
 
 /** Jumlah kemunculan yang diharapkan setelah patch. */
 const EXPECTED_AFTER: Array<[string, number]> = [

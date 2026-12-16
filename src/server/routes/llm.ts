@@ -13,7 +13,8 @@ function rejectCursorProvider(provider: string): Response | null {
   if (provider.toLowerCase() !== "cursor") return null;
   return json({
     error: "cursor_provider_removed",
-    message: "Provider Cursor SDK telah dihapus. Gunakan OpenAI, Anthropic, atau provider OpenAI-compatible.",
+    message:
+      "Provider Cursor SDK telah dihapus. Gunakan OpenAI, Anthropic, atau provider OpenAI-compatible.",
   }, 400);
 }
 

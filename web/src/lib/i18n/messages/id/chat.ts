@@ -88,6 +88,13 @@ export const chat: MessageDict = {
   "chat.review.appliedHint": "{summary} · chat tetap bisa dilanjutkan",
   "chat.review.revert": "Review & revert",
 
+  // Run background (BG-1): reattach setelah webview reload / window ditutup
+  "chat.backgroundRun.title": "Run masih berjalan di background · {count} langkah",
+  "chat.backgroundRun.hint":
+    "Langkah baru terus masuk otomatis. Menutup jendela membuat run lanjut di background; hentikan di sini kalau sudah tidak perlu.",
+  "chat.backgroundRun.cancel": "Hentikan run",
+  "chat.backgroundRun.quitAnyway": "Keluar sekarang",
+
   // Konteks & lampiran
   "chat.context.loading": "Membaca dokumen/tiket…",
   "chat.attachment.remove": "Hapus {name}",

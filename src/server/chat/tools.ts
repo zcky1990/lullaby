@@ -724,9 +724,7 @@ export async function executeTool(run: Run, call: ToolCall): Promise<string> {
         dependsOn,
       },
     ]);
-    const parentKey = parentId
-      ? nodes.find((node) => node.id === parentId)?.key ?? parentId
-      : null;
+    const parentKey = parentId ? nodes.find((node) => node.id === parentId)?.key ?? parentId : null;
     const dependsOnKeys = dependsOn.map((id) => nodes.find((node) => node.id === id)?.key ?? id);
     const depth = graph.depths[ticket.id] ?? 1;
     return `Created local ticket ${key}: "${ticket.title}" (status ${ticket.status}, level ${depth})` +

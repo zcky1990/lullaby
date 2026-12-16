@@ -21,9 +21,9 @@
 import { getAppSetting, setAppSetting } from "../db/db.ts";
 import {
   CACHE_TTL_MS,
+  CATALOG_URL,
   type CatalogSnapshot,
   type CatalogStore,
-  CATALOG_URL,
   loadCatalog,
   normalizeCatalog,
   type NormalizedCatalog,
@@ -92,9 +92,7 @@ const SOURCE_ALIASES: Record<string, CatalogSourceId> = {
  * dikenal → sumber default.
  */
 export function normalizeSourceId(value: unknown): CatalogSourceId {
-  const raw = typeof value === "string"
-    ? value.trim().toLowerCase().replace(/[._\s-]+/g, "")
-    : "";
+  const raw = typeof value === "string" ? value.trim().toLowerCase().replace(/[._\s-]+/g, "") : "";
   return SOURCE_ALIASES[raw] ?? DEFAULT_CATALOG_SOURCE;
 }
 

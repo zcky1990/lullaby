@@ -53,9 +53,7 @@ export function toIsoTimestamp(value: string | null | undefined): string | null 
   const clean = value.trim();
   if (!clean) return null;
   const sqlite = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})(\.\d+)?$/.exec(clean);
-  const normalized = sqlite
-    ? `${sqlite[1]}T${sqlite[2]}${sqlite[3] ?? ""}Z`
-    : clean;
+  const normalized = sqlite ? `${sqlite[1]}T${sqlite[2]}${sqlite[3] ?? ""}Z` : clean;
   const ms = Date.parse(normalized);
   return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
 }

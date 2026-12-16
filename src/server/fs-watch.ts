@@ -103,9 +103,7 @@ export function toRelativeWorkspacePath(
   const normalizedRoot = normalizeWorkspaceRoot(root);
   const path = rawPath.replace(/\\/g, "/");
   const rel = normalizedRoot
-    ? (path.startsWith(`${normalizedRoot}/`)
-      ? path.slice(normalizedRoot.length + 1)
-      : "")
+    ? (path.startsWith(`${normalizedRoot}/`) ? path.slice(normalizedRoot.length + 1) : "")
     : path.replace(/^\/+/, "");
   if (!rel || isIgnoredWorkspacePath(rel)) return null;
   return rel;

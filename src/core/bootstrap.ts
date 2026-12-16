@@ -9,8 +9,11 @@ import { ensureChatSessionTombstones } from "../db/chat-tombstones.ts";
 import { ensureApiClientTables } from "../db/api-client.ts";
 import { migratePlaintextSecrets } from "../secrets/migrate.ts";
 import {
+  CHAT_BACKGROUND_MODE_KEY,
   KEEP_RUNNING_ON_CLOSE_KEY,
+  parseChatBackgroundMode,
   parseKeepRunningOnClose,
+  setChatBackgroundMode,
   setKeepRunningOnClose,
 } from "../server/chat/background.ts";
 import { readChatToolsSettings } from "../server/chat/settings.ts";
@@ -52,6 +55,11 @@ export async function bootstrap(): Promise<void> {
     // lapisan desktop (`src/desktop/window.ts`) tidak boleh menyentuh SQLite.
     setKeepRunningOnClose(
       parseKeepRunningOnClose(await getAppSetting(KEEP_RUNNING_ON_CLOSE_KEY)),
+    );
+    // BG-2: `off` | `park` | `background`. Tidak di-set = diturunkan dari
+    // `keepRunningOnClose` (aktif → park), jadi instalasi lama tidak berubah.
+    setChatBackgroundMode(
+      parseChatBackgroundMode(await getAppSetting(CHAT_BACKGROUND_MODE_KEY)),
     );
   } catch (error) {
     log.warn("keep-running-on-close setting skipped", { error: String(error) });

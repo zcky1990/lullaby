@@ -18,6 +18,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { ChatBackgroundRunBanner } from "@/components/ChatBackgroundRunBanner";
 import {
   ChatMessageList,
   type ChatEntry,
@@ -763,6 +764,83 @@ export function ChatSidebar({
   const sessionIdRef = useRef<string | null>(sessionId);
   sessionIdRef.current = sessionId;
 
+  /**
+   * BG-1: muat ulang transkrip sesi dari server.
+   *
+   * Dipakai saat run yang menempel (reattach) selesai: jawaban akhir + perubahan
+   * sudah ditulis server, jadi transkrip server adalah sumber kebenaran (bukan
+   * menambal state lokal yang belum tentu tahu pesan user-nya).
+   */
+  const reloadTranscript = useCallback(
+    async (targetProjectId: string, targetSessionId: string) => {
+      try {
+        const detail = await api.getChatSession(targetProjectId, targetSessionId);
+        if (!shouldApplyChatSessionLoad(targetProjectId, projectIdRef.current)) return;
+        setEntries(
+          detail.messages.map((message) => ({
+            id: crypto.randomUUID(),
+            role: message.role,
+            content: message.content,
+            // Riwayat tidak menyimpan mode per pesan: plan lama dikenali dari
+            // bentuknya supaya aksi lihat/build/simpan tetap tersedia.
+            plan: message.role === "assistant" && isPlanLike(message.content),
+            changes: message.changes,
+          })),
+        );
+      } catch {
+        // gagal memuat ulang: transkrip yang sudah tampil dibiarkan apa adanya
+      }
+    },
+    [],
+  );
+
+  /**
+   * BG-1: run yang menempel selesai (`end` dari stream run) → bersihkan langkah
+   * + muat ulang transkrip. Bentuk state akhirnya sama dengan `handleResponse`
+   * (review deferred / butuh persetujuan / error), tetapi transkrip diambil
+   * ulang dari server alih-alih menambah entri assistant secara lokal.
+   */
+  const handleBackgroundRunEnd = useCallback(
+    (response: ChatResponse | null) => {
+      const activeProjectId = projectIdRef.current;
+      const activeSessionId = sessionIdRef.current;
+      resetSteps();
+      setSending(false);
+      setPermissionBusy(null);
+      if (!activeProjectId || !activeSessionId) return;
+      if (response?.status === "approval_required") {
+        setReviewOffer(null);
+        setPending({
+          runId: response.runId,
+          items: response.pending,
+          changes: response.pendingChanges ?? [],
+        });
+        dispatchReview(response.runId, response.pendingChanges ?? []);
+      } else if (response?.status === "error") {
+        setPending(null);
+        setError(response.error);
+      } else if (response?.status === "cancelled") {
+        setPending(null);
+        setError(undefined);
+      } else {
+        setPending(null);
+        const deferred = response ? readDeferredReview(response) : null;
+        setReviewOffer(deferred);
+        if (deferred) {
+          dispatchReview(deferred.runId, deferred.changes, { applied: true, focus: false });
+        }
+      }
+      void reloadTranscript(activeProjectId, activeSessionId);
+      refreshSessions().catch(console.error);
+    },
+    [reloadTranscript, refreshSessions, resetSteps],
+  );
+
+  /** Run background milik sesi tertentu (setelah reload, sesi aktif masih null). */
+  const handleAttachRunSession = useCallback((id: string) => {
+    setSessionId((current) => current ?? id);
+  }, []);
+
   useEffect(() => {
     const handler = (event: Event) => {
       const response = (event as CustomEvent<ChatResponse>).detail;
@@ -1356,6 +1434,15 @@ export function ChatSidebar({
       />
 
       <div className="flex flex-col gap-2 border-t p-3">
+        <ChatBackgroundRunBanner
+          projectId={projectId}
+          sessionId={sessionId}
+          enabled={!hidden && !sending && !pending}
+          onStep={mergeStep}
+          onAttachSession={handleAttachRunSession}
+          onEnd={handleBackgroundRunEnd}
+        />
+
         {pending && pending.changes.length > 0
           ? (
             <div className="flex flex-col gap-2 rounded-md border bg-card p-3">

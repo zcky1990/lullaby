@@ -1,6 +1,15 @@
 import { bootstrap, bootstrapBackground } from "./src/core/bootstrap.ts";
+import {
+  clearInstanceFile,
+  probeInstance,
+  readInstanceFile,
+  requestOpenWindow,
+  writeInstanceFile,
+} from "./src/core/instance.ts";
 import { setAppAddress } from "./src/server/api-client/send.ts";
-import { createMainWindow, requestAppClose } from "./src/desktop/window.ts";
+import { createMainWindow, requestAppClose, showMainWindow } from "./src/desktop/window.ts";
+import { isAuthorized, json } from "./src/server/http.ts";
+import { appToken } from "./src/server/session.ts";
 import { handleBackupRequest } from "./src/server/routes/backup.ts";
 import { handleChatReviewRequest } from "./src/server/routes/chat-review.ts";
 import { handleChatRunRequest } from "./src/server/routes/chat-runs.ts";
@@ -15,6 +24,29 @@ import { handleTicketGraphRequest } from "./src/server/routes/ticket-graph.ts";
 import { handleTemplatesRequest } from "./src/server/templates.ts";
 import { handleTerminalRequest } from "./src/server/routes/terminal.ts";
 import { handleRequest as handleCoreRequest } from "./src/server/router.ts";
+
+/**
+ * Single-instance (BG-3): instance lain mungkin masih hidup — mis. window-nya
+ * baru saja disembunyikan ke tray sementara run chat masih berjalan. Membuka
+ * server kedua berarti dua penulis SQLite ke `data.db` yang sama, jadi proses
+ * ini hanya meminta instance lama menampilkan window-nya lalu keluar.
+ *
+ * Pemeriksaan ini harus jalan **sebelum** `bootstrap()` (yang membuka DB).
+ */
+const existing = readInstanceFile();
+if (existing) {
+  if (await probeInstance(existing)) {
+    const shown = await requestOpenWindow(existing);
+    console.log(
+      shown
+        ? `Lullaby sudah berjalan di proses ${existing.pid}: window-nya ditampilkan.`
+        : `Lullaby sudah berjalan di proses ${existing.pid}.`,
+    );
+    Deno.exit(0);
+  }
+  // Berkas basi (proses mati / port dipakai hal lain): hapus lalu start normal.
+  clearInstanceFile();
+}
 
 await bootstrap();
 
@@ -50,6 +82,16 @@ const server = Deno.serve(
       return new Response(parked ? "Running in background..." : "Closing...", {
         headers: { "content-type": "text/plain" },
       });
+    }
+
+    // BG-3: dipakai proses kedua (instance.json) untuk meminta instance ini
+    // menampilkan window yang mungkin sedang disembunyikan ke tray.
+    if (pathname === "/api/instance/open-window") {
+      if (req.method.toUpperCase() !== "POST") {
+        return json({ error: "method_not_allowed" }, 405);
+      }
+      if (!isAuthorized(req)) return json({ error: "unauthorized" }, 401);
+      return json({ ok: showMainWindow() });
     }
 
     // PREVIEW-01: `/preview/<projectId>/<path>` menyajikan aset workspace apa
@@ -95,6 +137,13 @@ const server = Deno.serve(
 // Guard SSRF (LOCAL-7AD9D7): API aplikasi sendiri selalu diblok sebagai target.
 if (server.addr.transport === "tcp") {
   setAppAddress({ hostname: server.addr.hostname, port: server.addr.port });
+  // BG-3: penanda instance untuk proses berikutnya (dihapus saat exit).
+  writeInstanceFile({
+    pid: Deno.pid,
+    port: server.addr.port,
+    token: appToken(),
+    startedAt: new Date().toISOString(),
+  });
 }
 bootstrapBackground();
 

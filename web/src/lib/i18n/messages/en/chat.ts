@@ -89,6 +89,13 @@ export const chat: MessageDict = {
   "chat.review.appliedHint": "{summary} · you can keep chatting",
   "chat.review.revert": "Review & revert",
 
+  // Background run (BG-1): reattach after a webview reload / window close
+  "chat.backgroundRun.title": "Run still running in the background · {count} steps",
+  "chat.backgroundRun.hint":
+    "New steps keep streaming in. Closing the window keeps the run going; stop it here if you no longer need it.",
+  "chat.backgroundRun.cancel": "Stop run",
+  "chat.backgroundRun.quitAnyway": "Quit anyway",
+
   // Context & attachments
   "chat.context.loading": "Reading documents/tickets…",
   "chat.attachment.remove": "Remove {name}",

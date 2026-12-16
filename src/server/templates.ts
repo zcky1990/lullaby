@@ -17,7 +17,7 @@ import { isAuthorized, json, readJson, record } from "./http.ts";
 import { projectSlug } from "./skills.ts";
 import { parseWorkflow } from "./workflow/parse.ts";
 import { syncWorkflowSchedule } from "./workflow/schedule-sync.ts";
-import { WorkflowError, type WorkflowDefinition } from "./workflow/types.ts";
+import { type WorkflowDefinition, WorkflowError } from "./workflow/types.ts";
 
 /**
  * PROD-7 (LOCAL-CA872D) — project dari template.
@@ -255,9 +255,7 @@ function collectWorkflowSeeds(
       seeds.push({ slug, yaml, definition: parseWorkflow(yaml, slug) });
     } catch (error) {
       const workflowError = error as WorkflowError;
-      const detail = workflowError.issues?.length
-        ? `: ${workflowError.issues.join("; ")}`
-        : "";
+      const detail = workflowError.issues?.length ? `: ${workflowError.issues.join("; ")}` : "";
       problems.push(
         `${TEMPLATE_WORKFLOWS_DIR}/${slug}.yaml — ${workflowError.message}${detail}`,
       );
@@ -324,7 +322,9 @@ async function planWorkspace(
       if (bytes > MAX_TEMPLATE_BYTES) {
         throw new TemplateError(
           "template_too_large",
-          `Ukuran template "${id}" melebihi batas ${Math.round(MAX_TEMPLATE_BYTES / 1_000_000)} MB.`,
+          `Ukuran template "${id}" melebihi batas ${
+            Math.round(MAX_TEMPLATE_BYTES / 1_000_000)
+          } MB.`,
         );
       }
     }
@@ -351,10 +351,8 @@ async function readRolesSeed(
         `${TEMPLATE_ROLES_FILE} template "${id}" bukan JSON valid: ${(error as Error).message}`,
       );
     }
-    const list = Array.isArray(parsed)
-      ? parsed
-      : (parsed && typeof parsed === "object" &&
-          Array.isArray((parsed as { roles?: unknown }).roles))
+    const list = Array.isArray(parsed) ? parsed : (parsed && typeof parsed === "object" &&
+        Array.isArray((parsed as { roles?: unknown }).roles))
       ? (parsed as { roles: unknown[] }).roles
       : null;
     if (!list) {
@@ -369,9 +367,7 @@ async function readRolesSeed(
         throw new TemplateError(
           "template_roles_invalid",
           `${TEMPLATE_ROLES_FILE} template "${id}" tidak valid.`,
-          result.error.issues.map((issue) =>
-            `${issue.path.join(".") || "root"}: ${issue.message}`
-          ),
+          result.error.issues.map((issue) => `${issue.path.join(".") || "root"}: ${issue.message}`),
         );
       }
       roles.push(result.data);

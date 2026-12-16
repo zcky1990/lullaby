@@ -9,14 +9,11 @@
  * Prompt bisa di-override dari Global Settings → Prompts
  * (`app_settings.breakdown_prompt`).
  */
-import { getAppSetting, type LlmProviderRow, listLocalTickets } from "../db/db.ts";
+import { getAppSetting, listLocalTickets, type LlmProviderRow } from "../db/db.ts";
 import { createLocalTicketsBatch } from "../db/db.ts";
 import { complete, VARIANT_TEMPERATURE } from "../server/chat/llm.ts";
 import type { ChatTurn } from "../server/chat/types.ts";
-import {
-  type BreakdownTicketInput,
-  validateBreakdownBatch,
-} from "./graph.ts";
+import { type BreakdownTicketInput, validateBreakdownBatch } from "./graph.ts";
 import { ticketKeyOf } from "./status.ts";
 
 export const BREAKDOWN_PROMPT_KEY = "breakdown_prompt";
@@ -129,7 +126,9 @@ export function parseBreakdownTickets(text: string): BreakdownTicketInput[] {
 export interface BreakdownResult {
   ok: boolean;
   error?: string;
-  tickets: Array<{ id: string; key: string; title: string; parentId: string | null; dependsOn: string[] }>;
+  tickets: Array<
+    { id: string; key: string; title: string; parentId: string | null; dependsOn: string[] }
+  >;
   message: string;
 }
 

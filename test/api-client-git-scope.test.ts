@@ -145,7 +145,7 @@ Deno.test("api git-scope: server menolak commit/push scope workspace", () => {
   ok(guards.length >= 3, `guard scope workspace hanya ${guards.length}`);
   ok(setup.includes("SHARED_COMMIT_MESSAGE"));
   // Setup `workspace` tidak pernah commit otomatis (commit milik project).
-  ok(setup.includes('commit: null'));
+  ok(setup.includes("commit: null"));
   ok(setup.includes('git_scope: "workspace"'));
   // Migrasi git→local scope workspace tidak menghapus folder repo.
   ok(setup.includes("preservedPath"));

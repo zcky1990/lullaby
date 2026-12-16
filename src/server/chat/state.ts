@@ -86,6 +86,23 @@ export function listActiveRuns(): Run[] {
     .sort((a, b) => b.createdAt - a.createdAt);
 }
 
+/**
+ * Batalkan semua run yang masih berjalan (BG-2: menu tray "Cancel all runs").
+ * Urutannya sama dengan `POST …/chat/runs/:runId/cancel`: resolve izin yang
+ * menggantung dulu, lalu abort panggilan model yang sedang jalan.
+ */
+export function cancelAllActiveRuns(): number {
+  let count = 0;
+  for (const run of runs.values()) {
+    if (!isRunActive(run)) continue;
+    run.cancelled = true;
+    run.pendingPermission?.resolve("deny");
+    run.abort?.abort();
+    count++;
+  }
+  return count;
+}
+
 export function setRun(run: Run): void {
   runs.set(run.id, run);
 }

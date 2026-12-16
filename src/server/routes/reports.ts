@@ -42,9 +42,7 @@ export async function handleReportsRequest(req: Request): Promise<Response | nul
   if (pathname !== TIMELINE_PATH && pathname !== DAILY_PATH) return null;
   if (!isAuthorized(req)) return json({ error: "unauthorized" }, 401);
   if (req.method.toUpperCase() !== "GET") return json({ error: "method_not_allowed" }, 405);
-  return pathname === TIMELINE_PATH
-    ? await timelineResponse(url)
-    : await dailyResponse(url);
+  return pathname === TIMELINE_PATH ? await timelineResponse(url) : await dailyResponse(url);
 }
 
 async function timelineResponse(url: URL): Promise<Response> {

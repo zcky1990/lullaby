@@ -18,8 +18,7 @@ Deno.env.set("RND_APP_DATA_DIR", dataDir);
 const db = await import("../src/db/db.ts");
 db.closeDb();
 
-const { closeDb, createLocalTicket, createLocalTicketsBatch, createProject, listLocalTickets } =
-  db;
+const { closeDb, createLocalTicket, createLocalTicketsBatch, createProject, listLocalTickets } = db;
 const {
   analyzeTicketGraph,
   findDependencyCycle,

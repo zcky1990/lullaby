@@ -118,7 +118,32 @@ const ANSI_PATTERN = new RegExp(
   "g",
 );
 
-const CONTROL_PATTERN = new RegExp("[\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f]", "g");
+/**
+ * Kode karakter kontrol non-printable: NUL–BS (0x00–0x08), VT (0x0b), FF (0x0c),
+ * SO–US (0x0e–0x1f), DEL (0x7f). `\t` (0x09), `\n` (0x0a), `\r` (0x0d) dipertahankan.
+ */
+function isControlCode(code: number): boolean {
+  return code <= 0x08 || code === 0x0b || code === 0x0c ||
+    (code >= 0x0e && code <= 0x1f) || code === 0x7f;
+}
+
+/**
+ * Buang karakter kontrol non-printable dari teks terminal.
+ *
+ * Ditulis sebagai filter kode karakter (bukan regex `[\x00-\x1f]`) supaya tidak
+ * memicu rule lint `no-control-regex` dan tidak perlu `deno-lint-ignore`.
+ */
+export function stripControlChars(text: string): string {
+  if (!text) return "";
+  let out = "";
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (!isControlCode(text.charCodeAt(i))) continue;
+    if (i > start) out += text.slice(start, i);
+    start = i + 1;
+  }
+  return start === 0 ? text : out + text.slice(start);
+}
 
 /** Buang escape sequence ANSI/OSC dari output terminal. */
 export function stripAnsi(text: string): string {
@@ -138,7 +163,7 @@ export function normalizeTerminalText(text: string): string {
     const lastReturn = line.lastIndexOf("\r");
     return lastReturn >= 0 ? line.slice(lastReturn + 1) : line;
   });
-  return lines.join("\n").replace(CONTROL_PATTERN, "");
+  return stripControlChars(lines.join("\n"));
 }
 
 function lastLines(text: string, count: number): string {

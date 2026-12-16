@@ -105,22 +105,20 @@ local run means a green PR.
   create branch, merge, stash with `--` path guards). UI is SourceTree-like: `GitPanel` (workspace,
   local/remotes/stashes) in the aside and `GitTab` (toolbar + File Status / History with file list |
   diff splitter + commit form) in the tab; routes under `/api/projects/:id/git/*`. Expects a git
-  repository; returns a clear error otherwise.
-  Klik kanan pada file di tab Git membuka menu SourceTree-like (stage/unstage + reset perubahan:
-  untracked = hapus file, tracked = `git restore --source=HEAD`), dan hunk pada diff bisa
-  di-stage/unstage/dibuang per bagian (partial staging). Keduanya dilayani
-  `src/server/routes/git-actions.ts` (`POST …/git/discard`, `POST …/git/apply-patch`) yang dimount
-  dari `main.ts`, dengan guard path di `src/server/git-patch.ts`.
+  repository; returns a clear error otherwise. Klik kanan pada file di tab Git membuka menu
+  SourceTree-like (stage/unstage + reset perubahan: untracked = hapus file, tracked =
+  `git restore --source=HEAD`), dan hunk pada diff bisa di-stage/unstage/dibuang per bagian (partial
+  staging). Keduanya dilayani `src/server/routes/git-actions.ts` (`POST …/git/discard`,
+  `POST …/git/apply-patch`) yang dimount dari `main.ts`, dengan guard path di
+  `src/server/git-patch.ts`.
 
   **Alur PR (PROD-4 · LOCAL-82B8E0)**: `src/server/routes/github-pr.ts` melayani
-  `POST/GET /api/projects/:id/github/pull-request` (dimount dari `main.ts`) memakai token
-  integrasi GitHub project lewat `src/integrations/github.ts` (`createPullRequest`,
-  `getPullRequest`, `listPullRequests`). Tombol **Buat PR** ada di toolbar tab Git dan di
-  tab Review setelah semua perubahan chat Build diterima
-  (`web/src/components/git/GitPrButton.tsx`). Judul/body bisa dibuat LLM dari `git diff`
-  (`generate: true`), `ticketId` menulis tautan PR ke deskripsi tiket lokal, dan
-  `?secrets=1` ikut mengirim konfigurasi integrasi ter-masking. Lihat
-  `docs/features/github-pr.md`.
+  `POST/GET /api/projects/:id/github/pull-request` (dimount dari `main.ts`) memakai token integrasi
+  GitHub project lewat `src/integrations/github.ts` (`createPullRequest`, `getPullRequest`,
+  `listPullRequests`). Tombol **Buat PR** ada di toolbar tab Git dan di tab Review setelah semua
+  perubahan chat Build diterima (`web/src/components/git/GitPrButton.tsx`). Judul/body bisa dibuat
+  LLM dari `git diff` (`generate: true`), `ticketId` menulis tautan PR ke deskripsi tiket lokal, dan
+  `?secrets=1` ikut mengirim konfigurasi integrasi ter-masking. Lihat `docs/features/github-pr.md`.
 - **Terminal**: `src/server/terminal.ts` upgrades `/api/projects/:id/terminal` to a WebSocket and
   runs an interactive shell (`zsh`/`bash`, query `shell=` or global `terminal_shell` in
   `app_settings`) in the project workspace via a real PTY (`@sigma/pty-ffi`) with resize support.

@@ -69,7 +69,13 @@ export async function checkSharedTarget(
 ): Promise<SharedTargetCheck> {
   const rel = normalizeRel(folder);
   if (!rel) {
-    return { ok: false, exists: false, empty: false, adoptable: false, error: "Folder wajib diisi." };
+    return {
+      ok: false,
+      exists: false,
+      empty: false,
+      adoptable: false,
+      error: "Folder wajib diisi.",
+    };
   }
   const target = `${workspacePath.replace(/\/+$/, "")}/${rel}`;
   if (!isPathInside(workspacePath, target)) {

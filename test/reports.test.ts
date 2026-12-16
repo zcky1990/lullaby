@@ -12,7 +12,10 @@ Deno.test("reports: timestamp SQLite dinormalkan ke ISO UTC", () => {
 });
 
 Deno.test("reports: describeEvent mengambil judul + status dari payload", () => {
-  equal(timeline.describeEvent({ title: "Tiket A", status: "In Progress" }), "Tiket A · In Progress");
+  equal(
+    timeline.describeEvent({ title: "Tiket A", status: "In Progress" }),
+    "Tiket A · In Progress",
+  );
   equal(timeline.describeEvent({ workflow_name: "nightly" }), "nightly");
   equal(timeline.describeEvent({ path: "/tmp/a.json", scope: "global" }), "/tmp/a.json · global");
   equal(timeline.describeEvent({}), null);
@@ -110,14 +113,47 @@ Deno.test("reports: ringkasan harian menghitung tiket, workflow, dan event", () 
       { id: "p2", name: "Beta" },
     ],
     tickets: [
-      { projectId: "p1", id: "t1", title: "Selesai", status: "Done", updatedAt: "2025-01-31T10:00:00.000Z" },
-      { projectId: "p1", id: "t2", title: "Jalan", status: "In Progress", updatedAt: "2025-01-31T11:00:00.000Z" },
-      { projectId: "p2", id: "t3", title: "Kemarin", status: "Done", updatedAt: "2025-01-30T11:00:00.000Z" },
+      {
+        projectId: "p1",
+        id: "t1",
+        title: "Selesai",
+        status: "Done",
+        updatedAt: "2025-01-31T10:00:00.000Z",
+      },
+      {
+        projectId: "p1",
+        id: "t2",
+        title: "Jalan",
+        status: "In Progress",
+        updatedAt: "2025-01-31T11:00:00.000Z",
+      },
+      {
+        projectId: "p2",
+        id: "t3",
+        title: "Kemarin",
+        status: "Done",
+        updatedAt: "2025-01-30T11:00:00.000Z",
+      },
     ],
     runs: [
-      { projectId: "p1", workflowName: "nightly", status: "success", startedAt: "2025-01-31T02:00:00.000Z" },
-      { projectId: "p2", workflowName: "deploy", status: "failed", startedAt: "2025-01-31T03:00:00.000Z" },
-      { projectId: "p2", workflowName: "deploy", status: "success", startedAt: "2025-01-29T03:00:00.000Z" },
+      {
+        projectId: "p1",
+        workflowName: "nightly",
+        status: "success",
+        startedAt: "2025-01-31T02:00:00.000Z",
+      },
+      {
+        projectId: "p2",
+        workflowName: "deploy",
+        status: "failed",
+        startedAt: "2025-01-31T03:00:00.000Z",
+      },
+      {
+        projectId: "p2",
+        workflowName: "deploy",
+        status: "success",
+        startedAt: "2025-01-29T03:00:00.000Z",
+      },
     ],
     highlights: [
       { type: "backup.exported", ts: "2025-01-31T09:00:00.000Z", label: "global" },

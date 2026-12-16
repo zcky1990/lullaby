@@ -14,17 +14,13 @@
  * - slug/nama collection boleh dipakai sebagai alamat (model tidak perlu hafal id).
  */
 import {
+  type ApiKeyValueInput,
   ApiRequestInput,
   ApiRequestUpdateInput,
-  type ApiKeyValueInput,
 } from "../../config/schema-api.ts";
 import * as gitStore from "../api-client/store-git.ts";
 import * as local from "../api-client/store-local.ts";
-import type {
-  ApiCollection,
-  ApiEnvironment,
-  ApiRequestRecord,
-} from "../api-client/types.ts";
+import type { ApiCollection, ApiEnvironment, ApiRequestRecord } from "../api-client/types.ts";
 import type { ToolDef } from "./types.ts";
 
 const MAX_RESULT = 60_000;
@@ -64,9 +60,9 @@ function collectionSummary(collection: ApiCollection): Record<string, unknown> {
 }
 
 function maskKeyValues(values: ApiKeyValueInput[]): ApiKeyValueInput[] {
-  return values.map((entry) => entry.secret && entry.value
-    ? { ...entry, value: MASK }
-    : { ...entry });
+  return values.map((entry) =>
+    entry.secret && entry.value ? { ...entry, value: MASK } : { ...entry }
+  );
 }
 
 function maskAuth(auth: ApiRequestRecord["auth"]): ApiRequestRecord["auth"] {
@@ -109,9 +105,9 @@ async function requireCollection(
 ): Promise<ApiCollection> {
   const wanted = typeof raw === "string" ? raw.trim() : "";
   const collections = await local.listCollections(projectId);
-  const available = collections.map((collection) =>
-    `${collection.name} (${collection.slug} · ${collection.id})`
-  ).join(", ") || "(belum ada)";
+  const available =
+    collections.map((collection) => `${collection.name} (${collection.slug} · ${collection.id})`)
+      .join(", ") || "(belum ada)";
   if (!wanted) {
     throw new Error(`collection wajib diisi. Tersedia: ${available}.`);
   }
@@ -475,7 +471,7 @@ const REQUEST_FIELDS = {
     type: "string",
     description: "Collection id, slug, or name (from list_api_collections).",
   },
-  name: { type: "string", description: "Request name, e.g. \"Get user\"." },
+  name: { type: "string", description: 'Request name, e.g. "Get user".' },
   slug: { type: "string", description: "Optional key/file slug (default from name)." },
   folder: { type: "string", description: "Optional folder inside the collection." },
   method: { type: "string", enum: METHODS },

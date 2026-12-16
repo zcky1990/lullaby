@@ -169,7 +169,11 @@ Deno.test("openrouter: model tanpa prefix vendor masuk bucket 'other'", () => {
   const catalog = normalizeOpenRouterCatalog({
     data: [
       { id: "no-vendor-model", name: "No Vendor", architecture: { output_modalities: ["text"] } },
-      { id: "meta-llama/llama-3.3-70b-instruct", name: "Meta: Llama 3.3", supported_parameters: ["tools"] },
+      {
+        id: "meta-llama/llama-3.3-70b-instruct",
+        name: "Meta: Llama 3.3",
+        supported_parameters: ["tools"],
+      },
       { id: "x-ai/grok-4", name: "xAI: Grok 4", supported_parameters: ["tools"] },
     ],
   });
@@ -192,7 +196,10 @@ Deno.test("openrouter: helper vendor (prefix, nama tampilan, buang prefix nama)"
   equal(prettifyVendor("some-new-vendor"), "Some New Vendor");
   equal(prettifyVendor("z-ai"), "Z.ai");
 
-  equal(stripVendorPrefix("Anthropic: Claude Sonnet 4.5", "Anthropic", "anthropic"), "Claude Sonnet 4.5");
+  equal(
+    stripVendorPrefix("Anthropic: Claude Sonnet 4.5", "Anthropic", "anthropic"),
+    "Claude Sonnet 4.5",
+  );
   equal(stripVendorPrefix("xAI: Grok 4", "xAI", "x-ai"), "Grok 4");
   // Prefix bukan vendor-nya → dibiarkan.
   equal(stripVendorPrefix("Llama: Special", "Meta Llama", "meta-llama"), "Llama: Special");

@@ -149,8 +149,10 @@ const FilePreviewTab = lazy(() => import("@/components/FilePreviewTab"));`,
   {
     target: "app",
     label: "shortcut ⌘/Ctrl+Shift+V mencakup gambar/SVG/PDF",
-    find: String.raw`      if (!/\.(md|markdown|mdx)$/i.test(path) && !isPreviewableHtml(path)) return;`,
-    replace: String.raw`      if (!/\.(md|markdown|mdx)$/i.test(path) && !isPreviewablePath(path)) return;`,
+    find: String
+      .raw`      if (!/\.(md|markdown|mdx)$/i.test(path) && !isPreviewableHtml(path)) return;`,
+    replace: String
+      .raw`      if (!/\.(md|markdown|mdx)$/i.test(path) && !isPreviewablePath(path)) return;`,
   },
   {
     target: "app",

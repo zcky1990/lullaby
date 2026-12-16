@@ -1,5 +1,12 @@
+import { clearInstanceFile } from "../core/instance.ts";
 import { appDataDir, windowStatePath } from "../core/paths.ts";
-import { shouldKeepProcessAlive } from "../server/chat/background.ts";
+import {
+  activeChatRunCount,
+  cancelAllChatRuns,
+  chatBackgroundMode,
+  shouldBackgroundWindow,
+  shouldKeepProcessAlive,
+} from "../server/chat/background.ts";
 import { directoryExists, pickDirectory } from "./dialogs.ts";
 import { envFlagEnabled, resolveWindowChrome, type WindowChrome } from "./window-chrome.ts";
 import {
@@ -24,6 +31,12 @@ const FRAMED_WINDOW_ENV = "LULLABY_FRAMED_WINDOW";
 
 /** Lingkungan untuk memaksa `frameless` di semua platform (lihat window-chrome.ts). */
 const FRAMELESS_WINDOW_ENV = "LULLABY_FRAMELESS_WINDOW";
+
+/** Lingkungan untuk menunjuk berkas PNG ikon tray (default: icons/lullaby-512.png). */
+const TRAY_ICON_ENV = "LULLABY_TRAY_ICON";
+
+/** Jeda penyegaran menu tray selama window disembunyikan (sekaligus keepalive). */
+const BACKGROUND_KEEPALIVE_MS = 30_000;
 
 /** Batas pergeseran drag per event; nilai aneh dari webview tidak boleh merusak posisi. */
 const MAX_DRAG_DELTA = 20000;
@@ -71,11 +84,11 @@ interface DragState {
  *
  * Dokumentasi resmi (`docs.deno.com/runtime/desktop/windows/`) memuat
  * `setTitle()`, `getSize()`, `getPosition()`, `setPosition()`, dan `close()`,
- * tetapi **tidak** memuat `minimize()`/`maximize()`. Cast ini membuat berkas ini
- * tetap lolos `deno check --desktop` pada type lib mana pun, dan setiap fitur
- * opsional dijaga `typeof` + `try/catch` supaya tidak pernah menggagalkan start:
- * kapabilitas dilaporkan apa adanya, webview menyembunyikan tombol yang tidak
- * didukung.
+ * tetapi **tidak** memuat `minimize()`/`maximize()`/`hide()`/`show()`. Cast ini
+ * membuat berkas ini tetap lolos `deno check --desktop` pada type lib mana pun,
+ * dan setiap fitur opsional dijaga `typeof` + `try/catch` supaya tidak pernah
+ * menggagalkan start: kapabilitas dilaporkan apa adanya, webview menyembunyikan
+ * tombol yang tidak didukung.
  */
 type WindowApi = {
   setTitle?: (value: string) => void;
@@ -87,8 +100,27 @@ type WindowApi = {
   maximize?: () => void;
   navigate?: (url: string) => void;
   hide?: () => void;
+  show?: () => void;
   close?: () => void;
   focus?: () => void;
+};
+
+/**
+ * Bagian API tray (`Deno.Tray`) yang dipakai di sini, juga longgar.
+ * Tray tidak tersedia di semua backend/OS (Linux butuh AppIndicator), jadi
+ * setiap akses dijaga `typeof` + `try/catch` dan kegagalan = `null`
+ * (pemanggil jatuh ke perilaku parkir REL-3).
+ */
+type TrayApi = {
+  trayId?: number;
+  setIcon?: (bytes: Uint8Array) => void;
+  setTooltip?: (text: string | null) => void;
+  setMenu?: (items: unknown[]) => void;
+  addEventListener?: (
+    type: string,
+    listener: (event: { detail?: { id?: string } }) => void,
+  ) => void;
+  destroy?: () => void;
 };
 
 /** Payload `windowControl` dari webview (string lama atau objek dengan hint layar). */
@@ -401,10 +433,13 @@ let processExiting = false;
 /**
  * Terminate via `Deno.exit(0)` — never `win.close()` (denoland/deno#36119).
  * Defer a tick so the current HTTP/binding response can finish.
+ * BG-3: penanda instance dihapus di sini supaya proses berikutnya tidak
+ * mencoba memakai instance yang sudah mati.
  */
 export function forceProcessExit(delayMs = 20): void {
   if (processExiting) return;
   processExiting = true;
+  clearInstanceFile();
   setTimeout(() => {
     try {
       Deno.exit(0);
@@ -444,15 +479,205 @@ function parkWindow(win: Deno.BrowserWindow): boolean {
   return false;
 }
 
+/* -------------------------------------------------------------------------- */
+/* Tray icon (BG-2)                                                            */
+/* -------------------------------------------------------------------------- */
+
+let tray: TrayApi | null = null;
+let trayCreating: Promise<TrayApi | null> | null = null;
+let keepAliveTimer: TimerHandle | undefined;
+
+function trayConstructor(): (new () => TrayApi) | null {
+  const ctor = (Deno as unknown as { Tray?: unknown }).Tray;
+  return typeof ctor === "function" ? (ctor as new () => TrayApi) : null;
+}
+
+/**
+ * Ikon tray (PNG). Kandidat pertama bisa di-override lewat `LULLABY_TRAY_ICON`;
+ * sisanya path relatif cwd dan relatif modul ini (dev). Gagal baca = `null`
+ * → tray dianggap tidak tersedia (window tidak akan di-hide).
+ */
+async function readTrayIcon(): Promise<Uint8Array | null> {
+  const candidates: string[] = [];
+  try {
+    const override = Deno.env.get(TRAY_ICON_ENV)?.trim();
+    if (override) candidates.push(override);
+  } catch {
+    // tanpa izin env: pakai kandidat bawaan
+  }
+  candidates.push("icons/lullaby-512.png");
+  try {
+    const { pathname } = new URL("../../icons/lullaby-512.png", import.meta.url);
+    candidates.push(decodeURIComponent(Deno.build.os === "windows" ? pathname.slice(1) : pathname));
+  } catch {
+    // import.meta.url tidak bisa di-resolve (mis. binary): lewati
+  }
+  for (const path of candidates) {
+    try {
+      return await Deno.readFile(path);
+    } catch {
+      // coba kandidat berikutnya
+    }
+  }
+  return null;
+}
+
+/** Menu tray: Show window / Running sessions (n) / Cancel all runs / Quit. */
+function trayMenuItems(): unknown[] {
+  const count = activeChatRunCount();
+  return [
+    { item: { label: "Show window", id: "show", enabled: true } },
+    { item: { label: `Running sessions (${count})`, id: "sessions", enabled: count > 0 } },
+    "separator",
+    { item: { label: "Cancel all runs", id: "cancel", enabled: count > 0 } },
+    "separator",
+    { item: { label: "Quit", id: "quit", enabled: true } },
+  ];
+}
+
+function refreshTrayMenu(): void {
+  try {
+    tray?.setMenu?.(trayMenuItems());
+  } catch {
+    // menu tray gagal diperbarui: jangan pernah melempar dari timer
+  }
+}
+
+async function createTray(win: Deno.BrowserWindow): Promise<TrayApi | null> {
+  const Ctor = trayConstructor();
+  if (!Ctor) return null;
+  try {
+    const created = new Ctor();
+    // `trayId === 0` = backend tidak punya status area (lihat referensi tray).
+    if (typeof created.trayId === "number" && created.trayId === 0) {
+      created.destroy?.();
+      return null;
+    }
+    const icon = await readTrayIcon();
+    if (!icon) {
+      // Tray tanpa ikon tidak terlihat dan tidak bisa diklik.
+      created.destroy?.();
+      return null;
+    }
+    created.setIcon?.(icon);
+    created.setTooltip?.(APP_NAME);
+    created.setMenu?.(trayMenuItems());
+    created.addEventListener?.("menuclick", (event) => {
+      handleTrayMenuAction(win, event?.detail?.id);
+    });
+    tray = created;
+    return created;
+  } catch {
+    return null;
+  }
+}
+
+/** Tray dibuat malas: hanya saat mode `background` benar-benar dipakai. */
+function ensureTray(win: Deno.BrowserWindow): Promise<TrayApi | null> {
+  if (tray) return Promise.resolve(tray);
+  if (!trayCreating) {
+    trayCreating = createTray(win).catch(() => null).finally(() => {
+      trayCreating = null;
+    });
+  }
+  return trayCreating;
+}
+
+function handleTrayMenuAction(win: Deno.BrowserWindow, id?: string): void {
+  switch (id) {
+    case "show":
+    case "sessions":
+      showWindow(win);
+      break;
+    case "cancel":
+      cancelAllChatRuns();
+      refreshTrayMenu();
+      break;
+    case "quit":
+      forceProcessExit();
+      break;
+    default:
+      break;
+  }
+}
+
+/** Tampilkan window yang disembunyikan/di-minimize (menu tray, dock reopen). */
+function showWindow(win: Deno.BrowserWindow): boolean {
+  const api = windowApi(win);
+  try {
+    if (typeof api.show === "function") {
+      api.show();
+    } else if (typeof api.focus === "function") {
+      api.focus();
+    } else {
+      return false;
+    }
+  } catch {
+    return false;
+  }
+  stopBackgroundKeepAlive();
+  refreshTrayMenu();
+  return true;
+}
+
+/** Dipakai `POST /api/instance/open-window` (instance kedua meminta window tampil). */
+export function showMainWindow(): boolean {
+  return mainWindow ? showWindow(mainWindow) : false;
+}
+
+/**
+ * Timer selama window disembunyikan: menjaga runtime tetap hidup (window
+ * terakhir tersembunyi + tidak ada async work = proses keluar) sekaligus
+ * menyegarkan jumlah run di menu tray.
+ */
+function startBackgroundKeepAlive(): void {
+  if (keepAliveTimer !== undefined) return;
+  keepAliveTimer = setInterval(() => {
+    refreshTrayMenu();
+  }, BACKGROUND_KEEPALIVE_MS);
+}
+
+function stopBackgroundKeepAlive(): void {
+  if (keepAliveTimer !== undefined) clearInterval(keepAliveTimer);
+  keepAliveTimer = undefined;
+}
+
+/**
+ * Sembunyikan window ke background (mode `background`).
+ * `false` = tray belum/tidak tersedia → pemanggil jatuh ke `parkWindow`,
+ * supaya tidak pernah ada proses tanpa window yang bisa dipulihkan.
+ */
+function backgroundWindow(win: Deno.BrowserWindow): boolean {
+  if (!tray) return false;
+  const api = windowApi(win);
+  if (typeof api.hide !== "function") return false;
+  try {
+    api.hide();
+  } catch {
+    return false;
+  }
+  startBackgroundKeepAlive();
+  refreshTrayMenu();
+  return true;
+}
+
 /**
  * Satu keputusan untuk semua jalan "tutup aplikasi": X title bar
  * (`windowControl: close`), event `close` dari OS, dan `POST /quit`.
  *
- * Mengembalikan `true` bila proses **tetap hidup** (window diparkir karena ada
- * run chat yang berjalan), `false` bila proses keluar.
+ * Mengembalikan `true` bila proses **tetap hidup** (window diparkir atau
+ * disembunyikan ke tray karena ada run chat yang berjalan), `false` bila proses
+ * keluar.
  */
 export function requestAppClose(options: { force?: boolean } = {}): boolean {
   if (!options.force && mainWindow && shouldKeepProcessAlive()) {
+    if (shouldBackgroundWindow()) {
+      // Mode `background`: window disembunyikan (bukan minimize) dan tray yang
+      // memulihkannya. Tray disiapkan malas di sini agar mode yang diubah live
+      // dari Global Settings ikut berlaku tanpa restart.
+      if (!tray) void ensureTray(mainWindow);
+      if (backgroundWindow(mainWindow)) return true;
+    }
     if (parkWindow(mainWindow)) return true;
   }
   forceProcessExit();
@@ -705,6 +930,9 @@ export function createMainWindow(options: { title: string }): Deno.BrowserWindow
   }
 
   mainWindow = win;
+  // BG-2: pada mode `background`, tray disiapkan sejak awal supaya penutupan
+  // window yang pertama sudah bisa menyembunyikan window (bukan minimize).
+  if (chatBackgroundMode() === "background") void ensureTray(win);
   trackGeometry(win, statePath, saved);
   // REL-3: close dari OS juga harus menghormati run chat yang masih berjalan,
   // bukan hanya chrome frameless.
@@ -725,8 +953,10 @@ export function createMainWindow(options: { title: string }): Deno.BrowserWindow
    * divalidasi/normalisasi di `dialogs.ts` (judul dipotong, folder awal hanya
    * dipakai bila ada).
    */
-  win.bind("chooseDirectory", (title: unknown, defaultPath: unknown) =>
-    pickDirectory(title, defaultPath));
+  win.bind(
+    "chooseDirectory",
+    (title: unknown, defaultPath: unknown) => pickDirectory(title, defaultPath),
+  );
 
   win.bind(
     "checkDirectory",

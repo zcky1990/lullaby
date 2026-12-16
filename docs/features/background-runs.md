@@ -1,55 +1,91 @@
-# Run chat yang tetap jalan saat window ditutup (REL-3)
+# Run chat yang tetap jalan saat window ditutup (REL-3 / BG-1…BG-3)
 
-Sejak REL-3, menutup window Lullaby saat masih ada run chat berjalan **tidak**
-membunuh run itu. Window diparkir (minimize), proses tetap hidup, dan langkah
-agent terus mengalir sampai run selesai.
+Menutup window Lullaby saat masih ada run chat berjalan **tidak** membunuh run
+itu. Window diparkir atau disembunyikan ke tray, proses tetap hidup, dan langkah
+agent terus mengalir sampai run selesai — lalu UI bisa menempel ulang (reattach)
+ke run itu saat aplikasi dibuka/di-reload.
 
 Sebelumnya `close` selalu berakhir di `Deno.exit(0)`
 (`src/desktop/window.ts`), sehingga run yang sedang memanggil model / menulis
 file ikut mati di tengah jalan.
 
+## Mode background (`chat_background_mode`)
+
+| Mode | Arti |
+| --- | --- |
+| `off` | menutup window = keluar (`Deno.exit(0)`), run ikut mati |
+| `park` | **default**: REL-3 — window di-`minimize()` (fallback `hide()`) |
+| `background` | window di-`hide()` ke tray; tray yang memulihkannya |
+
+Bentuk efektifnya dihitung `chatBackgroundMode()`
+(`src/server/chat/background.ts`):
+
+1. env `LULLABY_KEEP_RUNNING_ON_CLOSE=0` → `off` (selalu menang),
+2. `keepRunningOnClose === false` (sakelar lama) → `off`,
+3. `app_settings['chat_background_mode']` bila di-set, kalau tidak → `park`.
+
+Setting disimpan lewat `PUT /api/settings/chat-tools` (`chatBackgroundMode`) dan
+langsung berlaku tanpa restart (nilainya di-cache di modul, tidak lewat SQLite —
+lapisan desktop tidak boleh menyentuh DB). `GET /api/settings/chat-tools`
+mengembalikan mode efektif.
+
 ## Perilaku
 
-| Aksi pengguna | Ada run aktif? | Yang terjadi |
-| --- | --- | --- |
-| X di title bar / Cmd+W / Alt+F4 | tidak | proses keluar seperti biasa (`Deno.exit(0)`) |
-| X di title bar / Cmd+W / Alt+F4 | **ya** | window **minimize** (fallback `hide()`), proses tetap hidup, run lanjut |
-| `POST /quit` | ya | sama: window diparkir, bukan keluar |
-| `POST /quit?force=1` | ya | tetap keluar (dipakai tombol "Quit anyway") |
-| `LULLABY_KEEP_RUNNING_ON_CLOSE=0` | ya | perilaku lama: selalu keluar |
+| Aksi pengguna | Ada run aktif? | Mode | Yang terjadi |
+| --- | --- | --- | --- |
+| X di title bar / Cmd+W / Alt+F4 | tidak | apa saja | proses keluar (`Deno.exit(0)`) |
+| X di title bar / Cmd+W / Alt+F4 | **ya** | `park` | window **minimize** (fallback `hide()`), proses hidup |
+| X di title bar / Cmd+W / Alt+F4 | **ya** | `background` | window **hide** ke tray, proses hidup |
+| X di title bar / Cmd+W / Alt+F4 | **ya** | `background`, tray tidak tersedia | fallback `park` (minimize) |
+| `POST /quit` | ya | `park`/`background` | window diparkir/disembunyikan, bukan keluar |
+| `POST /quit?force=1` | ya | apa saja | tetap keluar (tombol "Quit anyway") |
 
-Karena webview hanya di-minimize (tidak dihancurkan), stream NDJSON
-`POST /api/projects/:id/chat` tetap terbuka dan UI terus menampilkan langkah baru
-begitu window dipulihkan dari taskbar/Dock. **Tidak ada perubahan UI yang
-dibutuhkan untuk kasus ini.**
+Menu tray: **Show window**, **Running sessions (n)**, **Cancel all runs**
+(`cancelAllActiveRuns()`), **Quit** (`Deno.exit(0)`).
 
-Jika runtime tidak punya `minimize()`, `hide()` dipakai. Kalau keduanya tidak
-tersedia, aplikasi memilih keluar (lebih baik daripada meninggalkan proses tanpa
-window yang tidak bisa dipulihkan).
+Tray tidak ada di semua backend/OS: `Deno.Tray` dijaga `typeof` + `try/catch`,
+`trayId === 0` (backend tanpa status area) dan ikon yang gagal dibaca dianggap
+"tray tidak tersedia" → aplikasi **tidak** meng-`hide()` window dan jatuh ke
+`parkWindow()` (minimize), supaya tidak pernah ada proses tanpa window yang bisa
+dipulihkan. Ikon dicari di `LULLABY_TRAY_ICON`, `icons/lullaby-512.png`
+(relatif cwd), lalu relatif modul ini.
+
+Selama window disembunyikan, `setInterval` 30 detik menyegarkan menu tray
+(sekaligus menjaga runtime tetap hidup: window terakhir tersembunyi + tanpa async
+work = proses keluar).
+
+## Single-instance (BG-3)
+
+Karena window bisa hidup tanpa terlihat, membuka aplikasi lagi tidak boleh
+menjalankan server + penulis SQLite kedua:
+
+- setelah listen, `main.ts` menulis `<appData>/instance.json`
+  (`{ pid, port, token, startedAt }`, mode `0600` — berisi token sesi),
+- saat start, `main.ts` membaca berkas itu **sebelum** `bootstrap()` (jangan buka
+  DB): bila `GET /api/health` di port itu menjawab, proses baru memanggil
+  `POST /api/instance/open-window` (auth `x-app-token`) supaya instance lama
+  menampilkan window-nya, lalu keluar,
+- berkas basi (proses mati / port dipakai hal lain) dihapus dan start normal,
+- berkas dihapus di `forceProcessExit()` (`src/desktop/window.ts`).
 
 ## Kebijakan & sumber kebenaran
 
-- `src/server/chat/background.ts` — `shouldKeepProcessAlive()`:
-  `keepRunningOnClose && activeRunCount() > 0`.
+- `src/server/chat/background.ts` — `chatBackgroundMode()`,
+  `shouldKeepProcessAlive()`, `shouldBackgroundWindow()`, `cancelAllChatRuns()`.
 - `activeRunCount()` (`src/server/chat/state.ts`) hanya menghitung run yang
   **benar-benar bekerja**: run yang menunggu persetujuan tulis (`pendingChanges`)
-  atau sudah selesai tidak dihitung, karena menutup window tidak menghentikan
-  apa pun di sana (datanya sudah dipersist ke `chat_runs`).
+  atau sudah selesai tidak dihitung.
 - Titik keputusan tunggal: `requestAppClose({ force })` di
   `src/desktop/window.ts`. Dipakai oleh event `close` OS, binding
   `windowControl: close` (title bar frameless), dan route `/quit`.
-- Lapisan desktop tidak menyentuh SQLite: `bootstrap()` membaca
-  `app_settings['chat_keep_running_on_close']` sekali, lalu menyimpannya di
-  cache modul. Global Settings (`PUT /api/settings/chat-tools` dengan
-  `keepRunningOnClose`) memperbarui cache itu langsung (tanpa restart).
-- Override env `LULLABY_KEEP_RUNNING_ON_CLOSE` selalu menang atas setting.
+- `showMainWindow()` dipakai `POST /api/instance/open-window`.
 
 ## Reattach: stream milik run, bukan milik koneksi
 
-Masalah kedua yang diselesaikan: langkah agent dulu hanya dikirim ke callback
-`emit` milik satu request NDJSON. Kalau koneksi itu hilang (webview reload,
-devtools, window ditutup paksa), UI kehilangan seluruh riwayat langkah run yang
-masih berjalan — dan tidak ada cara menempel kembali.
+Langkah agent dulu hanya dikirim ke callback `emit` milik satu request NDJSON.
+Kalau koneksi itu hilang (webview reload, devtools, window ditutup paksa), UI
+kehilangan seluruh riwayat langkah run yang masih berjalan — dan tidak ada cara
+menempel kembali.
 
 Sekarang setiap run punya `RunStream` (`src/server/chat/run-stream.ts`):
 
@@ -79,36 +115,60 @@ memakai parser yang sama:
 {"type":"end","result":{"status":"done","message":"…"},"lastSeq":20}
 ```
 
-`POST /api/projects/:id/chat` tidak berubah: run tidak lagi dibatalkan saat
-klien memutus koneksi (perilaku ini memang sudah ada), dan sekarang langkahnya
-tidak hilang karena tersimpan di ring buffer run.
+### Sisi UI (BG-1)
+
+- `web/src/lib/chat-run-stream.ts` — helper murni: `pickRunningRun()` (run
+  `running` milik session aktif; kalau sesi belum dipilih setelah reload → run
+  `running` terbaru project) dan `parseChatRunFrame()`.
+- `web/src/lib/chat-run-api.ts` — klien HTTP (`listChatRuns`, `streamChatRun`,
+  `cancelChatRun`, `quitAppNow`).
+- `web/src/lib/useChatRunStream.ts` — saat mount / project / sesi berubah dan
+  panel chat terlihat: daftar run → buka stream `fromSeq=0` → frame `step` diumpan
+  ke `mergeStep` (buffer per frame milik `ChatSidebar`), frame `end` →
+  `resetSteps()` + transkrip dimuat ulang dari server. Koneksi dibatalkan saat
+  unmount / ganti project / panel disembunyikan / stream `POST /chat` lokal aktif.
+- `web/src/components/ChatBackgroundRunBanner.tsx` — banner di atas composer:
+  "Run masih berjalan di background · N langkah" + **Hentikan run** +
+  **Keluar sekarang** (`POST /quit?force=1`). i18n key `chat.backgroundRun.*`.
+
+`POST /api/projects/:id/chat` tidak berubah: run tidak dibatalkan saat klien
+memutus koneksi, dan langkahnya tidak hilang karena tersimpan di ring buffer run.
 
 ## Batasan
 
-- `minimize()` tidak terdokumentasi resmi di API `Deno.BrowserWindow`; dijaga
-  `typeof` + `try/catch`, dengan `hide()` sebagai fallback.
-- Belum ada tray icon: window yang di-`hide()` (fallback saat `minimize()` tidak
-  ada) dipulihkan lewat Dock/taskbar. Tray + "Quit" eksplisit adalah follow-up.
-- Replay langkah **belum** di-wire ke `ChatSidebar`: setelah webview reload, UI
-  belum otomatis menempel ke `/chat/runs/:runId/stream`. Datanya sudah tersedia
-  di API.
+- `minimize()`/`hide()`/`show()` tidak terdokumentasi resmi di API
+  `Deno.BrowserWindow`; semuanya dijaga `typeof` + `try/catch`.
+- Mode `background` memakai `hide()` (bukan `win.close()` — programmatic close
+  pernah SIGSEGV di macOS), jadi webview tetap hidup; memori tidak dilepas.
+- Tray Linux butuh AppIndicator/KStatusNotifierItem; tanpa itu mode `background`
+  otomatis jatuh ke `park`. Ikon tray dicari di disk, sehingga pada build yang
+  tidak menyertakan folder `icons/` tray dianggap tidak tersedia (pakai
+  `LULLABY_TRAY_ICON` untuk menunjuk berkas PNG sendiri).
+- Belum ada mode daemon: quit total (`Cmd+Q`, `Quit` tray, `POST /quit?force=1`)
+  tetap mematikan proses, dan crash membiarkan run `running` ditandai
+  `interrupted` saat bootstrap berikutnya (tidak di-resume).
 - Run yang menunggu persetujuan tool saat tidak ada klien akan berhenti dengan
   `deny` setelah timeout izin 10 menit (`PERMISSION_TIMEOUT_MS`), bukan
-  menggantung selamanya.
-- Proses tetap hidup berarti SQLite tetap ditulis satu proses; tidak ada mode
-  daemon terpisah.
+  menggantung selamanya. Mode review `before` juga menunggu accept/reject tanpa
+  penonton — pakai mode review `end` (default) untuk run yang ditinggal.
+- Notifikasi OS saat run background selesai belum ada.
 
 ## Verifikasi
 
 ```bash
 deno task check                       # termasuk src/desktop/window.ts
 deno test -A test/chat-run-stream.test.ts
+deno test -A test/background-runs.test.ts
 deno test -A test/desktop-window.test.ts
+npm --prefix web run test             # chat-run-stream.test.ts
 ```
 
-Manual: mulai run panjang → tutup window (X) → window minimize, proses hidup →
-pulihkan window → langkah baru tetap masuk; lalu `POST /quit?force=1` untuk
-keluar.
+Manual: set `chat_background_mode=background` (PUT /api/settings/chat-tools) →
+mulai run panjang → tutup window → proses hidup + tray muncul → klik tray
+"Show window" (atau buka app lagi; instance kedua hanya menampilkan window) →
+langkah baru tetap masuk → reload webview saat run berjalan → banner
+"Run masih berjalan" muncul dan langkah lama diputar ulang → **Hentikan run** /
+**Keluar sekarang** / tray **Quit**.
 
 ## Terkait
 

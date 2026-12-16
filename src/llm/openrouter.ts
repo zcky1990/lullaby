@@ -137,9 +137,7 @@ export function prettifyVendor(slug: string): string {
   const words = slug.split(/[-_.\s]+/).filter(Boolean);
   if (!words.length) return slug;
   return words
-    .map((word) => word.length <= 2
-      ? word.toUpperCase()
-      : word[0].toUpperCase() + word.slice(1))
+    .map((word) => word.length <= 2 ? word.toUpperCase() : word[0].toUpperCase() + word.slice(1))
     .join(" ");
 }
 

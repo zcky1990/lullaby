@@ -139,11 +139,13 @@ Deno.test({
     const off = bus.subscribe((data: string) => {
       const event = JSON.parse(data) as { type?: string; payload?: unknown };
       if (event.type !== watch.WORKSPACE_FS_EVENT) return;
-      received.push((event.payload ?? {}) as {
-        projectId?: unknown;
-        dirs?: unknown;
-        paths?: unknown;
-      });
+      received.push(
+        (event.payload ?? {}) as {
+          projectId?: unknown;
+          dirs?: unknown;
+          paths?: unknown;
+        },
+      );
     });
 
     try {

@@ -32,7 +32,9 @@ const text = await Deno.readTextFile(PATH);
 const lines = text.split("\n");
 const start = lines.findIndex((line) => /^##\s*10(?:\.|\s|$)/.test(line));
 if (start === -1) {
-  console.error(`[roadmap-doc] Heading "## 10" tidak ditemukan di ${PATH} — tidak ada yang diubah.`);
+  console.error(
+    `[roadmap-doc] Heading "## 10" tidak ditemukan di ${PATH} — tidak ada yang diubah.`,
+  );
   Deno.exit(1);
 }
 
@@ -45,7 +47,9 @@ if (next === text) {
   await Deno.writeTextFile(PATH, next);
   const replaced = lines.length - start;
   console.log(
-    `[roadmap-doc] §10 diganti: ${replaced} baris lama → ${SECTION.trimEnd().split("\n").length} baris baru.`,
+    `[roadmap-doc] §10 diganti: ${replaced} baris lama → ${
+      SECTION.trimEnd().split("\n").length
+    } baris baru.`,
   );
 }
 

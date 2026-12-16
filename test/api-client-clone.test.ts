@@ -25,14 +25,22 @@ function src(rel: string): string {
 }
 
 Deno.test("api clone: URL dinormalisasi sesuai protokol", () => {
-  equal(scope.resolveCloneUrl("https://github.com/org/repo", "https").url,
-    "https://github.com/org/repo.git");
-  equal(scope.resolveCloneUrl("https://github.com/org/repo.git", "https").url,
-    "https://github.com/org/repo.git");
-  equal(scope.resolveCloneUrl("https://github.com/org/repo", "ssh").url,
-    "git@github.com:org/repo.git");
-  equal(scope.resolveCloneUrl("git@github.com:org/repo.git", "ssh").url,
-    "git@github.com:org/repo.git");
+  equal(
+    scope.resolveCloneUrl("https://github.com/org/repo", "https").url,
+    "https://github.com/org/repo.git",
+  );
+  equal(
+    scope.resolveCloneUrl("https://github.com/org/repo.git", "https").url,
+    "https://github.com/org/repo.git",
+  );
+  equal(
+    scope.resolveCloneUrl("https://github.com/org/repo", "ssh").url,
+    "git@github.com:org/repo.git",
+  );
+  equal(
+    scope.resolveCloneUrl("git@github.com:org/repo.git", "ssh").url,
+    "git@github.com:org/repo.git",
+  );
   // Shorthand `org/repo` dianggap GitHub (sama dengan normalizeCloneUrl).
   equal(scope.resolveCloneUrl("org/repo", "https").url, "https://github.com/org/repo.git");
 

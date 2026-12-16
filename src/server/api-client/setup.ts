@@ -62,14 +62,14 @@ import {
 } from "../../integrations/git-worktree.ts";
 import { record } from "../http.ts";
 import {
+  type ApiCloneProtocol,
+  type ApiGitScope,
+  type ApiGitSource,
   checkCloneTarget,
   checkSharedTarget,
   DEFAULT_GIT_SCOPE,
   DEFAULT_GIT_SOURCE,
   defaultCollectionFolder,
-  type ApiCloneProtocol,
-  type ApiGitScope,
-  type ApiGitSource,
   normalizeCloneProtocol,
   normalizeGitScope,
   normalizeGitSource,
@@ -209,9 +209,8 @@ export async function preflight(
   const gitScope = scopeOf(collection, options.gitScope);
   const gitSource = sourceOf(collection, options.gitSource);
   const cloneProtocol = normalizeCloneProtocol(
-    options.cloneProtocol ?? (collection.gitSource === "clone"
-      ? protocolFromUrl(collection.remoteUrl ?? "")
-      : undefined),
+    options.cloneProtocol ??
+      (collection.gitSource === "clone" ? protocolFromUrl(collection.remoteUrl ?? "") : undefined),
   );
   const errors: string[] = [];
   let workspace: string | null = null;
@@ -434,9 +433,8 @@ async function setupCloneGit(
 ): Promise<SetupResult> {
   const workspace = await projectWorkspace(projectId);
   const cloneProtocol = normalizeCloneProtocol(
-    input.cloneProtocol ?? (collection.gitSource === "clone"
-      ? protocolFromUrl(collection.remoteUrl ?? "")
-      : undefined),
+    input.cloneProtocol ??
+      (collection.gitSource === "clone" ? protocolFromUrl(collection.remoteUrl ?? "") : undefined),
   );
   const resolved = resolveCloneUrl(
     input.cloneUrl?.trim() || (collection.gitSource === "clone" ? collection.remoteUrl ?? "" : ""),
@@ -551,9 +549,7 @@ async function setupSharedGit(
     : defaultCollectionFolder(collection.slug);
   const folder = input.folder?.trim()
     ? toRelativeFolder(workspace, input.folder)
-    : (input.worktreePath?.trim()
-      ? toRelativeFolder(workspace, input.worktreePath)
-      : fallback);
+    : (input.worktreePath?.trim() ? toRelativeFolder(workspace, input.worktreePath) : fallback);
   if (!folder) {
     throw new ApiClientError(400, "git_error", "Folder collection di dalam repo wajib diisi.");
   }
