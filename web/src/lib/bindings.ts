@@ -46,6 +46,12 @@ interface AppBindings {
     screenX?: number;
     screenY?: number;
   }) => Promise<boolean>;
+  /**
+   * BG-9: aksi dari popover panel sesi (daftar sesi di bawah ikon tray).
+   * Binding ini milik **window panel** (didaftarkan ulang di
+   * `src/desktop/tray-panel.ts`), jadi tidak ada di window utama.
+   */
+  panelAction?: (action: string) => Promise<boolean>;
 }
 
 export function getBindings(): AppBindings | undefined {
@@ -113,6 +119,29 @@ export async function syncWindowTitle(title: string): Promise<boolean> {
   if (next.length === 0) return false;
   try {
     return (await bindings.setWindowTitle(next)) === true;
+  } catch {
+    return false;
+  }
+}
+
+/** BG-9: aksi yang dipahami binding `panelAction` di window popover panel. */
+export type PanelAction = "cancel" | "quit" | "close";
+
+/** `true` bila panel sesi dirender di dalam popover desktop (binding ada). */
+export function hasPanelBindings(): boolean {
+  return typeof getBindings()?.panelAction === "function";
+}
+
+/**
+ * BG-9: kirim aksi dari panel sesi ke proses desktop (`Cancel`, `Quit`,
+ * `Close`). Dipakai lebih dulu daripada HTTP karena binding tidak butuh cookie
+ * sesi; `false` = binding tidak ada (browser biasa) → pemanggil pakai HTTP.
+ */
+export async function callPanelAction(action: PanelAction): Promise<boolean> {
+  const bindings = getBindings();
+  if (!bindings?.panelAction) return false;
+  try {
+    return (await bindings.panelAction(action)) === true;
   } catch {
     return false;
   }

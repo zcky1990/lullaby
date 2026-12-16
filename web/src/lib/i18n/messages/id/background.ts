@@ -15,4 +15,17 @@ export const background: MessageDict = {
     "Default: window di-minimize (di-hide bila minimize tidak ada) dan run lanjut; tampilkan window lagi untuk menempel ulang.",
   "settings.tools.backgroundModeHint.background":
     "Window disembunyikan ke tray (Show window / Running sessions / Cancel all runs / Quit). Selama window tersembunyi, write file selalu di-review di akhir dan hasil run dikirim ke channel di Global Settings → Notifications. Tanpa tray, otomatis jatuh ke minimize.",
+
+  /** BG-9: popover panel sesi di bawah ikon tray (`/panel/sessions`). */
+  "panel.sessions.title": "Sesi berjalan",
+  "panel.sessions.count": "{count} aktif",
+  "panel.sessions.loading": "Memuat sesi…",
+  "panel.sessions.empty": "Tidak ada run aktif",
+  "panel.sessions.failed": "Gagal membaca sesi yang berjalan.",
+  "panel.sessions.unauthorized":
+    "Panel ini tidak punya token sesi. Buka window aplikasi untuk mengendalikan run.",
+  "panel.sessions.cancel": "Batalkan",
+  "panel.sessions.cancelAll": "Batalkan semua",
+  "panel.sessions.quit": "Keluar",
+  "panel.sessions.close": "Tutup",
 };

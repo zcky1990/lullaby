@@ -7,6 +7,7 @@
  * penanganan error konsisten.
  *
  * Endpoint (lihat `src/server/routes/chat-runs.ts`):
+ * - `GET  /api/chat/runs/active`                              ringkasan semua run aktif
  * - `GET  /api/projects/:id/chat/runs`                        daftar run aktif project
  * - `GET  /api/projects/:id/chat/runs/:runId/stream?fromSeq=` NDJSON: replay → live → end
  * - `POST /api/projects/:id/chat/runs/:runId/cancel`          hentikan run
@@ -25,6 +26,27 @@ export interface ChatRunStreamHandlers {
 /** `GET /api/projects/:id/chat/runs` — run aktif milik project (terbaru dulu). */
 export async function listChatRuns(projectId: string): Promise<ChatRunSummary[]> {
   const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/chat/runs`);
+  let data: unknown = null;
+  try {
+    data = await res.json();
+  } catch {
+    data = null;
+  }
+  if (!res.ok) {
+    const error = (data as { error?: string } | null)?.error ?? `HTTP ${res.status}`;
+    throw new ApiError(res.status, error, data);
+  }
+  const runs = (data as { runs?: ChatRunSummary[] } | null)?.runs;
+  return Array.isArray(runs) ? runs : [];
+}
+
+/**
+ * BG-9: `GET /api/chat/runs/active` — ringkasan semua run aktif (lintas
+ * project). Dipakai popover panel sesi di bawah ikon tray, yang tidak tahu
+ * project mana yang sedang dibuka window utama.
+ */
+export async function listActiveChatRuns(): Promise<ChatRunSummary[]> {
+  const res = await fetch("/api/chat/runs/active");
   let data: unknown = null;
   try {
     data = await res.json();

@@ -15,4 +15,17 @@ export const background: MessageDict = {
     "Default: the window is minimized (hidden when minimize is unavailable) and the run keeps going; bring the window back to reattach.",
   "settings.tools.backgroundModeHint.background":
     "The window is hidden to the tray (Show window / Running sessions / Cancel all runs / Quit). While the window is hidden, file writes are always reviewed at the end and the run result is sent to the channels in Global Settings → Notifications. Without a tray it falls back to minimizing.",
+
+  /** BG-9: popover panel sesi di bawah ikon tray (`/panel/sessions`). */
+  "panel.sessions.title": "Running sessions",
+  "panel.sessions.count": "{count} active",
+  "panel.sessions.loading": "Loading sessions…",
+  "panel.sessions.empty": "No active run",
+  "panel.sessions.failed": "Could not read the running sessions.",
+  "panel.sessions.unauthorized":
+    "This panel has no session token. Open the app window to control the runs.",
+  "panel.sessions.cancel": "Cancel",
+  "panel.sessions.cancelAll": "Cancel all",
+  "panel.sessions.quit": "Quit",
+  "panel.sessions.close": "Close",
 };

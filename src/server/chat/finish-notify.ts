@@ -13,6 +13,7 @@
  */
 import { getProject } from "../../db/db.ts";
 import { log } from "../../core/logger.ts";
+import { bounceDock } from "../../desktop/dock.ts";
 import { broadcastNotification } from "../notifications/send.ts";
 import { shouldNotifyRunEnd } from "./background.ts";
 import type { ChatResponse, Run } from "./types.ts";
@@ -47,9 +48,14 @@ export function runFinishedMessage(
 /**
  * Kirim notifikasi akhir run bila window sedang tersembunyi.
  * Tidak pernah melempar dan tidak menunggu (fire-and-forget).
+ *
+ * BG-8: saat yang sama ikon Dock/taskbar diberi tanda (`bounceDock()`: bounce
+ * di macOS, flash di Windows, urgency hint di Linux) — no-op di runtime tanpa
+ * `Deno.dock` (mis. daemon headless atau `deno run`).
  */
 export function notifyRunFinished(run: Run, result: ChatResponse): void {
   if (!shouldNotifyRunEnd()) return;
+  bounceDock();
   void (async () => {
     try {
       const project = await getProject(run.projectId);

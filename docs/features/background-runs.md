@@ -176,6 +176,39 @@ tertulis, supaya **Show window** dari tray langsung menemukan alamat daemon. Tes
 "tidak pernah melempar" tanpa `Deno.Tray`), dan guard sumber untuk menu tray daemon + wiring
 `main.ts`.
 
+### Dock, badge, dan klik tray (BG-8)
+
+BG-8 menyelaraskan tray/dock dengan docs <https://docs.deno.com/runtime/desktop/tray_and_dock/>
+(salinan vendored `.agents/skills/deno-desktop/references/tray_and_dock.md`, `last_modified:
+2026-06-30` — mutakhir, tidak ada API drift):
+
+- **Daemon tidak muncul di Dock.** `main.ts` memanggil `setDockVisible(false)` di blok `if (DAEMON)`
+  setelah `void ensureDaemonTray()` dan mencatat hasilnya ke `daemon.log`
+  (`daemon: ikon Dock disembunyikan { ok: true|false }`). Thin client tetap punya ikon Dock karena
+  dia proses terpisah.
+- **Klik tray.** `createTray()` memasang `click` → aksi yang sama dengan menu **Show window** dan
+  `dblclick` → **Running sessions**. Di daemon "show" berarti `openThinClientWindow()`, dan spawn
+  dibatasi `THIN_CLIENT_SPAWN_COOLDOWN_MS` (3 detik) supaya klik beruntun tidak membuka banyak thin
+  client (`console.warn("thin client baru saja dibuka: klik diabaikan")`); spawn yang gagal langsung
+  mengizinkan percobaan berikutnya.
+- **Badge & menu Dock.** `refreshTrayChrome()` — dipanggil timer 30 detik, saat window
+  disembunyikan/ditampilkan, dan setelah **Cancel all runs** — menyegarkan menu tray **dan**
+  `setDockBadge("n")` / `setDockMenu(...)` (badge dihapus dengan `null` saat 0 run). Proses daemon
+  melewati bagian Dock karena ikonnya memang disembunyikan.
+- **`reopen`.** Klik ikon Dock saat tidak ada window terlihat → `showMainWindow()` (daemon:
+  `openThinClientWindow()`). Docs menegaskan perilaku bawaan "tampilkan window tersembunyi terakhir"
+  ditelan runtime, jadi listener inilah yang memulihkan window mode `background`.
+- **Bounce saat run selesai.** `notifyRunFinished()` (BG-4) memanggil `bounceDock()` tepat setelah
+  gerbang `shouldNotifyRunEnd()`: bounce di macOS, flash di Windows, urgency hint di Linux. No-op di
+  daemon / `deno run` (tanpa `Deno.dock`).
+- **Ikon tray.** Urutan kandidat mengikuti docs: `LULLABY_TRAY_ICON` → `icons/tray-template.png`
+  (22×22 siluet, dibuat `deno run -A scripts/make-tray-icons.ts`) → `icons/lullaby-512.png`; varian
+  gelap lewat `LULLABY_TRAY_ICON_DARK` / `icons/tray-dark.png` (`setIconDark`).
+- **Lifecycle.** `forceProcessExit()` memanggil `tray.destroy()` sebelum `Deno.exit(0)`.
+
+Semua akses `Deno.dock` ada di `src/desktop/dock.ts` (cast longgar + `typeof` + `try/catch`), jadi
+`deno check --desktop` tetap hijau dan `deno test` tidak menyentuh dock asli.
+
 ### Spawn detached
 
 `spawnDetachedDaemon()` (`src/core/daemon.ts`) menjalankan
@@ -233,6 +266,13 @@ Proses `detached` kehilangan stdout induknya, jadi `installDaemonLog()` menimpa
 - BG-7: `main.ts` — `void ensureDaemonTray()` di blok `if (DAEMON)` setelah
   `writeInstanceFile(info)` + `startDaemonKeepAlive(info)`, plus `setWindowHidden(true)` saat start
   agar notifikasi akhir run selalu dikirim.
+- BG-8: `src/desktop/dock.ts` — `dockApi()`, `hasDock()`, `setDockVisible()`, `setDockBadge()`,
+  `bounceDock()`, `setDockMenu()`, `installDockMenu()`, `onDockReopen()` (semua longgar: tanpa
+  `Deno.dock` hasilnya `false`/no-op).
+- BG-8: `src/desktop/window.ts` — `refreshTrayChrome()` (menu tray + badge/menu Dock),
+  `installDockReopen()`, `installDockChrome()`, `destroyTray()`, `THIN_CLIENT_SPAWN_COOLDOWN_MS`;
+  `main.ts` — `setDockVisible(false)` di blok `if (DAEMON)`; `src/server/chat/finish-notify.ts` —
+  `bounceDock()` setelah gerbang `shouldNotifyRunEnd()`.
 
 ## Reattach: stream milik run, bukan milik koneksi
 
@@ -447,7 +487,7 @@ Batasan BG-6:
 - Tray daemon juga best-effort: tanpa `Deno.Tray` / status area (Linux tanpa AppIndicator) / ikon
   yang gagal dibaca, `ensureDaemonTray()` mengembalikan `false` dan daemon berjalan tanpa indikator
   visual — jalan mematikannya tetap `POST /api/instance/shutdown` (atau `POST /quit?force=1`, atau
-  `kill`).
+  `kill`). Sejak BG-8 daemon juga memanggil `setDockVisible(false)` (macOS: ikon Dock/Cmd-Tab hilang, docs pola "tray-only background app"); tanpa `Deno.dock` panggilan itu no-op dan tidak dicatat sebagai kegagalan.
 - Thin client memakai cookie `app_token` dari respons HTML daemon; cookie berlaku per-host
   (`127.0.0.1`), bukan per-port, jadi window dari instance lain di mesin yang sama akan menimpa
   cookie itu saat halamannya dimuat.
@@ -471,6 +511,7 @@ deno test -A test/chat-run-stream.test.ts
 deno test -A test/background-runs.test.ts   # termasuk shouldNotifyRunEnd, forceDeferReview, runFinishedMessage, flag --daemon, /api/instance/shutdown
 deno test -A test/desktop-window.test.ts
 deno test -A test/daemon-tray.test.ts        # BG-7: thinClientSpawnArgs + guard ensureDaemonTray/menu tray daemon
+deno test -A test/desktop-dock.test.ts       # BG-8: dock.ts + guard setDockVisible/reopen/badge/bounce
 npm --prefix web run test             # chat-run-stream.test.ts
 ```
 
@@ -539,6 +580,19 @@ Manual (BG-7, tray daemon):
    konek (sama seperti `POST /api/instance/shutdown`),
 5. jalankan run lain di mode daemon tanpa membuka window → notifikasi akhir run tetap terkirim
    (daemon selalu `setWindowHidden(true)`).
+
+Manual (BG-8, dock & klik tray):
+
+1. `lullaby --daemon` di macOS → tidak ada ikon Dock/Cmd-Tab, tetapi ikon tray tetap muncul
+   (`<appData>/daemon.log` mencatat `daemon: ikon Dock disembunyikan { ok: true }`),
+2. klik **kiri** ikon tray (tanpa membuka menu) → thin client terbuka; klik beruntun dalam 3 detik
+   diabaikan (`thin client baru saja dibuka: klik diabaikan`),
+3. mode `chat_background_mode=background`: tutup window saat ada run → badge ikon Dock menunjukkan
+   jumlah run; klik ikon Dock saat tidak ada window terlihat → window muncul lagi (`reopen`),
+4. biarkan run selesai saat window tersembunyi → ikon Dock memantul (`bounceDock()`) bersamaan
+   dengan notifikasi BG-4,
+5. tray **Quit** / `/quit?force=1` → ikon tray hilang (dilepas `tray.destroy()`) dan `instance.json`
+   terhapus.
 
 ## Terkait
 

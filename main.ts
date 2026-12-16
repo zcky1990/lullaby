@@ -19,6 +19,7 @@ import {
   writeInstanceFile,
 } from "./src/core/instance.ts";
 import { setAppAddress } from "./src/server/api-client/send.ts";
+import { setDockVisible } from "./src/desktop/dock.ts";
 import {
   createMainWindow,
   createSecondaryWindow,
@@ -315,6 +316,10 @@ if (server.addr.transport === "tcp") {
   if (DAEMON) {
     startDaemonKeepAlive(info);
     void ensureDaemonTray();
+    // BG-8: daemon tidak punya window, jadi di macOS dia juga tidak perlu muncul
+    // di Dock / Cmd-Tab (docs: pola "tray-only background app"). Thin client
+    // tetap punya ikon Dock karena dia proses terpisah.
+    console.log("daemon: ikon Dock disembunyikan", { ok: setDockVisible(false) });
   }
 }
 bootstrapBackground();

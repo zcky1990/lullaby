@@ -18,7 +18,9 @@ import { equal, ok } from "node:assert/strict";
  *    `showWindow()` yang butuh window), dan best-effort: tanpa `Deno.Tray`
  *    hasilnya `false` tanpa melempar,
  * 3. `main.ts` memasang tray daemon setelah `instance.json` + keepalive dan
- *    menyuntik launcher thin client-nya.
+ *    menyuntik launcher thin client-nya,
+ * 4. BG-8: klik kiri tray = Show window, dan spawn thin client dibatasi supaya
+ *    klik beruntun tidak membuka banyak window.
  *
  * `src/desktop/window.ts` **tidak** di-import di sini (seperti
  * `test/desktop-window.test.ts`): `deno test` tanpa `--desktop` tidak mengenal
@@ -153,4 +155,41 @@ Deno.test("daemon: tray daemon punya menu Show window / Quit tanpa window (BG-7)
   const before = mainSource.slice(0, callStart);
   ok(before.includes("writeInstanceFile(info)"), "tray dipasang setelah instance.json ditulis");
   ok(before.includes("startDaemonKeepAlive(info)"), "tray dipasang bersama keepalive daemon");
+});
+
+Deno.test("daemon: klik tray membuka window dan spawn thin client tidak ganda (BG-8)", () => {
+  const windowSource = readSource("src/desktop/window.ts");
+
+  const createStart = windowSource.indexOf("async function createTray");
+  ok(createStart > 0, "createTray harus ada");
+  const createBlock = windowSource.slice(createStart, createStart + 2200);
+  ok(
+    createBlock.includes('addEventListener?.("click"'),
+    "klik kiri ikon tray = Show window (pola docs), bukan hanya menu klik-kanan",
+  );
+  ok(
+    createBlock.includes('addEventListener?.("dblclick"'),
+    "klik ganda ikon tray = daftar sesi",
+  );
+  ok(
+    createBlock.includes('action("show")'),
+    "klik memakai aksi yang sama dengan item menu Show window",
+  );
+  ok(
+    createBlock.includes("setIconDark"),
+    "ikon tray punya varian gelap (opsional, docs setIconDark)",
+  );
+
+  const openStart = windowSource.indexOf("function openThinClientWindow");
+  ok(openStart > 0, "openThinClientWindow harus ada");
+  const openBlock = windowSource.slice(openStart, openStart + 1200);
+  ok(
+    openBlock.includes("THIN_CLIENT_SPAWN_COOLDOWN_MS"),
+    "klik tray beruntun tidak boleh men-spawn banyak thin client",
+  );
+  ok(openBlock.includes("console.warn"), "klik yang diabaikan dicatat (daemon.log)");
+  ok(
+    openBlock.includes("lastThinClientSpawn = 0"),
+    "spawn yang gagal mengizinkan percobaan berikutnya langsung",
+  );
 });

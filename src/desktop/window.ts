@@ -1,4 +1,4 @@
-import { clearInstanceFile } from "../core/instance.ts";
+import { clearInstanceFile, readInstanceFile } from "../core/instance.ts";
 import { appDataDir, windowStatePath } from "../core/paths.ts";
 import {
   activeChatRunCount,
@@ -9,6 +9,23 @@ import {
   shouldKeepProcessAlive,
 } from "../server/chat/background.ts";
 import { directoryExists, pickDirectory } from "./dialogs.ts";
+import {
+  installDockMenu,
+  onDockReopen,
+  setDockBadge,
+  setDockMenu,
+} from "./dock.ts";
+import {
+  attachTrayPanel,
+  panelPositionUnderTray,
+  parsePanelAction,
+  trayBounds,
+  trayPanelUrl,
+  TRAY_PANEL_HEIGHT,
+  TRAY_PANEL_WIDTH,
+  type TrayPanelAction,
+  type TrayPanelHandle,
+} from "./tray-panel.ts";
 import { envFlagEnabled, resolveWindowChrome, type WindowChrome } from "./window-chrome.ts";
 import {
   parseGeometry,
@@ -65,11 +82,26 @@ const FRAMED_WINDOW_ENV = "LULLABY_FRAMED_WINDOW";
 /** Lingkungan untuk memaksa `frameless` di semua platform (lihat window-chrome.ts). */
 const FRAMELESS_WINDOW_ENV = "LULLABY_FRAMELESS_WINDOW";
 
-/** Lingkungan untuk menunjuk berkas PNG ikon tray (default: icons/lullaby-512.png). */
+/** Lingkungan untuk menunjuk berkas PNG ikon tray (default: icons/tray-template.png). */
 const TRAY_ICON_ENV = "LULLABY_TRAY_ICON";
+
+/** Lingkungan untuk menunjuk berkas PNG ikon tray versi gelap (opsional). */
+const TRAY_ICON_DARK_ENV = "LULLABY_TRAY_ICON_DARK";
+
+/**
+ * Kandidat ikon tray, urut sesuai docs `tray_and_dock`: template 22×22
+ * (siluet) lebih dulu, lalu ikon aplikasi sebagai fallback.
+ */
+const TRAY_ICON_FILES: readonly string[] = ["icons/tray-template.png", "icons/lullaby-512.png"];
+
+/** Kandidat ikon tray untuk menu bar gelap (`setIconDark`, opsional). */
+const TRAY_ICON_DARK_FILES: readonly string[] = ["icons/tray-dark.png"];
 
 /** Jeda penyegaran menu tray selama window disembunyikan (sekaligus keepalive). */
 const BACKGROUND_KEEPALIVE_MS = 30_000;
+
+/** BG-8: jeda anti-spawn ganda thin client (klik tray beruntun). */
+const THIN_CLIENT_SPAWN_COOLDOWN_MS = 3_000;
 
 /** Batas pergeseran drag per event; nilai aneh dari webview tidak boleh merusak posisi. */
 const MAX_DRAG_DELTA = 20000;
@@ -146,7 +178,12 @@ type WindowApi = {
  */
 type TrayApi = {
   trayId?: number;
+  /** BG-9: popover panel di bawah ikon tray (docs tray_and_dock § Popover panels). */
+  attachPanel?: (options: { url: string; width: number; height: number }) => unknown;
+  /** BG-9: posisi ikon tray; di Linux tidak bisa di-query. */
+  getBounds?: () => { x: number; y: number; width: number; height: number } | null;
   setIcon?: (bytes: Uint8Array) => void;
+  setIconDark?: (bytes: Uint8Array | null) => void;
   setTooltip?: (text: string | null) => void;
   setMenu?: (items: unknown[]) => void;
   addEventListener?: (
@@ -485,11 +522,14 @@ let processExiting = false;
  * mencoba memakai instance yang sudah mati.
  * BG-5: thin client tidak memiliki `instance.json` (milik daemon), jadi berkas
  * itu tidak boleh dihapus saat prosesnya keluar.
+ * BG-8: ikon tray dilepas dulu — menurut docs ikon bertahan sampai
+ * `tray.destroy()` (atau proses keluar), jadi jangan mengandalkan exit saja.
  */
 export function forceProcessExit(delayMs = 20): void {
   if (processExiting) return;
   processExiting = true;
   if (ownsInstanceFile) clearInstanceFile();
+  destroyTray();
   setTimeout(() => {
     try {
       Deno.exit(0);
@@ -497,6 +537,18 @@ export function forceProcessExit(delayMs = 20): void {
       // ignore
     }
   }, delayMs);
+}
+
+/** Lepas ikon tray sebelum proses keluar (best-effort). */
+function destroyTray(): void {
+  sessionsPanel?.destroy();
+  sessionsPanel = null;
+  try {
+    tray?.destroy?.();
+  } catch {
+    // tray sudah hilang / backend menolak: proses tetap harus keluar
+  }
+  tray = null;
 }
 
 /** Title-bar / IPC close: same as `/quit` — exit the process, do not close the window. */
@@ -532,7 +584,7 @@ function parkWindow(win: Deno.BrowserWindow): boolean {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Tray icon (BG-2) + tray daemon (BG-7)                                       */
+/* Tray icon (BG-2) + tray daemon (BG-7) + dock/tray docs (BG-8)               */
 /* -------------------------------------------------------------------------- */
 
 /** Handler menu tray; dipisah dari window supaya daemon bisa memakai tray yang sama. */
@@ -563,26 +615,31 @@ function trayConstructor(): (new () => TrayApi) | null {
   return typeof ctor === "function" ? (ctor as new () => TrayApi) : null;
 }
 
-/**
- * Ikon tray (PNG). Kandidat pertama bisa di-override lewat `LULLABY_TRAY_ICON`;
- * sisanya path relatif cwd dan relatif modul ini (dev). Gagal baca = `null`
- * → tray dianggap tidak tersedia (window tidak akan di-hide).
- */
-async function readTrayIcon(): Promise<Uint8Array | null> {
+/** Kandidat path ikon: override env, lalu path relatif cwd + relatif modul (dev). */
+function iconCandidates(envName: string, files: readonly string[]): string[] {
   const candidates: string[] = [];
   try {
-    const override = Deno.env.get(TRAY_ICON_ENV)?.trim();
+    const override = Deno.env.get(envName)?.trim();
     if (override) candidates.push(override);
   } catch {
     // tanpa izin env: pakai kandidat bawaan
   }
-  candidates.push("icons/lullaby-512.png");
-  try {
-    const { pathname } = new URL("../../icons/lullaby-512.png", import.meta.url);
-    candidates.push(decodeURIComponent(Deno.build.os === "windows" ? pathname.slice(1) : pathname));
-  } catch {
-    // import.meta.url tidak bisa di-resolve (mis. binary): lewati
+  for (const file of files) {
+    candidates.push(file);
+    try {
+      const { pathname } = new URL(`../../${file}`, import.meta.url);
+      candidates.push(
+        decodeURIComponent(Deno.build.os === "windows" ? pathname.slice(1) : pathname),
+      );
+    } catch {
+      // import.meta.url tidak bisa di-resolve (mis. binary): lewati
+    }
   }
+  return candidates;
+}
+
+/** Baca berkas pertama yang ada; `null` = tidak ada kandidat yang terbaca. */
+async function readFirstIcon(candidates: readonly string[]): Promise<Uint8Array | null> {
   for (const path of candidates) {
     try {
       return await Deno.readFile(path);
@@ -591,6 +648,21 @@ async function readTrayIcon(): Promise<Uint8Array | null> {
     }
   }
   return null;
+}
+
+/**
+ * Ikon tray (PNG). Urutan kandidat mengikuti docs `tray_and_dock` (template
+ * 22×22 siluet lebih dulu), dengan `LULLABY_TRAY_ICON` sebagai override. Gagal
+ * baca semua kandidat = `null` → tray dianggap tidak tersedia (window tidak
+ * akan di-hide).
+ */
+async function readTrayIcon(): Promise<Uint8Array | null> {
+  return await readFirstIcon(iconCandidates(TRAY_ICON_ENV, TRAY_ICON_FILES));
+}
+
+/** Varian gelap (opsional, `setIconDark`); `null` = pakai ikon yang sama. */
+async function readTrayDarkIcon(): Promise<Uint8Array | null> {
+  return await readFirstIcon(iconCandidates(TRAY_ICON_DARK_ENV, TRAY_ICON_DARK_FILES));
 }
 
 /** Menu tray: Show window / Running sessions (n) / Cancel all runs / Quit. */
@@ -614,6 +686,22 @@ function refreshTrayMenu(): void {
   }
 }
 
+/**
+ * BG-8: segarkan seluruh indikator background — menu tray + badge/menu Dock.
+ *
+ * Dipanggil timer 30 detik dan setiap kali window disembunyikan/ditampilkan,
+ * jadi jumlah run di menu tray dan badge Dock tidak pernah basi. Proses daemon
+ * tidak punya ikon Dock (`setDockVisible(false)` di `main.ts`), jadi di sana
+ * hanya menu tray yang disegarkan.
+ */
+function refreshTrayChrome(): void {
+  refreshTrayMenu();
+  if (daemonMode) return;
+  const count = activeChatRunCount();
+  setDockBadge(count > 0 ? String(count) : null);
+  setDockMenu(trayMenuItems());
+}
+
 async function createTray(action: TrayAction): Promise<TrayApi | null> {
   const Ctor = trayConstructor();
   if (!Ctor) return null;
@@ -631,10 +719,22 @@ async function createTray(action: TrayAction): Promise<TrayApi | null> {
       return null;
     }
     created.setIcon?.(icon);
+    // Docs: varian gelap opsional untuk menu bar gelap (macOS 10.14+).
+    const dark = await readTrayDarkIcon();
+    if (dark) created.setIconDark?.(dark);
     created.setTooltip?.(APP_NAME);
     created.setMenu?.(trayMenuItems());
     created.addEventListener?.("menuclick", (event) => {
       action(event?.detail?.id);
+    });
+    // BG-8: klik kiri ikon tray = aksi yang sama dengan "Show window"
+    // (pola docs: `tray.addEventListener("click", () => win.show())`), klik
+    // ganda = daftar sesi. Klik kanan tetap membuka menu di atas.
+    created.addEventListener?.("click", () => {
+      action("show");
+    });
+    created.addEventListener?.("dblclick", () => {
+      action("sessions");
     });
     tray = created;
     return created;
@@ -662,12 +762,18 @@ function ensureTray(win: Deno.BrowserWindow): Promise<TrayApi | null> {
 function handleTrayMenuAction(win: Deno.BrowserWindow, id?: string): void {
   switch (id) {
     case "show":
+      showWindow(win);
+      break;
     case "sessions":
+      // BG-9: klik ganda ikon tray / menu "Running sessions" membuka popover
+      // panel daftar sesi bila runtime mendukung; kalau tidak, tetap tampilkan
+      // window seperti sebelumnya (BG-2).
+      if (toggleSessionsPanel()) break;
       showWindow(win);
       break;
     case "cancel":
       cancelAllChatRuns();
-      refreshTrayMenu();
+      refreshTrayChrome();
       break;
     case "quit":
       forceProcessExit();
@@ -675,6 +781,202 @@ function handleTrayMenuAction(win: Deno.BrowserWindow, id?: string): void {
     default:
       break;
   }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Dock (BG-8)                                                                 */
+/* -------------------------------------------------------------------------- */
+
+/** `true` = listener `reopen` sudah dipasang (satu kali per proses). */
+let dockReopenInstalled = false;
+
+/**
+ * BG-8: macOS membuang perilaku bawaan "tampilkan window tersembunyi terakhir"
+ * saat ikon Dock diklik, jadi `reopen` wajib ditangani sendiri — tanpa ini
+ * window yang di-hide ke tray tidak bisa dipulihkan lewat Dock.
+ */
+function installDockReopen(): void {
+  if (dockReopenInstalled) return;
+  dockReopenInstalled = true;
+  onDockReopen((detail) => {
+    if (detail.hasVisibleWindows) return;
+    if (daemonMode) {
+      openThinClientWindow();
+      return;
+    }
+    showMainWindow();
+  });
+}
+
+/**
+ * Pasang chrome Dock untuk proses yang punya server: menu klik-kanan (aksi sama
+ * dengan menu tray), listener `reopen`, lalu segarkan badge + menu. Thin client
+ * dilewati karena tidak punya daftar run sendiri.
+ */
+function installDockChrome(win: Deno.BrowserWindow): void {
+  installDockMenu((id) => handleTrayMenuAction(win, id));
+  installDockReopen();
+  refreshTrayChrome();
+}
+
+/* -------------------------------------------------------------------------- */
+/* Popover panel sesi di bawah ikon tray (BG-9)                                */
+/* -------------------------------------------------------------------------- */
+
+/** Handle `tray.attachPanel` yang terpasang (satu per proses). */
+let sessionsPanel: TrayPanelHandle | null = null;
+/**
+ * `true` = `attachPanel` sudah dicoba dan tidak tersedia, jadi klik berikutnya
+ * tidak perlu mencoba lagi dan langsung jatuh ke fallback.
+ */
+let sessionsPanelUnavailable = false;
+/** Fallback `getBounds()`: window frameless tanpa activate di bawah ikon tray. */
+let sessionsWindow: Deno.BrowserWindow | null = null;
+let sessionsWindowVisible = false;
+
+/** Base URL server proses ini: `instance.json` (port sebenarnya) lalu env. */
+function panelBaseUrl(): string | null {
+  const info = readInstanceFile();
+  if (info && info.port > 0) return `http://127.0.0.1:${info.port}/`;
+  return serveAppUrl();
+}
+
+/** Aksi dari dalam panel (`panelAction`): Cancel / Quit / Close. */
+function handlePanelAction(action: TrayPanelAction): void {
+  switch (action) {
+    case "cancel":
+      cancelAllChatRuns();
+      refreshTrayChrome();
+      break;
+    case "quit":
+      forceProcessExit();
+      break;
+    case "close":
+      sessionsPanel?.hide();
+      hideSessionsWindow();
+      break;
+  }
+}
+
+/**
+ * Pasang popover panel (BG-9). `null` = tidak didukung: `attachPanel` tidak ada,
+ * `trayId === 0` (backend tanpa status area), atau URL server belum diketahui —
+ * pemanggil tetap memakai menu tray BG-2/BG-7.
+ */
+function ensureSessionsPanel(): TrayPanelHandle | null {
+  if (sessionsPanel) return sessionsPanel;
+  if (sessionsPanelUnavailable || !tray) return null;
+  const base = panelBaseUrl();
+  if (!base) return null;
+  const handle = attachTrayPanel(tray, {
+    url: base,
+    width: TRAY_PANEL_WIDTH,
+    height: TRAY_PANEL_HEIGHT,
+    onAction: handlePanelAction,
+  });
+  if (!handle) {
+    sessionsPanelUnavailable = true;
+    console.warn(
+      "tray.attachPanel tidak tersedia: daftar sesi pakai menu tray",
+    );
+    return null;
+  }
+  sessionsPanel = handle;
+  return handle;
+}
+
+/** Sembunyikan window fallback panel (popover); `false` = tidak ada window. */
+function hideSessionsWindow(): boolean {
+  const win = sessionsWindow;
+  if (!win) return false;
+  const api = windowApi(win);
+  if (typeof api.hide !== "function") return false;
+  try {
+    api.hide();
+  } catch {
+    return false;
+  }
+  sessionsWindowVisible = false;
+  return true;
+}
+
+/** Tampilkan lagi window fallback panel. */
+function showSessionsWindow(): boolean {
+  const win = sessionsWindow;
+  if (!win) return false;
+  const api = windowApi(win);
+  if (typeof api.show !== "function") return false;
+  try {
+    api.show();
+  } catch {
+    return false;
+  }
+  sessionsWindowVisible = true;
+  return true;
+}
+
+/**
+ * Fallback docs ("alternatif manual"): window frameless tanpa `activate` di
+ * bawah ikon tray, posisinya dari `tray.getBounds()`.
+ *
+ * `null` = tidak bisa dipakai: daemon tidak boleh punya window (BG-5), runtime
+ * bukan desktop, atau posisi ikon tidak bisa di-query (Linux).
+ */
+function createSessionsWindow(): Deno.BrowserWindow | null {
+  if (daemonMode) return null;
+  if (!isDesktopRuntime()) return null;
+  const url = trayPanelUrl(panelBaseUrl());
+  if (!url) return null;
+  const position = panelPositionUnderTray(trayBounds(tray), {
+    width: TRAY_PANEL_WIDTH,
+    height: TRAY_PANEL_HEIGHT,
+  });
+  if (!position) return null;
+  // `noActivate` belum tentu ada di type lib terpasang → konstruktor longgar.
+  const Ctor = Deno.BrowserWindow as unknown as new (
+    options: Record<string, unknown>,
+  ) => Deno.BrowserWindow;
+  try {
+    const win = new Ctor({
+      title: "Lullaby sessions",
+      width: TRAY_PANEL_WIDTH,
+      height: TRAY_PANEL_HEIGHT,
+      x: position.x,
+      y: position.y,
+      frameless: true,
+      noActivate: true,
+    });
+    // `win.bind()` per-window: binding panel didaftarkan ulang di sini.
+    win.bind("panelAction", (raw: unknown) => {
+      const action = parsePanelAction(raw);
+      if (action) handlePanelAction(action);
+      return Promise.resolve(action !== null);
+    });
+    win.addEventListener("close", (event) => {
+      event.preventDefault();
+      hideSessionsWindow();
+    });
+    navigateWhenReady(win, () => url, 100);
+    sessionsWindow = win;
+    sessionsWindowVisible = true;
+    return win;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Toggle popover daftar sesi. `false` = tidak ada panel yang bisa ditampilkan
+ * (runtime tanpa `attachPanel` dan tanpa `tray.getBounds()`, mis. Linux) →
+ * pemanggil menjalankan perilaku lama (Show window / thin client).
+ */
+function toggleSessionsPanel(): boolean {
+  const panel = ensureSessionsPanel();
+  if (panel) return panel.toggle();
+  if (sessionsWindow) {
+    return sessionsWindowVisible ? hideSessionsWindow() : showSessionsWindow();
+  }
+  return createSessionsWindow() !== null;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -689,6 +991,10 @@ function handleTrayMenuAction(win: Deno.BrowserWindow, id?: string): void {
  * proses terpisah (launcher dari `core/daemon.ts`, disuntik lewat
  * `setThinClientLauncher()`) yang menemukan daemon hidup di
  * `instance.json` lalu menempel ke `http://127.0.0.1:<port>` miliknya.
+ *
+ * BG-8: klik tray/`reopen` beruntun tidak boleh men-spawn banyak window, jadi
+ * spawn dibatasi satu per `THIN_CLIENT_SPAWN_COOLDOWN_MS`; spawn yang gagal
+ * langsung mengizinkan percobaan berikutnya.
  */
 function openThinClientWindow(): boolean {
   const launch = thinClientLauncher;
@@ -696,14 +1002,25 @@ function openThinClientWindow(): boolean {
     console.error("launcher thin client belum disuntik (setThinClientLauncher)");
     return false;
   }
+  const now = Date.now();
+  const sinceLast = now - lastThinClientSpawn;
+  if (lastThinClientSpawn > 0 && sinceLast < THIN_CLIENT_SPAWN_COOLDOWN_MS) {
+    console.warn("thin client baru saja dibuka: klik diabaikan", { sinceMs: sinceLast });
+    return false;
+  }
+  lastThinClientSpawn = now;
   const spawned = launch();
   if (spawned.pid === null) {
+    lastThinClientSpawn = 0;
     console.error("gagal membuka window thin client", { error: spawned.error });
     return false;
   }
   console.log("thin client di-spawn dari tray daemon", { pid: spawned.pid });
   return true;
 }
+
+/** Cap waktu spawn thin client terakhir (0 = belum pernah / gagal). */
+let lastThinClientSpawn = 0;
 
 /**
  * Menu tray daemon: **Show window** men-spawn thin client (bukan `showWindow`;
@@ -713,12 +1030,17 @@ function openThinClientWindow(): boolean {
 function handleDaemonTrayAction(id?: string): void {
   switch (id) {
     case "show":
+      openThinClientWindow();
+      break;
     case "sessions":
+      // BG-9: daftar sesi lewat popover panel; tanpa `attachPanel` tetap
+      // membuka thin client (perilaku BG-7).
+      if (toggleSessionsPanel()) break;
       openThinClientWindow();
       break;
     case "cancel":
       cancelAllChatRuns();
-      refreshTrayMenu();
+      refreshTrayChrome();
       break;
     case "quit":
       forceProcessExit();
@@ -738,6 +1060,10 @@ function handleDaemonTrayAction(id?: string): void {
  */
 export function ensureDaemonTray(): Promise<boolean> {
   if (!daemonMode) return Promise.resolve(false);
+  // BG-8: daemon tidak punya ikon Dock (`setDockVisible(false)` di `main.ts`),
+  // tetapi listener `reopen` tetap dipasang supaya tidak pernah jatuh ke default
+  // runtime ("tampilkan window tersembunyi terakhir") bila ikon Dock muncul.
+  installDockReopen();
   return ensureTrayFor(handleDaemonTrayAction).then((created) => {
     if (!created) {
       console.warn("tray daemon tidak tersedia: daemon jalan tanpa indikator visual");
@@ -767,7 +1093,7 @@ function showWindow(win: Deno.BrowserWindow): boolean {
   // BG-4: window terlihat lagi → akhir run tidak perlu dinotifikasi.
   setWindowHidden(false);
   stopBackgroundKeepAlive();
-  refreshTrayMenu();
+  refreshTrayChrome();
   return true;
 }
 
@@ -779,12 +1105,12 @@ export function showMainWindow(): boolean {
 /**
  * Timer selama window disembunyikan: menjaga runtime tetap hidup (window
  * terakhir tersembunyi + tidak ada async work = proses keluar) sekaligus
- * menyegarkan jumlah run di menu tray.
+ * menyegarkan jumlah run di menu tray + badge Dock.
  */
 function startBackgroundKeepAlive(): void {
   if (keepAliveTimer !== undefined) return;
   keepAliveTimer = setInterval(() => {
-    refreshTrayMenu();
+    refreshTrayChrome();
   }, BACKGROUND_KEEPALIVE_MS);
 }
 
@@ -809,7 +1135,7 @@ function backgroundWindow(win: Deno.BrowserWindow): boolean {
   }
   setWindowHidden(true);
   startBackgroundKeepAlive();
-  refreshTrayMenu();
+  refreshTrayChrome();
   return true;
 }
 
@@ -1141,6 +1467,10 @@ function attachWindow(
   // BG-2: pada mode `background`, tray disiapkan sejak awal supaya penutupan
   // window yang pertama sudah bisa menyembunyikan window (bukan minimize).
   if (chatBackgroundMode() === "background") void ensureTray(win);
+  // BG-8: badge + menu Dock + listener `reopen` hanya untuk proses yang punya
+  // server sendiri; thin client menempel ke daemon sehingga tidak punya daftar
+  // run sendiri.
+  if (ownsInstanceFile) installDockChrome(win);
 }
 
 export function createMainWindow(options: { title: string }): Deno.BrowserWindow | null {

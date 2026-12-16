@@ -182,7 +182,9 @@ fallback `hide()`) dan `backgroundWindow()` (`hide()` ke tray) melaporkan `setWi
 `src/server/chat/background.ts`, sedangkan `showWindow()` (menu tray, dock reopen, dan
 `POST /api/instance/open-window` lewat `showMainWindow()`) melaporkan `setWindowHidden(false)`.
 Laporan itu yang dibaca `isWindowHidden()` / `shouldNotifyRunEnd()` untuk memutuskan apakah
-notifikasi akhir run chat dikirim — detail di `docs/features/background-runs.md` (BG-4).
+notifikasi akhir run chat dikirim — detail di `docs/features/background-runs.md` (BG-4). Sejak BG-8
+klik ikon Dock memulihkan window lewat listener `reopen` (lihat
+[Dock & tray](#dock-denodock--tray--selaras-docs-deno-29-bg-8)).
 
 Tray dibuat lewat `Deno.Tray` (dijaga `typeof` + `try/catch`; `trayId === 0` = backend tanpa status
 area, ikon gagal dibaca = tray dianggap tidak ada) dengan menu **Show window**, **Running sessions
@@ -190,7 +192,8 @@ area, ikon gagal dibaca = tray dianggap tidak ada) dengan menu **Show window**, 
 — hanya saat mode `chat_background_mode=background` benar-benar dipakai — dan tanpa tray mode
 `background` jatuh ke `parkWindow()` supaya tidak pernah ada proses tanpa window yang bisa
 dipulihkan. Selama window tersembunyi, `setInterval` 30 detik menyegarkan menu tray sekaligus
-menjaga runtime tetap hidup.
+menjaga runtime tetap hidup. Sejak BG-8 klik kiri ikon tray juga membuka window (klik ganda = daftar
+sesi) dan ikon tray dilepas lewat `tray.destroy()` sebelum proses keluar.
 
 Sejak BG-7 tray yang sama juga dipakai **daemon headless**: `ensureDaemonTray()` memasangnya di
 proses tanpa window, dan `ensureTrayFor()` menjaga satu tray per proses (pemanggil pertama
@@ -200,6 +203,50 @@ menentukan handler menunya). Di daemon menu **Show window** men-spawn thin clien
 di `src/core/daemon.ts`) **disuntik** dari `main.ts` lewat `setThinClientLauncher()`: berkas ini
 tidak boleh meng-import `core/daemon.ts` (lihat
 [Kendala type-check](#kendala-type-check-deno-check---desktop)).
+
+### Dock (`Deno.dock`) & tray — selaras docs Deno 2.9 (BG-8)
+
+Sumber: <https://docs.deno.com/runtime/desktop/tray_and_dock/> (salinan vendored
+`.agents/skills/deno-desktop/references/tray_and_dock.md`, `last_modified: 2026-06-30`).
+
+Semua akses `Deno.dock` ada di `src/desktop/dock.ts` — modul **murni** (tanpa `Deno.BrowserWindow`)
+yang memakai cast longgar + `typeof` + `try/catch`. `Deno.dock` tidak dipanggil langsung di berkas
+lain: belum tentu ada di type lib `--desktop` yang terpasang (kelas error `TS2694` di
+[Kendala type-check](#kendala-type-check-deno-check---desktop)) maupun di `deno run` / `deno test`,
+dan di sana setiap helper hanya `false`/no-op. Karena murni, modul itu juga boleh di-import dari
+lapisan server: `notifyRunFinished()` (`src/server/chat/finish-notify.ts`) memanggil `bounceDock()`.
+
+| Docs (`tray_and_dock`)                           | Implementasi Lullaby                                                                     |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| `new Deno.Tray()` + `setIcon(pngBytes)`          | `createTray()` di `src/desktop/window.ts` (bytes dari `Deno.readFile`, bukan path)        |
+| `setIconDark(pngBytes)`                          | `readTrayDarkIcon()` → `icons/tray-dark.png` (opsional)                                   |
+| `setTooltip(string \| null)`                     | `setTooltip?.(APP_NAME)`                                                                  |
+| `setMenu([{ item: { label, id, enabled } }, …])` | `trayMenuItems()`                                                                         |
+| `menuclick` (`e.detail.id`)                      | `handleTrayMenuAction()` (window) / `handleDaemonTrayAction()` (daemon)                   |
+| `click` / `dblclick`                             | klik kiri = Show window, klik ganda = daftar sesi                                         |
+| `trayId === 0` → fallback                        | tray dianggap tidak ada (`destroy()` lalu `null`)                                         |
+| `tray.destroy()` sebelum keluar                  | `destroyTray()` di `forceProcessExit()`                                                   |
+| `Deno.dock.setVisible(false)` (tray-only app)    | `main.ts`, blok `if (DAEMON)` setelah `void ensureDaemonTray()`                           |
+| `Deno.dock.setBadge()`                           | `refreshTrayChrome()`: badge = jumlah run aktif, `null` saat 0                            |
+| `Deno.dock.bounce()`                             | `bounceDock()` di `notifyRunFinished()` (BG-4: hanya saat window tersembunyi)             |
+| `Deno.dock.setMenu()` + `menuclick`              | `installDockChrome()`: item sama dengan menu tray                                         |
+| `Deno.dock.addEventListener("reopen")`           | `installDockReopen()` → `showMainWindow()` (daemon: `openThinClientWindow()`)             |
+| ikon template 22×22                              | `icons/tray-template.png` (`deno run -A scripts/make-tray-icons.ts`)                      |
+
+`reopen` wajib ditangani sendiri: menurut docs perilaku bawaan "tampilkan window tersembunyi
+terakhir" **ditelan** runtime, jadi tanpa listener ini window yang di-`hide()` ke tray tidak bisa
+dipulihkan lewat klik ikon Dock. Karena itu `setDockVisible(false)` (daemon) dan listener-nya
+dipasang satu paket.
+
+Klik kiri tray di daemon berarti `openThinClientWindow()`, dibatasi `THIN_CLIENT_SPAWN_COOLDOWN_MS`
+(3 detik) supaya klik beruntun tidak membuka banyak thin client. Ikon tray dicari di
+`LULLABY_TRAY_ICON`, `icons/tray-template.png`, lalu `icons/lullaby-512.png` (relatif cwd dan
+relatif modul); varian gelap di `LULLABY_TRAY_ICON_DARK` lalu `icons/tray-dark.png`. Tanpa berkas
+template, tray jatuh ke ikon aplikasi 512 px — masih berfungsi, hanya tidak sesuai anjuran
+*template image* di docs.
+
+Test penjaganya `test/desktop-dock.test.ts` (guard sumber + helper `dock.ts` tanpa `Deno.dock`) dan
+`test/daemon-tray.test.ts` (klik tray + anti-spawn ganda).
 
 ## Judul window
 
@@ -286,6 +333,7 @@ karena `Deno.BrowserWindow` tidak ada di runtime test:
 | `TS2322: Type 'Timeout' is not assignable to type 'number'`                                     | `setTimeout` mengembalikan `number` pada type lib Deno, tetapi `Timeout` bila type lib lain (mis. dependency ber-`@types/node`) ikut termuat                        | handle timer ditulis `ReturnType<typeof setTimeout>` (`type TimerHandle`), bukan `number`                  |
 | `TS2345: Type 'boolean' is not assignable to type 'Promise<unknown>'`                           | `win.bind()` bertipe `(this: BrowserWindow, ...args: any[]) => Promise<unknown>`; handler yang mengembalikan nilai primitif ditolak                                 | jadikan handler `async` (atau bungkus `Promise.resolve(...)`)                                              |
 | `TS2694`/`TS2339: Namespace 'Deno' has no exported member 'BrowserWindow'` (31 error sekaligus) | `src/desktop/window.ts` meng-import `../core/daemon.ts`; modul itu menarik `node:url` sehingga namespace `Deno` yang dipakai graf `main.ts` kehilangan tipe desktop | jangan import `core/daemon.ts` di `window.ts`: suntik fungsinya (`setThinClientLauncher()` dari `main.ts`) |
+| `TS2694`/`TS2339` untuk `Deno.dock`                                                             | `Deno.dock` belum tentu ada di type lib `--desktop` yang terpasang                                                                                                  | jangan panggil `Deno.dock` langsung: pakai `src/desktop/dock.ts` (cast longgar + `typeof` + `try/catch`)   |
 
 Penjaganya `test/desktop-window.test.ts`: membaca sumber `window.ts` dan gagal bila pola lama
 kembali (handle timer `number`, handler `bind` mengembalikan boolean literal,
@@ -324,7 +372,7 @@ Risiko yang diketahui:
 
 ```bash
 deno task check          # deno check --desktop main.ts
-deno task test           # termasuk test/window-state.test.ts, test/window-chrome.test.ts, test/desktop-window.test.ts
+deno task test           # termasuk test/window-state.test.ts, test/window-chrome.test.ts, test/desktop-window.test.ts, test/desktop-dock.test.ts
 deno fmt --check && deno lint
 npm --prefix web run test   # termasuk title-bar.test.ts, chrome-css.test.ts, window-controls.test.ts, window-gesture.test.ts
 deno task dev            # uji manual
@@ -340,3 +388,62 @@ Uji manual yang menentukan:
 6. masuk focus mode -> chrome strip tab tetap terlihat (satu-satunya jalan keluar),
 7. klik dua kali di title bar (dan di area kosong strip tab) -> window maximize, klik dua kali lagi
    -> restore ke ukuran/posisi sebelumnya; klik satu kali (tanpa gerak) tidak memindahkan window.
+
+## Popover panel sesi di bawah ikon tray (BG-9)
+
+Setelah BG-8 (paritas tray/dock), bagian docs `tray_and_dock` yang belum dipakai
+adalah pola **popover panel**:
+
+```ts
+const panel = tray.attachPanel({ url: `http://127.0.0.1:${port}/panel`, width: 360, height: 480 });
+panel.window.bind("doThing", async () => {});
+panel.show(); panel.hide(); panel.toggle(); console.log(panel.visible); panel.destroy();
+```
+
+### Berkas
+
+| Berkas | Isi |
+| --- | --- |
+| `src/desktop/tray-panel.ts` | modul **murni** (tanpa `Deno.BrowserWindow`): `attachTrayPanel()`, `bindPanelWindow()`, `trayPanelUrl()`, `trayPanelAvailable()`, `trayBounds()`, `panelPositionUnderTray()`, `parsePanelAction()`, konstanta `TRAY_PANEL_*` |
+| `src/desktop/window.ts` | `panelBaseUrl()`, `handlePanelAction()`, `ensureSessionsPanel()`, `toggleSessionsPanel()`, fallback `createSessionsWindow()`; `destroyTray()` ikut melepas panel |
+| `web/src/components/SessionsPanel.tsx` | panel ringan: daftar run aktif (`GET /api/chat/runs/active`) + tombol Cancel / Cancel all / Quit / Close |
+| `web/src/main.tsx` | path `/panel/*` merender `SessionsPanel` (bukan shell `App`); `serveAsset()` sudah menyajikan `index.html` sebagai SPA fallback |
+| `web/src/lib/bindings.ts` | binding `panelAction(action)` + `hasPanelBindings()` |
+| `web/src/lib/chat-run-api.ts` | `listActiveChatRuns()` |
+| `test/desktop-tray-panel.test.ts` | guard sumber + uji fungsi murni (tanpa `--desktop`) |
+
+### Alur
+
+1. Menu tray **Running sessions** (atau klik ganda ikon tray, BG-8) → `action("sessions")` →
+   `toggleSessionsPanel()`.
+2. `ensureSessionsPanel()` memasang `tray.attachPanel({ url, width: 360, height: 480 })`; base URL
+   diambil dari `instance.json` (port sebenarnya) lalu `serveAppUrl()` (`DENO_SERVE_ADDRESS`).
+3. Binding `panelAction` didaftarkan di **window panel** — `win.bind()` bersifat per-window, jadi
+   tidak diwarisi dari window utama.
+4. Aksi panel: `cancel` → `cancelAllChatRuns()`, `quit` → `forceProcessExit()` (ikut menghapus
+   `instance.json`), `close` → panel disembunyikan.
+5. Panel juga memanggil HTTP langsung untuk daftar run (`/api/chat/runs/active`) dan cancel per run
+   (`POST /api/projects/:id/chat/runs/:runId/cancel`); **Cancel all / Quit** memakai binding
+   `panelAction` lebih dulu.
+
+### Guard & fallback
+
+- `attachPanel` tidak ada, `trayId === 0` (backend tanpa status area), atau runtime menolak →
+  `attachTrayPanel()` mengembalikan `null`, kegagalan dicatat (`console.warn`), dan menu tray
+  BG-2/BG-7 tetap dipakai.
+- Fallback docs ("alternatif manual"): window `frameless` + `noActivate` di bawah ikon tray,
+  posisinya dari `tray.getBounds()` lewat `panelPositionUnderTray()` (ikon di paruh bawah layar →
+  panel dibuka ke atas, lalu di-clamp ke dalam layar).
+- Linux: posisi ikon tidak bisa di-query → `trayBounds()` mengembalikan `null` → perilaku lama
+  (Show window / thin client).
+- Daemon (`--daemon`) tidak boleh punya window sendiri (BG-5), jadi `createSessionsWindow()`
+  langsung `null` di sana: daemon hanya memakai `attachPanel`, dan tanpa itu klik
+  **Running sessions** tetap membuka thin client (BG-7).
+
+### Catatan auth
+
+Panel memuat URL yang sama dengan window utama, jadi cookie sesi `app_token` diharapkan datang
+dari respons HTML (`serveAsset()`). Karena webview popover bisa saja belum membawa cookie itu
+(terutama saat menempel ke daemon lewat thin client), panel menampilkan petunjuk
+`panel.sessions.unauthorized`, dan tombol **Cancel all / Quit / Close** tetap berfungsi karena
+memakai binding `panelAction` (IPC, tanpa HTTP).

@@ -1,6 +1,7 @@
 import * as React from "react";
 import { createRoot } from "react-dom/client";
 import App from "@/App";
+import { SessionsPanel } from "@/components/SessionsPanel";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { EventsProvider } from "@/lib/events-provider";
 import { I18nProvider } from "@/lib/i18n";
@@ -28,6 +29,24 @@ import "@/icons.css";
 // menimpa utilitas Tailwind pada tombol/ikon header (lihat `tab-header.css`).
 import "@/tab-header.css";
 
+/**
+ * BG-9: `/panel/sessions` adalah popover panel sesi milik tray (bukan shell
+ * aplikasi). Server menyajikan `index.html` untuk path tanpa ekstensi
+ * (`serveAsset()` SPA fallback), jadi pemilihan komponen dilakukan di sini —
+ * `App.tsx` (±78 KB) tidak perlu ikut tahu soal panel.
+ */
+const PANEL_ROUTE = /^\/panel(\/|$)/;
+
+function isPanelRoute(): boolean {
+  try {
+    return PANEL_ROUTE.test(window.location.pathname);
+  } catch {
+    return false;
+  }
+}
+
+const PANEL = isPanelRoute();
+
 installZoomShortcuts();
 installLayoutShortcut();
 applyLayoutMode(readLayoutMode());
@@ -39,13 +58,16 @@ createRoot(container).render(
   <React.StrictMode>
     <ThemeProvider>
       <I18nProvider>
-        <EventsProvider>
-          <App />
-        </EventsProvider>
+        {PANEL ? <SessionsPanel /> : (
+          <EventsProvider>
+            <App />
+          </EventsProvider>
+        )}
       </I18nProvider>
     </ThemeProvider>
   </React.StrictMode>,
 );
 
 // Setelah shell mount: ukur inset chrome untuk dialog `shell` (commit API, dll.).
-installShellInsetObserver();
+// Panel popover tidak punya chrome/tab, jadi tidak perlu diukur.
+if (!PANEL) installShellInsetObserver();
