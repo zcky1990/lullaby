@@ -795,9 +795,10 @@ function clipTrayLabel(value: string, max: number): string {
   return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
 }
 
-/** Label item chat: ● = run aktif, ○ = tidak ada run aktif. */
+/** Label item chat: hanya chat dengan run aktif yang diberi penanda ●. */
 export function trayChatLabel(chat: { title: string; active: boolean }): string {
-  return `${chat.active ? "●" : "○"} ${clipTrayLabel(chat.title, 48)}`;
+  const title = clipTrayLabel(chat.title, 48);
+  return chat.active ? `● ${title}` : title;
 }
 
 function trayProjectMenuItems(): unknown[] {

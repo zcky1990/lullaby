@@ -39,6 +39,9 @@ const WORKFLOW_DIALOG_EVENT = "workflow.dialog";
 /** Berapa lama pesan hasil (berhasil/gagal) tampil. */
 const NOTICE_MS = 4_000;
 
+/** Poll permintaan dialog yang belum dikonsumsi (fallback bila SSE di-pause). */
+const WORKFLOW_DIALOG_POLL_MS = 1_500;
+
 export function WorkflowDialogHost() {
   const { t } = useI18n();
   const [requests, setRequests] = useState<TrayWorkflowDialogRequest[]>([]);
@@ -58,13 +61,34 @@ export function WorkflowDialogHost() {
     enqueue(workflowDialogFromEvent(event));
   });
 
-  useEffect(() => {
+  const syncPending = useCallback(() => {
     void loadPendingWorkflowDialogs().then((pending) => pending.forEach(enqueue));
+  }, [enqueue]);
+
+  useEffect(() => {
+    syncPending();
+    // Event SSE dibuang saat webview tersembunyi (document.hidden), jadi
+    // permintaan yang belum dikonsumsi juga diambil ulang saat window kembali
+    // fokus/terlihat dan lewat poll ringan.
+    const onVisible = () => {
+      if (!document.hidden) syncPending();
+    };
+    window.addEventListener("focus", syncPending);
+    document.addEventListener("visibilitychange", onVisible);
+    const timer = setInterval(syncPending, WORKFLOW_DIALOG_POLL_MS);
+    return () => {
+      window.removeEventListener("focus", syncPending);
+      document.removeEventListener("visibilitychange", onVisible);
+      clearInterval(timer);
+    };
+  }, [syncPending]);
+
+  useEffect(() => {
     // Provider dibutuhkan dialog params untuk param bertipe `agent`.
     void api.listLlm()
       .then((data) => setProviders(data.providers))
       .catch(() => setProviders([]));
-  }, [enqueue]);
+  }, []);
 
   useEffect(() => {
     if (!notice) return;

@@ -56,3 +56,12 @@ Deno.test("tray chats: snapshot memberi tahu listener hanya saat isi berubah", a
   off();
   setTrayChatLoader(null);
 });
+
+Deno.test("tray chats: penanda circle hanya untuk chat yang aktif", () => {
+  const source = Deno.readTextFileSync(new URL("../src/desktop/window.ts", import.meta.url));
+  const start = source.indexOf("export function trayChatLabel");
+  ok(start > 0, "trayChatLabel harus ada");
+  const block = source.slice(start, start + 300);
+  ok(block.includes("chat.active ? `● ${title}` : title"), "chat tidak aktif tanpa circle");
+  ok(!block.includes("○"), "tidak ada circle kosong untuk chat tidak aktif");
+});
