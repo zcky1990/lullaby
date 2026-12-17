@@ -37,6 +37,12 @@ export const settings: MessageDict = {
   "settings.global.colorTheme.claudeDescription": "Warm cream with terracotta accents",
   "settings.global.colorTheme.supabase": "Supabase",
   "settings.global.colorTheme.supabaseDescription": "Emerald green with a dark feel",
+  "settings.global.colorTheme.apple": "Apple",
+  "settings.global.colorTheme.appleDescription":
+    "Clean macOS/iOS look with blue accent",
+  "settings.global.colorTheme.appleGlass": "Apple Glass",
+  "settings.global.colorTheme.appleGlassDescription":
+    "Apple with translucent frosted-glass surfaces and blur",
 
   "settings.global.theme.light": "Light",
   "settings.global.theme.dark": "Dark",

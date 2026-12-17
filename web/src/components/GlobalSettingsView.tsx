@@ -151,6 +151,16 @@ const COLOR_THEME_OPTIONS: { id: ThemePreset; labelKey: string; descriptionKey: 
     labelKey: "settings.global.colorTheme.supabase",
     descriptionKey: "settings.global.colorTheme.supabaseDescription",
   },
+  {
+    id: "apple",
+    labelKey: "settings.global.colorTheme.apple",
+    descriptionKey: "settings.global.colorTheme.appleDescription",
+  },
+  {
+    id: "apple-glass",
+    labelKey: "settings.global.colorTheme.appleGlass",
+    descriptionKey: "settings.global.colorTheme.appleGlassDescription",
+  },
 ];
 
 const APP_FONT_OPTIONS: { id: AppFont; labelKey: string }[] = [

@@ -4,7 +4,14 @@ import { api } from "@/lib/api";
 export type Theme = "light" | "dark" | "system";
 export type ResolvedTheme = "light" | "dark";
 export type EditorTheme = "auto" | "vs" | "vs-dark" | "hc-black" | "hc-light";
-export type ThemePreset = "vscode" | "shadcn" | "claude" | "supabase" | "lullaby";
+export type ThemePreset =
+  | "vscode"
+  | "shadcn"
+  | "claude"
+  | "supabase"
+  | "lullaby"
+  | "apple"
+  | "apple-glass";
 export type AppFont = "system" | "inter" | "manrope" | "jetbrains";
 export type EditorFont = "jetbrains" | "fira" | "menlo" | "consolas" | "monospace";
 export type IconSize = "sm" | "md" | "lg";
@@ -147,7 +154,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const [colorTheme, setColorThemeState] = useState<ThemePreset>(() =>
     readString(
       COLOR_THEME_KEY,
-      ["vscode", "shadcn", "claude", "supabase", "lullaby"] as const,
+      ["vscode", "shadcn", "claude", "supabase", "lullaby", "apple", "apple-glass"] as const,
       "lullaby",
     )
   );
