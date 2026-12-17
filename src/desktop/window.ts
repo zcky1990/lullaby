@@ -1,5 +1,6 @@
 import { clearInstanceFile, readInstanceFile } from "../core/instance.ts";
 import { appDataDir, windowStatePath } from "../core/paths.ts";
+import { focusRegisteredThinClients, requestThinClientShow } from "../core/thin-clients.ts";
 import {
   activeChatRunCount,
   cancelAllChatRuns,
@@ -21,7 +22,7 @@ import {
   type TrayPanelHandle,
   trayPanelUrl,
 } from "./tray-panel.ts";
-import { isSafeTrayPng } from "./tray-icon.ts";
+import { copyTrayPng, isSafeTrayPng } from "./tray-icon.ts";
 import { envFlagEnabled, resolveWindowChrome, type WindowChrome } from "./window-chrome.ts";
 import {
   parseGeometry,
@@ -64,6 +65,12 @@ let ownsInstanceFile = true;
 
 export function setInstanceOwner(value: boolean): void {
   ownsInstanceFile = value;
+}
+
+let beforeProcessExit: (() => void) | null = null;
+
+export function setBeforeProcessExit(hook: (() => void) | null): void {
+  beforeProcessExit = hook;
 }
 
 /** Batas panjang judul window (window manager memotong jauh di bawah ini). */
@@ -558,6 +565,11 @@ let processExiting = false;
 export function forceProcessExit(delayMs = 20): void {
   if (processExiting) return;
   processExiting = true;
+  try {
+    beforeProcessExit?.();
+  } catch {
+    // hook thin client tidak boleh menahan exit
+  }
   if (ownsInstanceFile) clearInstanceFile();
   destroyTray();
   setTimeout(() => {
@@ -639,6 +651,9 @@ export function setThinClientLauncher(launcher: ThinClientLauncher): void {
 let tray: TrayApi | null = null;
 let trayCreating: Promise<TrayApi | null> | null = null;
 let keepAliveTimer: TimerHandle | undefined;
+/** Dipegang selama proses hidup: decode `setIcon` di macOS bersifat async. */
+let retainedTrayIcon: Uint8Array | null = null;
+let retainedTrayDarkIcon: Uint8Array | null = null;
 
 function trayConstructor(): (new () => TrayApi) | null {
   const ctor = (Deno as unknown as { Tray?: unknown }).Tray;
@@ -793,13 +808,17 @@ async function createTray(action: TrayAction): Promise<TrayApi | null> {
       created.destroy?.();
       return null;
     }
-    // `setIcon` di daemon memicu `NSImage` SIGBUS di main thread (Deno 2.9.8 /
-    // macOS 26) dan mematikan proses. Tray tanpa ikon tetap dipasang supaya
-    // menu Show/Quit ada; proses window tetap memakai ikon seperti biasa.
+    // Daemon headless: `SetTrayIconMac` → `NSImage` SIGBUS di Deno 2.9.8 /
+    // macOS 26 dan mematikan proses. Ikon terlihat dipasang di thin client
+    // yang punya window nyata.
     if (!daemonMode) {
-      created.setIcon?.(icon);
+      retainedTrayIcon = copyTrayPng(icon);
+      created.setIcon?.(retainedTrayIcon);
       const dark = await readTrayDarkIcon();
-      if (dark) created.setIconDark?.(dark);
+      if (dark) {
+        retainedTrayDarkIcon = copyTrayPng(dark);
+        created.setIconDark?.(retainedTrayDarkIcon);
+      }
     }
     created.setTooltip?.(trayTooltip());
     created.setMenu?.(trayMenuItems());
@@ -1097,7 +1116,12 @@ function openThinClientWindow(): boolean {
     console.error("launcher thin client belum disuntik (setThinClientLauncher)");
     return false;
   }
+  if (focusRegisteredThinClients(thinClientStillAlive)) {
+    console.warn("thin client masih hidup: window difokuskan, spawn dilewati");
+    return false;
+  }
   if (lastThinClientPid !== null && thinClientStillAlive(lastThinClientPid)) {
+    requestThinClientShow();
     console.warn("thin client masih hidup: klik diabaikan", { pid: lastThinClientPid });
     return false;
   }
@@ -1185,6 +1209,11 @@ function showWindow(win: Deno.BrowserWindow): boolean {
   try {
     if (typeof api.show === "function") {
       api.show();
+      try {
+        api.focus?.();
+      } catch {
+        // fokus opsional: window sudah tampil
+      }
     } else if (typeof api.focus === "function") {
       api.focus();
     } else {
@@ -1569,7 +1598,7 @@ function attachWindow(
   attachWindowBindings(win, chrome);
   // BG-2: pada mode `background`, tray disiapkan sejak awal supaya penutupan
   // window yang pertama sudah bisa menyembunyikan window (bukan minimize).
-  if (chatBackgroundMode() === "background") void ensureTray(win);
+  if (chatBackgroundMode() === "background" || !ownsInstanceFile) void ensureTray(win);
   // BG-8: badge + menu Dock + listener `reopen` hanya untuk proses yang punya
   // server sendiri; thin client menempel ke daemon sehingga tidak punya daftar
   // run sendiri.

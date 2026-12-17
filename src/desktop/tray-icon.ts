@@ -30,3 +30,14 @@ export function isSafeTrayPng(bytes: Uint8Array): boolean {
   if (bitDepth !== 8) return false;
   return colorType === 2 || colorType === 6;
 }
+
+/**
+ * Salinan mandiri untuk `setIcon`. `SetTrayIconMac` men-decode PNG di main
+ * queue secara async; buffer JS yang tidak dipegang bisa sudah dilepas saat
+ * `ImageFromPng` membaca bytes-nya.
+ */
+export function copyTrayPng(bytes: Uint8Array): Uint8Array {
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  return copy;
+}

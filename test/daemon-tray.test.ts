@@ -162,6 +162,22 @@ Deno.test("daemon: tray daemon punya menu Show window / Quit tanpa window (BG-7)
 
   ok(mainSource.includes("ensureDaemonTray"), "main.ts memasang tray daemon");
   ok(
+    mainSource.includes("registerInstanceClient"),
+    "thin client mendaftar PID ke daemon supaya klik tray bisa memfokuskan window",
+  );
+  ok(
+    mainSource.includes("startThinClientShowPoll"),
+    "thin client poll permintaan show dari tray/open-window",
+  );
+  ok(
+    mainSource.includes("INSTANCE_CLIENTS_PATH"),
+    "daemon menerima registrasi thin client",
+  );
+  ok(
+    mainSource.includes("focusRegisteredThinClients"),
+    "open-window daemon memfokuskan thin client hidup alih-alih { ok: false }",
+  );
+  ok(
     mainSource.includes("setThinClientLauncher(spawnDetachedThinClient)"),
     "main.ts menyuntik launcher thin client untuk menu tray Show window",
   );
@@ -200,8 +216,12 @@ Deno.test("daemon: klik tray membuka window dan spawn thin client tidak ganda (B
     "ikon tray punya varian gelap (opsional, docs setIconDark)",
   );
   ok(
-    createBlock.includes("if (!daemonMode)"),
-    "daemon tidak memanggil setIcon: NSImage SIGBUS mematikan proses",
+    createBlock.includes("copyTrayPng"),
+    "bytes ikon disalin dan dipegang: decode setIcon di macOS async",
+  );
+  ok(
+    createBlock.includes("retainedTrayIcon"),
+    "salinan ikon tray dipegang selama proses hidup",
   );
 
   const openStart = windowSource.indexOf("function openThinClientWindow");
@@ -214,6 +234,14 @@ Deno.test("daemon: klik tray membuka window dan spawn thin client tidak ganda (B
   ok(
     openBlock.includes("thinClientStillAlive"),
     "selama thin client masih hidup, Show window tidak spawn proses baru",
+  );
+  ok(
+    openBlock.includes("focusRegisteredThinClients"),
+    "klik tray memfokuskan window thin client yang sudah terdaftar, bukan spawn baru",
+  );
+  ok(
+    openBlock.includes("requestThinClientShow"),
+    "PID tray-spawn yang masih hidup tetap diminta show/focus",
   );
   ok(openBlock.includes("console.warn"), "klik yang diabaikan dicatat (daemon.log)");
   ok(

@@ -13,13 +13,25 @@ import {
 } from "./src/core/daemon.ts";
 import {
   clearInstanceFile,
+  INSTANCE_CLIENTS_PATH,
+  INSTANCE_CLIENTS_SHOW_PATH,
   INSTANCE_SHUTDOWN_PATH,
   type InstanceInfo,
   probeInstance,
   readInstanceFile,
+  readInstanceShowSeq,
+  registerInstanceClient,
   requestOpenWindow,
+  THIN_CLIENT_SHOW_POLL_MS,
+  unregisterInstanceClient,
   writeInstanceFile,
 } from "./src/core/instance.ts";
+import {
+  focusRegisteredThinClients,
+  registerThinClient,
+  thinClientShowSeq,
+  unregisterThinClient,
+} from "./src/core/thin-clients.ts";
 import { setAppAddress } from "./src/server/api-client/send.ts";
 import { setDockVisible } from "./src/desktop/dock.ts";
 import {
@@ -30,6 +42,7 @@ import {
   hideDaemonStartupWindow,
   isDesktopRuntime,
   requestAppClose,
+  setBeforeProcessExit,
   setDaemonMode,
   setInstanceOwner,
   setThinClientLauncher,
@@ -77,6 +90,8 @@ if (DAEMON) {
   // Docs tray-only: window startup implisit wajib di-hide, jangan dibiarkan
   // terlihat dan jangan sampai diadopsi `attachPanel()`.
   hideDaemonStartupWindow();
+  // Docs tray-only: sembunyikan Dock sebelum tray dipasang.
+  setDockVisible(false);
   // BG-7: tray daemon butuh cara membuka window, dan proses daemon tidak boleh
   // membuat window sendiri — launcher thin client disuntik dari sini (bukan
   // di-import di `desktop/window.ts`: itu menghapus tipe `Deno.BrowserWindow`
@@ -120,17 +135,43 @@ if (SPAWN_DAEMON && !DAEMON) {
  * Cookie sesi ikut didapat dari respons HTML daemon (mekanisme yang sama dengan
  * window biasa), dan `instance.json` tetap milik daemon.
  */
+function startThinClientShowPoll(info: InstanceInfo): void {
+  let seen = -1;
+  const tick = async () => {
+    const seq = await readInstanceShowSeq(info);
+    if (seq === null) return;
+    if (seen < 0) {
+      seen = seq;
+      return;
+    }
+    if (seq > seen) {
+      seen = seq;
+      showMainWindow();
+    }
+  };
+  void tick();
+  setInterval(() => {
+    void tick();
+  }, THIN_CLIENT_SHOW_POLL_MS);
+}
+
 async function attachThinClient(info: InstanceInfo): Promise<never> {
   const url = instanceUrl(info);
   // Guard SSRF Menu API memblok "API aplikasi sendiri"; alamatnya sekarang milik
   // daemon, bukan server proses ini.
   setAppAddress({ hostname: "127.0.0.1", port: info.port });
   setInstanceOwner(false);
+  await registerInstanceClient(info, Deno.pid);
+  setBeforeProcessExit(() => {
+    void unregisterInstanceClient(info, Deno.pid);
+  });
   const win = createSecondaryWindow({ url, title: "Lullaby" });
   if (!win) {
+    void unregisterInstanceClient(info, Deno.pid);
     console.log(`Lullaby daemon di ${url} (runtime tanpa window: thin client dilewati).`);
     Deno.exit(0);
   }
+  startThinClientShowPoll(info);
   console.log(`Lullaby thin client menempel ke daemon ${url}`);
   // Window menjaga event loop proses ini hidup; keluar lewat event `close`.
   await new Promise<void>(() => {});
@@ -204,6 +245,29 @@ if (!DAEMON && isDesktopRuntime()) {
 
 await bootstrap();
 
+function thinClientPidAlive(pid: number): boolean {
+  try {
+    Deno.kill(pid, "SIGCONT");
+    return true;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (/not found|ESRCH|no such process|tidak/i.test(message)) return false;
+    return true;
+  }
+}
+
+async function readClientPid(req: Request): Promise<number | null> {
+  try {
+    const data = await req.json() as { pid?: unknown } | null;
+    const pid = data?.pid;
+    if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) return null;
+    if (pid === Deno.pid) return null;
+    return pid;
+  } catch {
+    return null;
+  }
+}
+
 function listenOptions(): Deno.ServeTcpOptions {
   const raw = Deno.env.get("DENO_SERVE_ADDRESS");
   if (raw) {
@@ -268,14 +332,40 @@ const server = Deno.serve(
 
     // BG-3: dipakai proses kedua (instance.json) untuk meminta instance ini
     // menampilkan window yang mungkin sedang disembunyikan ke tray.
-    // BG-5: daemon menjawab `{ ok: false }` karena tidak punya window; pemanggil
-    // memakai jawaban itu untuk beralih ke mode thin client.
+    // BG-5: daemon tanpa thin client hidup menjawab `{ ok: false }`; pemanggil
+    // memakai jawaban itu untuk beralih ke mode thin client. Bila window sudah
+    // ada, daemon meminta client itu fokus dan menjawab `{ ok: true }`.
     if (pathname === "/api/instance/open-window") {
       if (req.method.toUpperCase() !== "POST") {
         return json({ error: "method_not_allowed" }, 405);
       }
       if (!isAuthorized(req)) return json({ error: "unauthorized" }, 401);
+      if (DAEMON) {
+        const focused = focusRegisteredThinClients(thinClientPidAlive);
+        return json({ ok: focused, daemon: true });
+      }
       return json({ ok: showMainWindow(), daemon: DAEMON });
+    }
+
+    if (pathname === INSTANCE_CLIENTS_PATH) {
+      const method = req.method.toUpperCase();
+      if (method !== "POST" && method !== "DELETE") {
+        return json({ error: "method_not_allowed" }, 405);
+      }
+      if (!isAuthorized(req)) return json({ error: "unauthorized" }, 401);
+      const pid = await readClientPid(req);
+      if (pid === null) return json({ error: "invalid_pid" }, 400);
+      if (method === "POST") registerThinClient(pid);
+      else unregisterThinClient(pid);
+      return json({ ok: true, pid });
+    }
+
+    if (pathname === INSTANCE_CLIENTS_SHOW_PATH) {
+      if (req.method.toUpperCase() !== "GET") {
+        return json({ error: "method_not_allowed" }, 405);
+      }
+      if (!isAuthorized(req)) return json({ error: "unauthorized" }, 401);
+      return json({ seq: thinClientShowSeq() });
     }
 
     // BG-5: satu-satunya jalan resmi mematikan daemon (auth `x-app-token`).
@@ -361,9 +451,7 @@ if (server.addr.transport === "tcp") {
   if (DAEMON) {
     startDaemonKeepAlive(info);
     void ensureDaemonTray();
-    // BG-8: daemon tidak punya window, jadi di macOS dia juga tidak perlu muncul
-    // di Dock / Cmd-Tab (docs: pola "tray-only background app"). Thin client
-    // tetap punya ikon Dock karena dia proses terpisah.
+    // Dock sudah disembunyikan di blok DAEMON; catat ulang setelah listen.
     console.log("daemon: ikon Dock disembunyikan", { ok: setDockVisible(false) });
   }
 }

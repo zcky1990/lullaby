@@ -483,6 +483,10 @@ Deno.test("daemon: window tidak dibuat/didaftarkan di mode daemon (BG-5)", () =>
     "POST /api/instance/shutdown didaftarkan di main.ts",
   );
   ok(mainSource.includes("attachThinClient"), "instance hidup tanpa window → thin client");
+  ok(
+    mainSource.includes("registerInstanceClient"),
+    "thin client mendaftar ke daemon sebelum window dibuka",
+  );
   ok(mainSource.includes("createSecondaryWindow"), "thin client memakai window kedua");
   ok(mainSource.includes("installDaemonLog"), "log daemon dialihkan ke berkas");
   ok(mainSource.includes("startDaemonKeepAlive"), "daemon butuh keepalive agar runtime hidup");

@@ -17,6 +17,8 @@
  * - BG-5: bila instance hidup **tidak punya window** (daemon: jawabannya
  *   `{ ok: false }`), proses baru menjadi thin client dan membuka window yang
  *   menempel ke `http://127.0.0.1:<port>` milik daemon itu,
+ * - bila daemon sudah punya thin client hidup, `open-window` menjawab
+ *   `{ ok: true }` setelah meminta client itu menampilkan window-nya,
  * - BG-5: daemon dimatikan lewat `POST /api/instance/shutdown` (auth
  *   `x-app-token`), satu-satunya jalan resmi keluar dari mode headless,
  * - berkas basi (proses mati / port sudah dipakai hal lain) dihapus dan start
@@ -30,6 +32,9 @@ import { instancePath } from "./paths.ts";
 export const INSTANCE_FILE_MODE = 0o600;
 export const INSTANCE_OPEN_WINDOW_PATH = "/api/instance/open-window";
 export const INSTANCE_SHUTDOWN_PATH = "/api/instance/shutdown";
+export const INSTANCE_CLIENTS_PATH = "/api/instance/clients";
+export const INSTANCE_CLIENTS_SHOW_PATH = "/api/instance/clients/show";
+export const THIN_CLIENT_SHOW_POLL_MS = 250;
 
 export interface InstanceInfo {
   pid: number;
@@ -140,9 +145,10 @@ export async function probeInstance(
  * Minta instance lama menampilkan window-nya (mis. setelah disembunyikan ke tray).
  *
  * BG-5: `true` hanya bila instance itu **benar-benar** punya window yang
- * ditampilkan (`{ ok: true }`). Daemon menjawab `{ ok: false }` karena tidak
- * punya window — pemanggil memakai jawaban itu untuk beralih ke mode thin
- * client alih-alih keluar percuma.
+ * ditampilkan (`{ ok: true }`). Daemon menjawab `{ ok: false }` bila tidak ada
+ * thin client hidup — pemanggil memakai jawaban itu untuk beralih ke mode thin
+ * client alih-alih keluar percuma. Bila window thin client sudah ada, daemon
+ * menjawab `{ ok: true }` setelah meminta client itu fokus.
  */
 export async function requestOpenWindow(
   info: InstanceInfo,
@@ -163,6 +169,70 @@ export async function requestOpenWindow(
     return data?.ok === true;
   } catch {
     return false;
+  }
+}
+
+function instanceHeaders(info: InstanceInfo): HeadersInit {
+  return { "x-app-token": info.token, "content-type": "application/json" };
+}
+
+export async function registerInstanceClient(
+  info: InstanceInfo,
+  pid: number,
+  timeoutMs = INSTANCE_OPEN_TIMEOUT_MS,
+): Promise<boolean> {
+  const res = await fetchWithTimeout(
+    `http://127.0.0.1:${info.port}${INSTANCE_CLIENTS_PATH}`,
+    {
+      method: "POST",
+      headers: instanceHeaders(info),
+      body: JSON.stringify({ pid }),
+    },
+    timeoutMs,
+  );
+  if (!res) return false;
+  await discardBody(res);
+  return res.ok;
+}
+
+export async function unregisterInstanceClient(
+  info: InstanceInfo,
+  pid: number,
+  timeoutMs = INSTANCE_OPEN_TIMEOUT_MS,
+): Promise<boolean> {
+  const res = await fetchWithTimeout(
+    `http://127.0.0.1:${info.port}${INSTANCE_CLIENTS_PATH}`,
+    {
+      method: "DELETE",
+      headers: instanceHeaders(info),
+      body: JSON.stringify({ pid }),
+    },
+    timeoutMs,
+  );
+  if (!res) return false;
+  await discardBody(res);
+  return res.ok;
+}
+
+export async function readInstanceShowSeq(
+  info: InstanceInfo,
+  timeoutMs = INSTANCE_PROBE_TIMEOUT_MS,
+): Promise<number | null> {
+  const res = await fetchWithTimeout(
+    `http://127.0.0.1:${info.port}${INSTANCE_CLIENTS_SHOW_PATH}`,
+    { headers: { "x-app-token": info.token } },
+    timeoutMs,
+  );
+  if (!res) return null;
+  if (!res.ok) {
+    await discardBody(res);
+    return null;
+  }
+  try {
+    const data = await res.json() as { seq?: unknown } | null;
+    return typeof data?.seq === "number" && Number.isFinite(data.seq) ? data.seq : null;
+  } catch {
+    return null;
   }
 }
 

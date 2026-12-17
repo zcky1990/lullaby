@@ -1,5 +1,5 @@
 import { equal, ok } from "node:assert/strict";
-import { isSafeTrayPng } from "../src/desktop/tray-icon.ts";
+import { copyTrayPng, isSafeTrayPng } from "../src/desktop/tray-icon.ts";
 
 function pngHeader(colorType: number, width = 22, height = 22, bitDepth = 8): Uint8Array {
   const bytes = new Uint8Array(33);
@@ -30,9 +30,18 @@ Deno.test("tray icon: hanya PNG RGB/RGBA 8-bit yang aman untuk setIcon", async (
   equal(isSafeTrayPng(await Deno.readFile("icons/lullaby-512.png")), true);
 });
 
+Deno.test("tray icon: copyTrayPng membuat buffer mandiri", () => {
+  const original = new Uint8Array([1, 2, 3, 4]);
+  const copy = copyTrayPng(original);
+  original[0] = 9;
+  equal(copy[0], 1);
+  equal(copy.byteLength, 4);
+});
+
 Deno.test("tray icon: window.ts menolak PNG yang tidak aman sebelum setIcon", () => {
   const source = Deno.readTextFileSync(new URL("../src/desktop/window.ts", import.meta.url));
   ok(source.includes("isSafeTrayPng"), "readFirstIcon harus memakai isSafeTrayPng");
+  ok(source.includes("copyTrayPng"), "setIcon memakai salinan bytes yang dipegang proses");
   ok(
     source.includes('from "./tray-icon.ts"'),
     "helper ikon tray di-import dari modul murni",
