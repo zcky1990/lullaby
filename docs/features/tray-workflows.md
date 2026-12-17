@@ -6,8 +6,10 @@ tiap baris punya tombol **Jalankan**. Workflow yang punya `params` membuka **dia
 sebelum dijalankan.
 
 BG-11 menambahkan jalur kedua untuk runtime yang **tidak punya popover panel**: submenu
-**Workflows** di menu tray native, plus dialog params sebagai window frameless kecil (atau thin
-client saat tray dimiliki daemon).
+**Workflows** di menu tray native. Klik item submenu selalu memunculkan **dialog konfirmasi** —
+di window aplikasi yang sudah terbuka bila ada (dialog in-app, lewat event SSE
+`workflow.dialog`), dan hanya membuat window frameless kecil / thin client baru bila tidak ada
+window hidup sama sekali.
 
 ## Alur (popover panel, BG-10)
 
@@ -43,22 +45,28 @@ isi.
    kosong = satu item non-aktif `No workflows`).
 3. Klik item (`src/desktop/tray-workflow-actions.ts`) **selalu** membuka dialog konfirmasi —
    tidak ada jalur "langsung `POST …/run`" dari menu tray (dulu `requiresParams === false` jalan
-   tanpa dialog, sehingga klik terasa tidak melakukan apa-apa). Halaman
-   `/panel/workflow-params?projectId=…&slug=…`
-   (`web/src/components/WorkflowParamsPanel.tsx`, memakai ulang `WorkflowParamsDialog` +
-   `api.runWorkflow`) memuat param workflow bila ada; tanpa param dialognya jadi konfirmasi
-   "Jalankan workflow?" dengan nama workflow. Workflow baru jalan setelah user menekan
-   **Jalankan**:
-     - proses **ber-window** (mode `background`): window frameless 420×460
-       (`src/desktop/workflow-params-window.ts`), ditutup lewat binding `panelAction` setelah
-       workflow dijalankan / dibatalkan,
-     - **daemon** (tidak boleh punya window, BG-5): spawn thin client dengan env
-       `LULLABY_THIN_CLIENT_OPEN_PATH` (`normalizeThinClientOpenPath()` di
-       `src/core/thin-clients.ts`, dipakai `spawnDetachedThinClient({ openPath })`; thin client
-       membuka `new URL(openPath, url)` di `main.ts`). Launcher disuntik `main.ts` lewat
-       `setTrayWorkflowThinClientLauncher()` — sama seperti `setThinClientLauncher()` untuk "Show
-       window".
-4. Popover panel dipasang **sejak tray dibuat**, jadi klik tunggal ikon tray langsung membuka panel
+   tanpa dialog, sehingga klik terasa tidak melakukan apa-apa). Dialognya adalah
+   `WorkflowParamsDialog` yang sama dengan tab Workflows (`confirmOnly` → "Jalankan workflow?" bila
+   workflow tanpa params); workflow baru jalan setelah user menekan **Jalankan**.
+4. Urutan pembukaan dialog:
+     1. **dialog in-app dulu** — `POST /api/tray/workflow-dialog` (`{ projectId, slug }`) meminta
+        server mem-publish event SSE `workflow.dialog`; jawaban `{ ok, reqId, delivered }` dengan
+        `delivered > 0` berarti ada window hidup (`web/src/components/WorkflowDialogHost.tsx`
+        menampilkannya) → **tidak ada window/proses baru**, lalu window yang ada diminta tampil
+        lewat `POST /api/instance/open-window` (BG-3),
+     2. `delivered === 0` (tidak ada window hidup: hanya tray, atau thin client sudah ditutup) →
+        fallback seperti sebelumnya:
+        - proses **ber-window** (mode `background`): window frameless 420×460 ke
+          `/panel/workflow-params?projectId=…&slug=…`
+          (`src/desktop/workflow-params-window.ts` + `web/src/components/WorkflowParamsPanel.tsx`),
+          ditutup lewat binding `panelAction` setelah dijalankan / dibatalkan,
+        - **daemon** (tidak boleh punya window, BG-5): spawn thin client dengan env
+          `LULLABY_THIN_CLIENT_OPEN_PATH` (`normalizeThinClientOpenPath()` di
+          `src/core/thin-clients.ts`, dipakai `spawnDetachedThinClient({ openPath })`; thin client
+          membuka `new URL(openPath, url)` di `main.ts`). Launcher disuntik `main.ts` lewat
+          `setTrayWorkflowThinClientLauncher()` — sama seperti `setThinClientLauncher()` untuk "Show
+          window".
+5. Popover panel dipasang **sejak tray dibuat**, jadi klik tunggal ikon tray langsung membuka panel
    — bukan "Show window" seperti perilaku BG-9. Pemasangan itu lewat `scheduleSessionsPanel()`
    (ditunda satu tick + `try/catch`, dan **dilewati di mode daemon**), bukan langsung di dalam
    `createTray()`. Bila runtime tidak punya `tray.attachPanel`, `ensureSessionsPanel()` menandai
@@ -73,7 +81,7 @@ dimiliki daemon. Jadi klik item **Workflows** masuk `handleDaemonTrayAction()` �
 Proses thin client baru itu dulu berhenti di pemeriksaan single-instance: `joinLiveInstance()`
 memanggil `POST /api/instance/open-window`, daemon menjawab `{ ok: true }` (masih ada thin client
 hidup — window utama), lalu proses baru langsung `Deno.exit(0)` sehingga window dialog tidak
-pernah dibuat. Sekarang (`main.ts`):
+pernah dibuat. Perbaikan saat itu (`main.ts`):
 
 - `requestedOpenPath()` membaca `LULLABY_THIN_CLIENT_OPEN_PATH` **sebelum** pemeriksaan itu; bila
   terisi, `requestOpenWindow()` dilewati dan thin client langsung
@@ -83,6 +91,33 @@ pernah dibuat. Sekarang (`main.ts`):
 - window-nya mendapat binding `panelAction` plus listener `close` → `forceProcessExit()`: setelah
   workflow dijalankan (atau dibatalkan) window dialog tertutup dan prosesnya keluar, bukan
   diparkir ke tray seperti window utama.
+
+Jalur di atas sekarang hanya dipakai sebagai **fallback** (`delivered === 0`); selama ada window
+hidup, dialog tampil di window itu (lihat butir 4 alur di atas).
+
+### Dialog in-app: satu dialog, tanpa window baru (BG-11 fix)
+
+Sebelumnya satu dialog konfirmasi berarti satu proses Chromium baru (window frameless atau thin
+client). Sekarang dialognya menumpang window yang sudah terbuka:
+
+1. `POST /api/tray/workflow-dialog` (`src/server/routes/tray-workflows.ts`) →
+   `requestWorkflowDialog()` (`src/server/tray-workflow-dialog.ts`) menyimpan permintaan
+   in-memory (`reqId`, TTL `WORKFLOW_DIALOG_TTL_MS` = 30 dtk, **consume-once**) lalu `publish()`
+   event SSE `workflow.dialog` `{ reqId, projectId, slug }`.
+2. Jawaban `delivered` = jumlah klien SSE saat event dikirim (`subscriberCount()` di
+   `src/server/bus.ts`). `delivered > 0` → `tray-workflow-actions.ts` selesai tanpa membuat
+   window, dan hanya meminta `POST /api/instance/open-window` supaya window yang (mungkin)
+   tersembunyi tampil + fokus. `delivered === 0` → fallback window frameless / thin client.
+3. `WorkflowDialogHost` (`web/src/components/WorkflowDialogHost.tsx`, dipasang di `main.tsx` di
+   dalam `EventsProvider` — shell saja, bukan panel) berlangganan `workflow.dialog` lewat
+   `useEventSubscription`, **dan** membaca `GET /api/tray/workflow-dialog/pending` saat mount
+   supaya permintaan tidak hilang bila SSE belum tersambung / sempat putus. `reqId` di-dedupe.
+4. Host me-resolve `projectId` + `slug` lewat `loadTrayWorkflows()` lalu merender
+   `WorkflowParamsDialog` di dalam shell (`api.runWorkflow` → `POST …/run` setelah user menekan
+   **Jalankan**). Setelah dijalankan atau dialog ditutup, permintaan dikonsumsi lewat
+   `POST /api/tray/workflow-dialog/consume`.
+5. `WorkflowParamsPanel` + route `/panel/workflow-params` **tetap** ada untuk fallback (window
+   frameless 420×460 di proses ber-window, thin client saat tray milik daemon).
 
 ### Menu tray tidak boleh gagal total (fix "tray tidak muncul")
 
@@ -99,12 +134,17 @@ dengan tangga fallback:
 
 ## Kontrak data
 
-| Method | Path                  | Keterangan                                                                                          |
-| ------ | --------------------- | --------------------------------------------------------------------------------------------------- |
-| `GET`  | `/api/tray/workflows` | `{ groups: [{ projectId, name, workflows: [{ projectId, slug, name, params, requiresParams }] }] }` |
+| Method | Path                                    | Keterangan                                                                                          |
+| ------ | --------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `GET`  | `/api/tray/workflows`                   | `{ groups: [{ projectId, name, workflows: [{ projectId, slug, name, params, requiresParams }] }] }` |
+| `POST` | `/api/tray/workflow-dialog`             | `{ projectId, slug }` → `{ ok, reqId, delivered }` + event SSE `workflow.dialog`                     |
+| `GET`  | `/api/tray/workflow-dialog/pending`     | `{ requests: [{ reqId, projectId, slug, createdAt }] }` (belum dikonsumsi, TTL 30 dtk)              |
+| `POST` | `/api/tray/workflow-dialog/consume`     | `{ reqId }` → `{ ok, consumed }` (consume-once)                                                     |
 
 - Auth sama dengan endpoint `/api/*` lain (cookie sesi atau `x-app-token`); panel web memakai cookie
   yang diset saat HTML disajikan, menu tray native memakai `x-app-token` dari `instance.json`.
+- `delivered` = jumlah klien SSE saat event dikirim. `0` berarti tidak ada window hidup → pemanggil
+  (`src/desktop/tray-workflow-actions.ts`) memakai fallback window frameless / thin client.
 - Tipe bersama: `src/desktop/tray-workflows.ts` (`TrayWorkflowGroup`, `TrayWorkflowItem`,
   `TrayWorkflowParam`, `trayWorkflowNeedsParams`). Modul itu murni supaya bisa di-import modul
   server **dan** diuji `deno test` tanpa `--desktop`.
@@ -114,10 +154,22 @@ dengan tangga fallback:
 
 ## Batasan
 
-- Dialog dari **menu native** tampil sebagai window frameless kecil (420×460) atau thin client
-  penuh (saat tray milik daemon), tidak di-anchor ke ikon tray, dan tidak punya input di luar
-  dialog itu — daftar workflow tetap ada di menu. Karena dialog konfirmasi selalu muncul, workflow
-  tanpa parameter pun butuh satu klik tambahan (**Jalankan**) sebelum mulai berjalan.
+- **Dialog in-app hanya muncul bila ada window hidup** (minimal satu klien SSE di `/api/events`).
+  Tanpa window (hanya tray, thin client sudah ditutup), `delivered === 0` dan dialog jatuh ke window
+  frameless 420×460 (proses ber-window) atau thin client baru (daemon) — tampilan yang sama seperti
+  sebelum fix in-app. Window yang tersembunyi di background mode diminta **tampil + fokus**
+  (`POST /api/instance/open-window`), jadi dialog tidak muncul diam-diam di window tersembunyi.
+- Permintaan dialog ber-TTL 30 detik dan **consume-once**: bila window tidak pernah menanggapinya
+  (mis. webview crash), permintaan hilang sendiri; user cukup klik ulang item menu tray. `delivered
+  > 0` tidak menjamin dialog benar-benar tampil (tidak ada ack dari web), jadi fallback otomatis
+  belum ada.
+- Bila ada **lebih dari satu window** hidup, event `workflow.dialog` sampai ke semuanya (dialog bisa
+  muncul di beberapa window). Workflow tetap hanya dijalankan sekali — dari window tempat user
+  menekan **Jalankan**.
+- Dialog dari **fallback** (tidak ada window hidup) tidak di-anchor ke ikon tray dan tidak punya
+  input di luar dialog itu — daftar workflow tetap ada di menu. Karena dialog konfirmasi selalu
+  muncul, workflow tanpa parameter pun butuh satu klik tambahan (**Jalankan**) sebelum mulai
+  berjalan.
 - **Daemon** tidak memasang popover panel saat tray dibuat (`scheduleSessionsPanel()` melewati
   `daemonMode`): daemon headless tidak boleh punya window (BG-5) dan window startup implisitnya
   disembunyikan supaya tidak diadopsi `attachPanel()`. Di daemon, klik tray pertama tetap
@@ -158,26 +210,38 @@ dengan tangga fallback:
    Membatalkan dialog tidak menjalankan apa pun.
 5. Klik **Jalankan** pada `release-checklist` → dialog params muncul (nilai default terisi, mis.
    `dry_run = 1`) → **Jalankan** → workflow mulai dengan nilai yang diisi.
-6. Klik kanan ikon tray → **Workflows**: **setiap** item membuka dialog konfirmasi, juga saat
-   window utama sedang terbuka (window frameless 420×460 di mode ber-window, thin client baru saat
-   tray milik daemon). **Jalankan** → window tertutup dan run muncul di tab Workflows; **Batal** /
-   menutup window tidak menjalankan apa pun.
-7. `lullaby --daemon` + klik kanan ikon tray → **Workflows** → item apa pun (ber-params maupun
-   tidak): thin client baru terbuka langsung di halaman `/panel/workflow-params`. Di daemon, klik
-   **tunggal** tray tetap membuka thin client (panel tidak dipasang otomatis di daemon).
+6. Klik kanan ikon tray → **Workflows** → item apa pun saat window utama **terbuka**: dialog
+   konfirmasi muncul sebagai modal **di dalam window itu** (tidak ada window/proses baru di daftar
+   window/Dock), walau window sedang tersembunyi (window di-show + fokus dulu). **Jalankan** → run
+   muncul di tab Workflows; **Batal** / Esc tidak menjalankan apa pun dan tidak meninggalkan proses
+   baru.
+7. Tutup window utama (tray tetap hidup) lalu klik kanan ikon tray → **Workflows**: tidak ada klien
+   SSE (`delivered === 0`), jadi fallback berjalan — window frameless 420×460 (mode `background`)
+   atau thin client baru di `/panel/workflow-params` (daemon). **Jalankan** → window tertutup dan
+   run muncul di tab Workflows.
+8. `lullaby --daemon` + klik kanan ikon tray → **Workflows** → dengan thin client hidup: dialog
+   in-app di window itu; tanpa thin client hidup: thin client baru terbuka langsung di halaman
+   `/panel/workflow-params`. Di daemon, klik **tunggal** tray tetap membuka thin client (panel tidak
+   dipasang otomatis di daemon).
 
 ## Test
 
 - `test/tray-workflows.test.ts` — builder grup (`requiresParams`, YAML rusak dilewati), guard route
   (GET + auth), dan guard wiring `main.ts` + panel.
 - `test/tray-workflow-menu.test.ts` — BG-11: id item menu, bentuk submenu, path/URL run + dialog
-  params, aksi menu (selalu dialog konfirmasi: tanpa params pun tidak ada `POST …/run`; window
-  frameless / thin client `openPath`), normalisasi `LULLABY_THIN_CLIENT_OPEN_PATH`, guard wiring
-  `main.ts` (thin client `openPath` tidak dipendekkan `requestOpenWindow()`), `TrayWorkflowList`
-  (selalu `setDialog`) + `WorkflowParamsDialog` (`confirmOnly`).
+  params, aksi menu (selalu dialog konfirmasi: tanpa params pun tidak ada `POST …/run`; permintaan
+  dialog in-app dulu, window frameless / thin client `openPath` saat `delivered === 0`),
+  normalisasi `LULLABY_THIN_CLIENT_OPEN_PATH`, guard wiring `main.ts` (thin client `openPath` tidak
+  dipendekkan `requestOpenWindow()`), `TrayWorkflowList` (selalu `setDialog`) +
+  `WorkflowParamsDialog` (`confirmOnly`).
+- `test/tray-workflow-dialog.test.ts` — BG-11 (in-app dialog): pending TTL + consume-once, event SSE
+  `workflow.dialog` + `delivered`, route `POST /api/tray/workflow-dialog` (+ `pending` / `consume`:
+  auth, validasi, consume-once), aksi menu tanpa window/thin client baru saat `delivered > 0`
+  (termasuk daemon) dan fallback saat `delivered === 0`, guard wiring `WorkflowDialogHost` di shell.
 - `test/tray-menu-safe.test.ts` — fix BG-11: tangga fallback `applyTrayMenu()` (menu lengkap → tanpa
   Workflows → menu inti → menyerah), pembuangan submenu/pemisah menggantung, dan guard wiring
   `window.ts` (`applyTrayMenu`, `scheduleSessionsPanel()`, daemon dilewati, tidak ada
   `ensureSessionsPanel()` di `createTray()`).
-- `web/src/lib/tray-workflows.test.ts` — parsing payload `GET /api/tray/workflows` dan guard
-  komponen panel (`TrayWorkflowList` + `WorkflowParamsDialog`).
+- `web/src/lib/tray-workflows.test.ts` — parsing payload `GET /api/tray/workflows` + permintaan
+  dialog (`workflow.dialog` / `pending`), guard komponen panel (`TrayWorkflowList` +
+  `WorkflowParamsDialog`) dan host dialog (`WorkflowDialogHost` dipasang di shell).

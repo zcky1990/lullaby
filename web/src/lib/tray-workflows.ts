@@ -6,6 +6,13 @@
  * `.workflows/*.yaml` dan mengirim slug + params. Bentuk respons divalidasi di
  * sini (`parseTrayWorkflowGroups`) supaya payload aneh tidak pernah menjatuhkan
  * panel.
+ *
+ * BG-11 (in-app dialog): menu tray native juga bisa meminta **dialog
+ * konfirmasi** di window aplikasi yang sudah terbuka. Permintaannya datang
+ * sebagai event SSE `workflow.dialog` atau lewat
+ * `GET /api/tray/workflow-dialog/pending` (window baru connect / reconnect);
+ * keduanya di-parse di sini (`workflowDialogFromEvent`,
+ * `parseWorkflowDialogRequests`).
  */
 import { ApiError, type WorkflowParam } from "@/lib/api";
 
@@ -81,4 +88,63 @@ export async function loadTrayWorkflows(): Promise<TrayWorkflowEntry[]> {
     throw new ApiError(res.status, error, data);
   }
   return parseTrayWorkflowGroups(data);
+}
+
+/** BG-11: satu permintaan dialog workflow dari menu tray native. */
+export interface TrayWorkflowDialogRequest {
+  reqId: string;
+  projectId: string;
+  slug: string;
+}
+
+function parseDialogRequest(value: unknown): TrayWorkflowDialogRequest | null {
+  if (!value || typeof value !== "object") return null;
+  const record = value as Record<string, unknown>;
+  const reqId = typeof record.reqId === "string" ? record.reqId.trim() : "";
+  const projectId = typeof record.projectId === "string" ? record.projectId.trim() : "";
+  const slug = typeof record.slug === "string" ? record.slug.trim() : "";
+  if (!reqId || !projectId || !slug) return null;
+  return { reqId, projectId, slug };
+}
+
+/** Payload event SSE `workflow.dialog` (`src/server/tray-workflow-dialog.ts`). */
+export function workflowDialogFromEvent(event: unknown): TrayWorkflowDialogRequest | null {
+  const payload = (event as { payload?: unknown } | null)?.payload;
+  return parseDialogRequest(payload);
+}
+
+/** Jawaban `GET /api/tray/workflow-dialog/pending`; entri rusak dilewati. */
+export function parseWorkflowDialogRequests(data: unknown): TrayWorkflowDialogRequest[] {
+  const requests = (data as { requests?: unknown } | null)?.requests;
+  if (!Array.isArray(requests)) return [];
+  const out: TrayWorkflowDialogRequest[] = [];
+  for (const raw of requests) {
+    const parsed = parseDialogRequest(raw);
+    if (parsed) out.push(parsed);
+  }
+  return out;
+}
+
+/** Permintaan dialog yang belum ditangani (dibaca saat mount / reconnect). */
+export async function loadPendingWorkflowDialogs(): Promise<TrayWorkflowDialogRequest[]> {
+  try {
+    const res = await fetch("/api/tray/workflow-dialog/pending");
+    if (!res.ok) return [];
+    return parseWorkflowDialogRequests(await res.json());
+  } catch {
+    return [];
+  }
+}
+
+/** Tandai permintaan dialog sudah ditangani (workflow dijalankan / dialog ditutup). */
+export async function consumeWorkflowDialog(reqId: string): Promise<void> {
+  try {
+    await fetch("/api/tray/workflow-dialog/consume", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ reqId }),
+    });
+  } catch {
+    // best-effort: permintaan kedaluwarsa sendiri setelah TTL server
+  }
 }

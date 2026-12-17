@@ -277,6 +277,20 @@ Response chat: `done` | `approval_required` | `error` | `cancelled`.
   mencatat tombstone agent Cursor). UI: dialog "Kelola sesi" (`ChatSessionsManager`, dipasang dari
   `ChatBackgroundRunBanner` di footer composer chat).
 
+## Tray (menu native)
+
+Didaftarkan dari `main.ts` sebelum router inti (`src/server/routes/tray-workflows.ts`), auth `app_token`.
+
+| Method | Path | Keterangan |
+| ------ | ---- | ---------- |
+| `GET` | `/api/tray/workflows` | Daftar workflow per project untuk menu tray (`{ groups: [...] }`) |
+| `POST` | `/api/tray/workflow-dialog` | `{ projectId, slug }` → `{ ok, reqId, delivered }` + event SSE `workflow.dialog` |
+| `GET` | `/api/tray/workflow-dialog/pending` | `{ requests: [{ reqId, projectId, slug, createdAt }] }` (belum dikonsumsi, TTL 30 dtk) |
+| `POST` | `/api/tray/workflow-dialog/consume` | `{ reqId }` → `{ ok, consumed }` (consume-once) |
+
+- `delivered` = jumlah klien SSE saat event `workflow.dialog` dikirim. `delivered > 0` berarti window aplikasi yang sudah terbuka menampilkan dialog konfirmasi workflow (tanpa window/proses baru); `0` berarti tidak ada window hidup sehingga pemanggil (`src/desktop/tray-workflow-actions.ts`) memakai fallback window frameless / thin client.
+- Detail: `docs/features/tray-workflows.md`.
+
 ## Static
 
 `GET /*` → aset embedded; SPA fallback `index.html`. Cookie sesi diset pada respons HTML.

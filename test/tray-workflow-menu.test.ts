@@ -29,8 +29,10 @@ import {
  * 2. bentuk submenu (label, item, fallback non-aktif, label multi-project),
  * 3. path/URL run + dialog params,
  * 4. aksi menu: **selalu** dialog konfirmasi (`/panel/workflow-params`) — tanpa
- *    params pun tidak ada `POST …/run` dari proses desktop; window frameless
- *    (`openWindow`) atau thin client (`openPath`),
+ *    params pun tidak ada `POST …/run` dari proses desktop; dialog in-app dulu
+ *    (`POST /api/tray/workflow-dialog`, BG-11 fix), window frameless
+ *    (`openWindow`) atau thin client (`openPath`) hanya saat tidak ada window
+ *    hidup (`delivered === 0`),
  * 5. normalisasi `LULLABY_THIN_CLIENT_OPEN_PATH` (hanya path internal),
  * 6. guard wiring `main.ts` + halaman panel web.
  */
@@ -64,6 +66,19 @@ function sampleGroups(): TrayWorkflowGroup[] {
 function rejectingFetch(): typeof fetch {
   const reject = () => Promise.reject(new Error("tidak boleh POST run sebelum params diisi"));
   return reject as unknown as typeof fetch;
+}
+
+/** Jawaban server "tidak ada window hidup" (tidak ada klien SSE). */
+function noWindowFetch(calls: string[]): typeof fetch {
+  return ((input: string | URL | Request) => {
+    calls.push(String(input));
+    return Promise.resolve(
+      new Response(JSON.stringify({ ok: true, reqId: "req-1", delivered: 0 }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+  }) as unknown as typeof fetch;
 }
 
 Deno.test("bg11: id item menu workflow di-encode dan di-parse", () => {
@@ -171,11 +186,9 @@ Deno.test("bg11: parseTrayWorkflowGroups tahan payload rusak", () => {
 });
 
 Deno.test("bg11: aksi menu selalu membuka dialog konfirmasi (tanpa params pun)", async () => {
+  // Tidak ada window hidup (delivered: 0) → dialog dibuka di window baru.
   const calls: string[] = [];
-  const fetchStub = ((input: string | URL | Request) => {
-    calls.push(String(input));
-    return Promise.reject(new Error("menu tray tidak boleh POST run tanpa konfirmasi"));
-  }) as unknown as typeof fetch;
+  const fetchStub = noWindowFetch(calls);
 
   const opened: string[] = [];
   const handled = await handleTrayWorkflowAction("workflow::p1::new-workflow", {
@@ -191,7 +204,12 @@ Deno.test("bg11: aksi menu selalu membuka dialog konfirmasi (tanpa params pun)",
   });
 
   equal(handled, true);
-  equal(calls.length, 0, "tidak ada POST run: workflow jalan setelah user menekan Jalankan");
+  equal(calls.length, 1, "hanya minta dialog in-app, tidak ada POST run");
+  equal(calls[0], "http://127.0.0.1:7777/api/tray/workflow-dialog");
+  ok(
+    calls.every((url) => !url.includes("/run")),
+    "workflow jalan setelah user menekan Jalankan, bukan dari menu tray",
+  );
   equal(opened.length, 1);
   equal(
     opened[0],
@@ -200,11 +218,12 @@ Deno.test("bg11: aksi menu selalu membuka dialog konfirmasi (tanpa params pun)",
 
   // Daemon: workflow tanpa params pun membuka dialog lewat thin client.
   const noParams: (string | undefined)[] = [];
+  const daemonCalls: string[] = [];
   equal(
     await handleTrayWorkflowAction("workflow::p1::new-workflow", { allowWindow: false }, {
       groups: sampleGroups,
       target: () => ({ baseUrl: "http://127.0.0.1:7777/", token: "tok-123" }),
-      fetch: fetchStub,
+      fetch: noWindowFetch(daemonCalls),
       launchThinClient: (options) => {
         noParams.push(options?.openPath);
         return { pid: 4243 };
@@ -315,6 +334,10 @@ Deno.test("bg11: wiring main.ts + halaman params + script patch window.ts", () =
   const entry = read("web/src/main.tsx");
   ok(entry.includes("WorkflowParamsPanel"), "halaman /panel/workflow-params dirender");
   ok(entry.includes("/^\\/panel\\/workflow-params\\/?$/"), "route panel params dikenali");
+  ok(
+    entry.includes("<WorkflowDialogHost />"),
+    "shell memasang host dialog workflow (BG-11 fix: dialog di window yang sudah terbuka)",
+  );
 
   const panel = read("web/src/components/WorkflowParamsPanel.tsx");
   ok(panel.includes("WorkflowParamsDialog"), "dialog params dipakai ulang");

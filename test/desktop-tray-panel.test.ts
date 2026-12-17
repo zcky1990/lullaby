@@ -279,12 +279,14 @@ Deno.test("tray-panel: route /panel/sessions merender komponen ringan (BG-9)", (
     "panel sesi dirender dari main.tsx (App.tsx tidak perlu tahu soal panel)",
   );
   ok(mainSource.includes("/^\\/panel(\\/|$)/"), "hanya path /panel/* yang memakai panel");
-  // BG-11: `/panel/*` punya dua halaman (sesi + dialog params workflow). Yang
-  // dikunci tetap sama: hanya path non-panel yang merender shell aplikasi.
+  // BG-11: `/panel/*` punya dua halaman (sesi + dialog params workflow), dan
+  // shell aplikasi memasang `WorkflowDialogHost` (dialog workflow dari menu tray
+  // native tampil di window yang sudah terbuka). Yang dikunci tetap sama: hanya
+  // path non-panel yang merender shell aplikasi.
   const flat = mainSource.replace(/\s+/g, " ");
   ok(
     flat.includes(
-      "{PANEL ? (WORKFLOW_PARAMS ? <WorkflowParamsPanel /> : <SessionsPanel />) : ( <EventsProvider> <App /> </EventsProvider> )}",
+      "{PANEL ? (WORKFLOW_PARAMS ? <WorkflowParamsPanel /> : <SessionsPanel />) : ( <EventsProvider> <App /> <WorkflowDialogHost /> </EventsProvider> )}",
     ),
     "shell aplikasi tidak dirender di panel (popover 360×480 harus murah)",
   );

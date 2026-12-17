@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import App from "@/App";
 import { SessionsPanel } from "@/components/SessionsPanel";
 import { ThemeProvider } from "@/components/ThemeProvider";
+import { WorkflowDialogHost } from "@/components/WorkflowDialogHost";
 import { WorkflowParamsPanel } from "@/components/WorkflowParamsPanel";
 import { EventsProvider } from "@/lib/events-provider";
 import { I18nProvider } from "@/lib/i18n";
@@ -38,6 +39,11 @@ import "@/tab-header.css";
  *
  * BG-11: `/panel/workflow-params` adalah dialog params workflow untuk jalur
  * menu tray native (window frameless kecil / thin client daemon).
+ *
+ * BG-11 (in-app dialog): `WorkflowDialogHost` dipasang di dalam
+ * `EventsProvider` (shell saja, bukan panel) supaya permintaan dialog workflow
+ * dari menu tray native tampil di window yang sudah terbuka — tanpa window atau
+ * proses baru.
  */
 const PANEL_ROUTE = /^\/panel(\/|$)/;
 const WORKFLOW_PARAMS_ROUTE = /^\/panel\/workflow-params\/?$/;
@@ -77,6 +83,7 @@ createRoot(container).render(
           : (
             <EventsProvider>
               <App />
+              <WorkflowDialogHost />
             </EventsProvider>
           )}
       </I18nProvider>
