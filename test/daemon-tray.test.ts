@@ -99,8 +99,12 @@ Deno.test("daemon: tray daemon hanya untuk mode daemon dan best-effort (BG-7)", 
     "tray hanya untuk proses daemon",
   );
   ok(
-    trayBlock.includes("console.warn"),
-    "kegagalan tray dicatat (masuk daemon.log) dan daemon tetap hidup",
+    trayBlock.includes("ensureTrayFor(handleDaemonTrayAction)"),
+    "daemon memasang tray visual sendiri supaya ikon tetap ada setelah window ditutup",
+  );
+  ok(
+    trayBlock.includes("startBackgroundKeepAlive()"),
+    "setelah tray daemon dipasang, keepalive disegarkan",
   );
 
   const createStart = windowSource.indexOf("async function createTray");
@@ -156,8 +160,8 @@ Deno.test("daemon: tray daemon punya menu Show window / Quit tanpa window (BG-7)
   );
   ok(handlerBlock.includes('case "quit":'), "menu Quit ada");
   ok(
-    handlerBlock.includes("forceProcessExit()"),
-    "Quit memakai forceProcessExit (ikut menghapus instance.json)",
+    handlerBlock.includes("quitFromTray()"),
+    "Quit memakai quitFromTray (ikut menghapus instance.json di daemon)",
   );
 
   ok(mainSource.includes("ensureDaemonTray"), "main.ts memasang tray daemon");
@@ -193,7 +197,7 @@ Deno.test("daemon: klik tray membuka window dan spawn thin client tidak ganda (B
 
   const createStart = windowSource.indexOf("async function createTray");
   ok(createStart > 0, "createTray harus ada");
-  const createBlock = windowSource.slice(createStart, createStart + 2200);
+  const createBlock = windowSource.slice(createStart, createStart + 2600);
   ok(
     createBlock.includes('addEventListener?.("click"'),
     "klik kiri ikon tray = Show window (pola docs), bukan hanya menu klik-kanan",
@@ -223,6 +227,14 @@ Deno.test("daemon: klik tray membuka window dan spawn thin client tidak ganda (B
     createBlock.includes("retainedTrayIcon"),
     "salinan ikon tray dipegang selama proses hidup",
   );
+  ok(
+    createBlock.includes("usesNativeMacTrayIcon()"),
+    "macOS tidak memanggil setIcon PNG: ImageIO di laufey bisa SIGBUS",
+  );
+  ok(
+    createBlock.includes("applyDarwinTrayIcon()"),
+    "macOS memasang ikon BMP ke NSStatusBarButton",
+  );
 
   const openStart = windowSource.indexOf("function openThinClientWindow");
   ok(openStart > 0, "openThinClientWindow harus ada");
@@ -244,6 +256,25 @@ Deno.test("daemon: klik tray membuka window dan spawn thin client tidak ganda (B
     "PID tray-spawn yang masih hidup tetap diminta show/focus",
   );
   ok(openBlock.includes("console.warn"), "klik yang diabaikan dicatat (daemon.log)");
+  const closeStart = windowSource.indexOf("export function requestAppClose");
+  ok(closeStart > 0, "requestAppClose harus ada");
+  const closeBlock = windowSource.slice(closeStart, closeStart + 900);
+  ok(
+    closeBlock.includes("isThinClientProcess()"),
+    "menutup window thin client tidak mematikan proses tray",
+  );
+  ok(
+    closeBlock.includes("backgroundWindow(mainWindow)"),
+    "window thin client disembunyikan, tray daemon tetap hidup",
+  );
+  ok(
+    windowSource.includes("reapplyTrayIcon()"),
+    "ikon tray dipasang ulang setelah window disembunyikan",
+  );
+  ok(
+    windowSource.includes("usesNativeMacTrayIcon()"),
+    "thin client macOS mengandalkan tray daemon, bukan tray proses window",
+  );
   ok(
     openBlock.includes("lastThinClientSpawn = 0"),
     "spawn yang gagal mengizinkan percobaan berikutnya langsung",

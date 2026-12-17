@@ -1,4 +1,5 @@
 import { equal, ok } from "node:assert/strict";
+import { applyMacStatusItemImage, writeMacTrayBmp } from "../src/desktop/tray-icon-mac.ts";
 import { copyTrayPng, isSafeTrayPng } from "../src/desktop/tray-icon.ts";
 
 function pngHeader(colorType: number, width = 22, height = 22, bitDepth = 8): Uint8Array {
@@ -46,4 +47,32 @@ Deno.test("tray icon: window.ts menolak PNG yang tidak aman sebelum setIcon", ()
     source.includes('from "./tray-icon.ts"'),
     "helper ikon tray di-import dari modul murni",
   );
+  ok(
+    source.includes('from "./tray-icon-mac.ts"'),
+    "ikon macOS dipasang lewat helper BMP/AppKit",
+  );
+  ok(
+    source.includes("usesNativeMacTrayIcon()"),
+    "macOS melewati Deno.Tray.setIcon PNG",
+  );
+});
+
+Deno.test("tray icon mac: PNG tray dikonversi ke BMP 32-bit", async () => {
+  if (Deno.build.os !== "darwin") return;
+  const dir = await Deno.makeTempDir({ prefix: "lullaby-tray-bmp-" });
+  try {
+    const png = await Deno.readFile("icons/tray-template.png");
+    const bmpPath = await writeMacTrayBmp(png, dir);
+    ok(bmpPath, "sips harus menghasilkan BMP");
+    const bmp = await Deno.readFile(bmpPath!);
+    equal(bmp[0], 0x42);
+    equal(bmp[1], 0x4d);
+    equal(
+      applyMacStatusItemImage(bmpPath!),
+      false,
+      "tanpa NSStatusBarWindow apply gagal, tidak crash",
+    );
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
 });

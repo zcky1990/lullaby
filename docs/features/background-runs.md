@@ -7,13 +7,13 @@ atau disembunyikan ke tray, proses tetap hidup, dan langkah agent terus mengalir
 Sebelumnya `close` selalu berakhir di `Deno.exit(0)` (`src/desktop/window.ts`), sehingga run yang
 sedang memanggil model / menulis file ikut mati di tengah jalan.
 
-BG-1…BG-4 membuat window **disembunyikan** di proses yang sama. BG-5 memisahkan prosesnya:
-daemon menjalankan server tanpa window sama sekali, dan proses window menjadi **thin client**
-yang menempel ke daemon itu — jadi Quit dari tray / `POST /quit?force=1` / Cmd+Q hanya menutup
-thin client, bukan run.
+BG-1…BG-4 membuat window **disembunyikan** di proses yang sama. BG-5 memisahkan prosesnya: daemon
+menjalankan server tanpa window sama sekali, dan proses window menjadi **thin client** yang menempel
+ke daemon itu — jadi Quit dari tray / `POST /quit?force=1` / Cmd+Q hanya menutup thin client, bukan
+run.
 
-Membuka aplikasi desktop (`deno task dev`, `open dist/Lullaby.app`) men-spawn daemon otomatis
-bila belum ada instance hidup. `deno task start` (tanpa `Deno.BrowserWindow`) tetap in-process.
+Membuka aplikasi desktop (`deno task dev`, `open dist/Lullaby.app`) men-spawn daemon otomatis bila
+belum ada instance hidup. `deno task start` (tanpa `Deno.BrowserWindow`) tetap in-process.
 
 ## Mode background (`chat_background_mode`)
 
@@ -105,15 +105,15 @@ Alur:
    membuat/mendaftarkan window aplikasi (`if (daemonMode) return null;` di `createMainWindow()`
    **dan** `createSecondaryWindow()`). Window startup implisit Deno tetap diadopsi lalu di-`hide()`
    (`hideDaemonStartupWindow()`), sesuai pola tray-only di docs. Hide daemon **tidak** men-navigate
-   `about:blank` / resize: di runtime ini itu bisa menutup window terakhir dan proses keluar.
-   Event `close` di-`preventDefault` supaya daemon tetap hidup.
+   `about:blank` / resize: di runtime ini itu bisa menutup window terakhir dan proses keluar. Event
+   `close` di-`preventDefault` supaya daemon tetap hidup.
 3. Karena tidak ada window/tray yang menahan event loop, daemon menjalankan `startDaemonKeepAlive()`
    (`src/core/daemon.ts`): `setInterval` 30 detik yang menahan runtime tetap hidup **dan** menulis
    ulang `instance.json` bila berkasnya hilang.
 4. Membuka aplikasi desktop saat tidak ada instance hidup men-spawn daemon
-   (`startDaemonForAppOpen()` → `spawnDetachedDaemon()` + `waitForLiveInstance()`), lalu
-   proses itu menjadi thin client. `--spawn-daemon` dan `--daemon` tetap tersedia.
-   `deno task start` tidak men-spawn daemon (tidak ada window desktop).
+   (`startDaemonForAppOpen()` → `spawnDetachedDaemon()` + `waitForLiveInstance()`), lalu proses itu
+   menjadi thin client. `--spawn-daemon` dan `--daemon` tetap tersedia. `deno task start` tidak
+   men-spawn daemon (tidak ada window desktop).
 5. Proses window (`lullaby` biasa) menemukan instance hidup tanpa window → `attachThinClient()`:
    `setAppAddress()` diarahkan ke alamat daemon (guard SSRF Menu API tetap memblok API aplikasi
    sendiri), `setInstanceOwner(false)`, lalu `createSecondaryWindow({ url })` membuka window ke
@@ -122,10 +122,10 @@ Alur:
 6. Auth: thin client tidak punya server sendiri. Cookie `app_token` datang dari respons HTML daemon
    (mekanisme yang sama dengan window biasa), dan semua `/api/*` relatif otomatis menuju daemon
    karena origin window adalah alamat daemon.
-7. Menutup window thin client hanya mengakhiri proses itu (`requestAppClose()` →
-   `forceProcessExit()`), daemon + run chat tetap hidup. Sebaliknya `POST /quit`, Cmd+Q, atau tray
-   **Quit** di daemon: `/quit` tanpa `force` tidak mematikan daemon (tidak ada window untuk
-   diparkir), `POST /quit?force=1` mematikannya.
+7. Menutup window thin client menyembunyikan window ke tray dan **menjaga proses thin client** (ikon
+   tray tetap terpasang). Daemon + run chat tetap hidup. Klik tray / Dock menampilkan window yang
+   sama. Tray **Quit** mematikan thin client dan meminta daemon shutdown. `POST /quit` tanpa `force`
+   tidak mematikan daemon; `POST /quit?force=1` mematikannya.
 8. Daemon dimatikan lewat `POST /api/instance/shutdown` (auth `x-app-token`) — satu-satunya jalan
    resmi. `shutdownInstance()` (`src/core/daemon.ts`) memanggil endpoint itu lalu **menunggu**
    `/api/health` berhenti menjawab (`probeInstance()`), jadi "daemon basi" tetap terdeteksi oleh
@@ -218,11 +218,12 @@ BG-8 menyelaraskan tray/dock dengan docs <https://docs.deno.com/runtime/desktop/
 - **Ikon tray.** Urutan kandidat mengikuti docs: `LULLABY_TRAY_ICON` → `icons/tray-template.png`
   (22×22 siluet) → `icons/lullaby-512.png`; varian gelap lewat `LULLABY_TRAY_ICON_DARK` /
   `icons/tray-dark.png` (`setIconDark`). Path dicari di cwd, relatif modul, dan VFS binary
-  (`deno desktop --include ./icons` di `deno task dev` / `desktop`). Hanya PNG 8-bit RGB/RGBA
-  yang di-`setIcon`; PNG indexed dilewati karena decode `NSImage` bisa `SIGBUS`
-  (`src/desktop/tray-icon.ts`). Di mode daemon, `setIcon` dilewati sama sekali: di Deno 2.9.8 /
-  macOS 26 pemanggilan itu `SIGBUS` di main thread dan mematikan proses. Tray daemon tetap
-  dipasang (menu Show/Quit) tanpa ikon.
+  (`deno desktop --include ./icons` di `deno task dev` / `desktop`). Hanya PNG 8-bit RGB/RGBA yang
+  diterima; PNG indexed dilewati karena decode `NSImage` bisa `SIGBUS` (`src/desktop/tray-icon.ts`).
+  Di macOS, PNG `setIcon` juga `SIGBUS` di laufey, jadi tray daemon memasang BMP 32-bit ke
+  `NSStatusBarButton` (`src/desktop/tray-icon-mac.ts`). Menutup window thin client hanya `hide()`;
+  ikon BMP diulang di daemon setelah hide dan setiap keepalive 30 detik. Windows/Linux tetap memakai
+  `setIcon` / `setIconDark`.
 - **Lifecycle.** `forceProcessExit()` memanggil `tray.destroy()` sebelum `Deno.exit(0)`.
 
 Semua akses `Deno.dock` ada di `src/desktop/dock.ts` (cast longgar + `typeof` + `try/catch`), jadi

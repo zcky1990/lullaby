@@ -125,7 +125,7 @@ Deno.test("dock: listener reopen dipasang dan menampilkan window (BG-8)", () => 
   );
   ok(reopen.includes("showMainWindow()"), "window mode biasa: tampilkan window utama");
   ok(
-    reopen.includes("openThinClientWindow()"),
+    reopen.includes('handleDaemonTrayAction("show")'),
     "daemon tidak punya window → spawn thin client (BG-7)",
   );
 
@@ -140,6 +140,10 @@ Deno.test("dock: listener reopen dipasang dan menampilkan window (BG-8)", () => 
   ok(
     windowSource.includes("if (ownsInstanceFile) installDockChrome(win)"),
     "hanya proses pemilik server yang memasang chrome Dock (thin client dilewati)",
+  );
+  ok(
+    windowSource.includes("else if (isThinClientProcess()) installDockReopen()"),
+    "thin client memasang reopen supaya window tersembunyi bisa dipulihkan dari Dock",
   );
   ok(
     block(windowSource, "export function ensureDaemonTray", 600).includes("installDockReopen()"),

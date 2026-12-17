@@ -1,4 +1,4 @@
-import { clearInstanceFile, readInstanceFile } from "../core/instance.ts";
+import { clearInstanceFile, readInstanceFile, requestShutdown } from "../core/instance.ts";
 import { appDataDir, windowStatePath } from "../core/paths.ts";
 import { focusRegisteredThinClients, requestThinClientShow } from "../core/thin-clients.ts";
 import {
@@ -22,6 +22,7 @@ import {
   type TrayPanelHandle,
   trayPanelUrl,
 } from "./tray-panel.ts";
+import { applyMacTrayIcon, usesNativeMacTrayIcon } from "./tray-icon-mac.ts";
 import { copyTrayPng, isSafeTrayPng } from "./tray-icon.ts";
 import { envFlagEnabled, resolveWindowChrome, type WindowChrome } from "./window-chrome.ts";
 import {
@@ -65,6 +66,10 @@ let ownsInstanceFile = true;
 
 export function setInstanceOwner(value: boolean): void {
   ownsInstanceFile = value;
+}
+
+function isThinClientProcess(): boolean {
+  return !daemonMode && !ownsInstanceFile;
 }
 
 let beforeProcessExit: (() => void) | null = null;
@@ -317,6 +322,8 @@ export function hideDaemonStartupWindow(): void {
     bootstrap.addEventListener("close", (event) => {
       event.preventDefault();
       hide();
+      reapplyTrayIcon();
+      setTimeout(reapplyTrayIcon, 300);
     });
   } catch {
     // runtime tanpa event close: hide saja
@@ -786,6 +793,7 @@ function refreshTrayMenu(): void {
  */
 function refreshTrayChrome(): void {
   refreshTrayMenu();
+  if (usesNativeMacTrayIcon() && tray) void applyDarwinTrayIcon();
   if (daemonMode) return;
   const count = activeChatRunCount();
   setDockBadge(count > 0 ? String(count) : null);
@@ -808,17 +816,16 @@ async function createTray(action: TrayAction): Promise<TrayApi | null> {
       created.destroy?.();
       return null;
     }
-    // Daemon headless: `SetTrayIconMac` → `NSImage` SIGBUS di Deno 2.9.8 /
-    // macOS 26 dan mematikan proses. Ikon terlihat dipasang di thin client
-    // yang punya window nyata.
-    if (!daemonMode) {
-      retainedTrayIcon = copyTrayPng(icon);
+    retainedTrayIcon = copyTrayPng(icon);
+    const dark = await readTrayDarkIcon();
+    if (dark) retainedTrayDarkIcon = copyTrayPng(dark);
+    if (usesNativeMacTrayIcon()) {
+      // PNG `setIcon` SIGBUS di Deno 2.9.8 / macOS 26. Ikon BMP dipasang ke
+      // NSStatusBarButton supaya tray tetap terlihat setelah window ditutup.
+      void applyDarwinTrayIcon();
+    } else {
       created.setIcon?.(retainedTrayIcon);
-      const dark = await readTrayDarkIcon();
-      if (dark) {
-        retainedTrayDarkIcon = copyTrayPng(dark);
-        created.setIconDark?.(retainedTrayDarkIcon);
-      }
+      if (retainedTrayDarkIcon) created.setIconDark?.(retainedTrayDarkIcon);
     }
     created.setTooltip?.(trayTooltip());
     created.setMenu?.(trayMenuItems());
@@ -877,10 +884,46 @@ function handleTrayMenuAction(win: Deno.BrowserWindow, id?: string): void {
       refreshTrayChrome();
       break;
     case "quit":
-      forceProcessExit();
+      quitFromTray();
       break;
     default:
       break;
+  }
+}
+
+function quitFromTray(): void {
+  if (isThinClientProcess()) {
+    const info = readInstanceFile();
+    if (info) void requestShutdown(info);
+  }
+  forceProcessExit();
+}
+
+let darwinTrayIconLogged = false;
+
+function applyDarwinTrayIcon(): Promise<boolean> {
+  if (!retainedTrayIcon) return Promise.resolve(false);
+  return applyMacTrayIcon(retainedTrayIcon, appDataDir()).then((ok) => {
+    if (!darwinTrayIconLogged) {
+      darwinTrayIconLogged = true;
+      console.log(ok ? "ikon tray macOS terpasang" : "ikon tray macOS gagal dipasang");
+    }
+    return ok;
+  });
+}
+
+function reapplyTrayIcon(): void {
+  if (!tray) return;
+  if (usesNativeMacTrayIcon()) {
+    void applyDarwinTrayIcon();
+    return;
+  }
+  if (daemonMode) return;
+  try {
+    if (retainedTrayIcon) tray.setIcon?.(retainedTrayIcon);
+    if (retainedTrayDarkIcon) tray.setIconDark?.(retainedTrayDarkIcon);
+  } catch {
+    // ikon tray opsional: window tetap tersembunyi
   }
 }
 
@@ -902,7 +945,7 @@ function installDockReopen(): void {
   onDockReopen((detail) => {
     if (detail.hasVisibleWindows) return;
     if (daemonMode) {
-      openThinClientWindow();
+      handleDaemonTrayAction("show");
       return;
     }
     showMainWindow();
@@ -1170,7 +1213,7 @@ function handleDaemonTrayAction(id?: string): void {
       refreshTrayChrome();
       break;
     case "quit":
-      forceProcessExit();
+      quitFromTray();
       break;
     default:
       break;
@@ -1193,11 +1236,10 @@ export function ensureDaemonTray(): Promise<boolean> {
   installDockReopen();
   return ensureTrayFor(handleDaemonTrayAction).then((created) => {
     if (!created) {
-      console.warn("tray daemon tidak tersedia: daemon jalan tanpa indikator visual");
+      console.warn("tray daemon tidak tersedia: Deno.Tray tidak ada atau ikon gagal dibaca");
+      startBackgroundKeepAlive();
       return false;
     }
-    // Jumlah run di menu tray harus ikut segar; timer ini juga menahan event
-    // loop tetap hidup (sama seperti mode `background`).
     startBackgroundKeepAlive();
     return true;
   });
@@ -1256,8 +1298,14 @@ function stopBackgroundKeepAlive(): void {
  * `false` = tray belum/tidak tersedia → pemanggil jatuh ke `parkWindow`,
  * supaya tidak pernah ada proses tanpa window yang bisa dipulihkan.
  */
+function canHideToTray(): boolean {
+  if (tray) return true;
+  // Thin client macOS: tray visual milik daemon, window tetap boleh di-hide.
+  return isThinClientProcess() && usesNativeMacTrayIcon();
+}
+
 function backgroundWindow(win: Deno.BrowserWindow): boolean {
-  if (!tray) return false;
+  if (!canHideToTray()) return false;
   const api = windowApi(win);
   if (typeof api.hide !== "function") return false;
   try {
@@ -1268,6 +1316,8 @@ function backgroundWindow(win: Deno.BrowserWindow): boolean {
   setWindowHidden(true);
   startBackgroundKeepAlive();
   refreshTrayChrome();
+  reapplyTrayIcon();
+  setTimeout(reapplyTrayIcon, 300);
   return true;
 }
 
@@ -1280,6 +1330,13 @@ function backgroundWindow(win: Deno.BrowserWindow): boolean {
  * keluar.
  */
 export function requestAppClose(options: { force?: boolean } = {}): boolean {
+  // Thin client: menutup window menyembunyikan ke tray dan menjaga proses
+  // (beserta ikon tray). Daemon tetap hidup. Quit sungguhan lewat tray / force.
+  if (!options.force && isThinClientProcess() && mainWindow) {
+    if (!tray && !usesNativeMacTrayIcon()) void ensureTray(mainWindow);
+    if (backgroundWindow(mainWindow)) return true;
+    if (parkWindow(mainWindow)) return true;
+  }
   if (!options.force && mainWindow && shouldKeepProcessAlive()) {
     if (shouldBackgroundWindow()) {
       // Mode `background`: window disembunyikan (bukan minimize) dan tray yang
@@ -1598,11 +1655,14 @@ function attachWindow(
   attachWindowBindings(win, chrome);
   // BG-2: pada mode `background`, tray disiapkan sejak awal supaya penutupan
   // window yang pertama sudah bisa menyembunyikan window (bukan minimize).
-  if (chatBackgroundMode() === "background" || !ownsInstanceFile) void ensureTray(win);
+  const thinClientOwnsTray = isThinClientProcess() && !usesNativeMacTrayIcon();
+  if (chatBackgroundMode() === "background" || thinClientOwnsTray) void ensureTray(win);
+  if (isThinClientProcess()) startBackgroundKeepAlive();
   // BG-8: badge + menu Dock + listener `reopen` hanya untuk proses yang punya
   // server sendiri; thin client menempel ke daemon sehingga tidak punya daftar
-  // run sendiri.
+  // run sendiri. Thin client tetap butuh `reopen` setelah window disembunyikan.
   if (ownsInstanceFile) installDockChrome(win);
+  else if (isThinClientProcess()) installDockReopen();
 }
 
 export function createMainWindow(options: { title: string }): Deno.BrowserWindow | null {

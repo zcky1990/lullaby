@@ -268,8 +268,9 @@ Deno.test("window.ts: mode background menyembunyikan window ke tray (BG-2)", () 
   ok(source.includes("function createTray"), "pembuatan tray lewat helper yang dijaga try/catch");
   ok(source.includes("function ensureTray"), "tray dibuat malas (hanya saat mode background)");
   ok(source.includes("function backgroundWindow"), "penyembunyian window ke background");
+  ok(source.includes("function canHideToTray"), "hide ke tray dijaga helper");
   ok(
-    source.includes("if (!tray) return false;"),
+    source.includes("if (!canHideToTray()) return false;"),
     "tanpa tray: jangan hide window (tidak ada cara memulihkannya)",
   );
   ok(source.includes("function showWindow"), "tray harus bisa menampilkan window kembali");
@@ -283,7 +284,7 @@ Deno.test("window.ts: mode background menyembunyikan window ke tray (BG-2)", () 
 
   const requestStart = source.indexOf("export function requestAppClose");
   ok(requestStart > 0, "requestAppClose harus ada");
-  const requestBlock = source.slice(requestStart, requestStart + 700);
+  const requestBlock = source.slice(requestStart, requestStart + 1100);
   ok(requestBlock.includes("shouldBackgroundWindow()"), "mode background dicek lebih dulu");
   ok(requestBlock.includes("backgroundWindow(mainWindow)"), "coba sembunyikan ke tray");
   ok(requestBlock.includes("parkWindow(mainWindow)"), "fallback REL-3 kalau tray tidak ada");

@@ -195,13 +195,13 @@ dipulihkan. Selama window tersembunyi, `setInterval` 30 detik menyegarkan menu t
 menjaga runtime tetap hidup. Sejak BG-8 klik kiri ikon tray juga membuka window (klik ganda = daftar
 sesi) dan ikon tray dilepas lewat `tray.destroy()` sebelum proses keluar.
 
-Sejak BG-7 tray yang sama juga dipakai **daemon headless**: `ensureDaemonTray()` memasangnya di
-proses tanpa window, dan `ensureTrayFor()` menjaga satu tray per proses (pemanggil pertama
-menentukan handler menunya). Di daemon menu **Show window** men-spawn thin client, bukan memanggil
-`showWindow()`, karena daemon tidak boleh punya window — detail di
-[background-runs.md](background-runs.md#tray-daemon-bg-7). Launcher-nya (`spawnDetachedThinClient()`
-di `src/core/daemon.ts`) **disuntik** dari `main.ts` lewat `setThinClientLauncher()`: berkas ini
-tidak boleh meng-import `core/daemon.ts` (lihat
+Sejak BG-7 daemon headless memanggil `ensureDaemonTray()`, yang membuat `Deno.Tray` dengan handler
+`handleDaemonTrayAction` plus keepalive + listener Dock `reopen`. Tray visual (ikon + menu) hidup di
+proses daemon supaya ikon tetap ada setelah window thin client ditutup. `ensureTrayFor()` menjaga
+satu tray per proses. Thin client menu **Show window** memanggil `showWindow()`. Detail di
+[background-runs.md](background-runs.md#tray-daemon-bg-7). Launcher thin client
+(`spawnDetachedThinClient()` di `src/core/daemon.ts`) **disuntik** dari `main.ts` lewat
+`setThinClientLauncher()`: berkas ini tidak boleh meng-import `core/daemon.ts` (lihat
 [Kendala type-check](#kendala-type-check-deno-check---desktop)).
 
 ### Dock (`Deno.dock`) & tray — selaras docs Deno 2.9 (BG-8)
@@ -244,11 +244,14 @@ Setelah popover `attachPanel` terpasang, klik tray dibiarkan ke runtime (toggle 
 ikut memanggil Show window. Ikon tray dicari di `LULLABY_TRAY_ICON`, `icons/tray-template.png`, lalu
 `icons/lullaby-512.png` (cwd, relatif modul, dan VFS `deno desktop --include ./icons`); varian gelap
 di `LULLABY_TRAY_ICON_DARK` lalu `icons/tray-dark.png`. `deno task dev` / `desktop` menyertakan
-`--include ./icons` supaya binary packaged tetap menemukan PNG tray. Hanya PNG 8-bit RGB/RGBA
-yang diteruskan ke `setIcon` (`isSafeTrayPng` di `src/desktop/tray-icon.ts`): PNG indexed
-(`color type` 3) bisa membuat `NSImage` `SIGBUS` di main thread. Ikon tidak aman dilewati,
-lalu kandidat berikutnya (`lullaby-512.png`) dipakai. Di mode daemon `setIcon` dilewati
-(Deno 2.9.8 / macOS 26: `SIGBUS` mematikan proses); tray tetap ada dengan menu.
+`--include ./icons` supaya binary packaged tetap menemukan PNG tray. Hanya PNG 8-bit RGB/RGBA yang
+diterima (`isSafeTrayPng` di `src/desktop/tray-icon.ts`): PNG indexed (`color type` 3) bisa membuat
+`NSImage` `SIGBUS` di main thread. Ikon tidak aman dilewati, lalu kandidat berikutnya
+(`lullaby-512.png`) dipakai. Di macOS, `Deno.Tray.setIcon` PNG juga `SIGBUS` di proses laufey (Deno
+2.9.8 / macOS 26), jadi ikon dikonversi ke BMP 32-bit (`sips`) lalu dipasang ke `NSStatusBarButton`
+lewat `src/desktop/tray-icon-mac.ts`. Tray daemon memakai jalur ini, dan ikon diulang setelah window
+thin client di-`hide()` serta setiap keepalive. Di Windows/Linux `setIcon` / `setIconDark` tetap
+dipakai.
 
 Test penjaganya `test/desktop-dock.test.ts` (guard sumber + helper `dock.ts` tanpa `Deno.dock`) dan
 `test/daemon-tray.test.ts` (klik tray + anti-spawn ganda).
