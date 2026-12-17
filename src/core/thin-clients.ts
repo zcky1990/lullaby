@@ -54,3 +54,43 @@ export function resetThinClientsForTest(): void {
   clients.clear();
   showSeq = 0;
 }
+
+/* -------------------------------------------------------------------------- */
+/* BG-11: thin client yang dibuka untuk halaman tertentu                       */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Env yang dibaca thin client untuk membuka path internal tertentu (bukan shell
+ * aplikasi). Dipakai menu tray daemon: item workflow ber-params membuka dialog
+ * params `/panel/workflow-params` di window thin client yang baru.
+ */
+export const THIN_CLIENT_OPEN_PATH_ENV = "LULLABY_THIN_CLIENT_OPEN_PATH";
+
+/**
+ * Normalisasi path internal untuk thin client.
+ *
+ * `null` = tidak dipakai: kosong, URL penuh (`http://…`), protocol-relative
+ * (`//host`), mengandung `..`, backslash, atau whitespace. Path selalu diawali
+ * `/` supaya `new URL(path, base)` tetap di origin aplikasi.
+ */
+export function normalizeThinClientOpenPath(value: unknown): string | null {
+  const raw = typeof value === "string" ? value.trim() : "";
+  if (!raw) return null;
+  const candidate = raw.startsWith("/") ? raw : `/${raw}`;
+  if (candidate.startsWith("//")) return null;
+  if (/[\s\\]/.test(candidate)) return null;
+  if (candidate.includes("..")) return null;
+  if (candidate.includes("://")) return null;
+  if (!/^\/[A-Za-z0-9\-._~!$&'()*+,;=:@/?%]*$/.test(candidate)) return null;
+  return candidate;
+}
+
+/**
+ * Env tambahan untuk `Deno.Command` thin client: hanya berisi
+ * `LULLABY_THIN_CLIENT_OPEN_PATH` bila path-nya valid (selain itu `{}` supaya
+ * thin client membuka shell aplikasi seperti biasa).
+ */
+export function thinClientOpenPathEnv(value: unknown): Record<string, string> {
+  const path = normalizeThinClientOpenPath(value);
+  return path ? { [THIN_CLIENT_OPEN_PATH_ENV]: path } : {};
+}

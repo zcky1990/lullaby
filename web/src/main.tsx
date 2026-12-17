@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import App from "@/App";
 import { SessionsPanel } from "@/components/SessionsPanel";
 import { ThemeProvider } from "@/components/ThemeProvider";
+import { WorkflowParamsPanel } from "@/components/WorkflowParamsPanel";
 import { EventsProvider } from "@/lib/events-provider";
 import { I18nProvider } from "@/lib/i18n";
 import { applyLayoutMode, installLayoutShortcut, readLayoutMode } from "@/lib/layout-mode";
@@ -34,8 +35,12 @@ import "@/tab-header.css";
  * aplikasi). Server menyajikan `index.html` untuk path tanpa ekstensi
  * (`serveAsset()` SPA fallback), jadi pemilihan komponen dilakukan di sini —
  * `App.tsx` (±78 KB) tidak perlu ikut tahu soal panel.
+ *
+ * BG-11: `/panel/workflow-params` adalah dialog params workflow untuk jalur
+ * menu tray native (window frameless kecil / thin client daemon).
  */
 const PANEL_ROUTE = /^\/panel(\/|$)/;
+const WORKFLOW_PARAMS_ROUTE = /^\/panel\/workflow-params\/?$/;
 
 function isPanelRoute(): boolean {
   try {
@@ -45,7 +50,16 @@ function isPanelRoute(): boolean {
   }
 }
 
+function isWorkflowParamsRoute(): boolean {
+  try {
+    return WORKFLOW_PARAMS_ROUTE.test(window.location.pathname);
+  } catch {
+    return false;
+  }
+}
+
 const PANEL = isPanelRoute();
+const WORKFLOW_PARAMS = isWorkflowParamsRoute();
 
 installZoomShortcuts();
 installLayoutShortcut();
@@ -58,11 +72,13 @@ createRoot(container).render(
   <React.StrictMode>
     <ThemeProvider>
       <I18nProvider>
-        {PANEL ? <SessionsPanel /> : (
-          <EventsProvider>
-            <App />
-          </EventsProvider>
-        )}
+        {PANEL
+          ? (WORKFLOW_PARAMS ? <WorkflowParamsPanel /> : <SessionsPanel />)
+          : (
+            <EventsProvider>
+              <App />
+            </EventsProvider>
+          )}
       </I18nProvider>
     </ThemeProvider>
   </React.StrictMode>,

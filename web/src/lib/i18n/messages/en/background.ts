@@ -43,4 +43,8 @@ export const background: MessageDict = {
   "panel.workflows.needsParams": "needs params",
   "panel.workflows.started": "{name}: workflow started.",
   "panel.workflows.startFailed": "{name}: could not start the workflow.",
+
+  /** BG-11: dialog params workflow dari menu tray native (`/panel/workflow-params`). */
+  "panel.workflowParams.title": "Workflow parameters",
+  "panel.workflowParams.missing": "Workflow not found in this project.",
 };

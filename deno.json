@@ -21,6 +21,7 @@
     "fmt": "deno fmt",
     "i18n:codemod": "deno run --allow-read --allow-write scripts/i18n-apply.ts",
     "rel1:codemod": "deno run --allow-read --allow-write scripts/rel1-events-migration.ts",
+    "bg11:window": "deno run --allow-read --allow-write scripts/apply-bg11-window.ts",
     "ui:right-rail": "deno run --allow-read --allow-write scripts/apply-right-rail.ts",
     "ui:tab-split": "deno run --allow-read --allow-write scripts/apply-tab-split.ts",
     "ui:html-preview": "deno run --allow-read --allow-write scripts/apply-html-preview.ts",

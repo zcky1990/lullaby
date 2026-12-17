@@ -29,6 +29,7 @@ import {
   writeInstanceFile,
 } from "./instance.ts";
 import { daemonLogPath } from "./paths.ts";
+import { thinClientOpenPathEnv } from "./thin-clients.ts";
 
 /** Flag CLI untuk menjalankan proses sebagai daemon headless. */
 export const DAEMON_FLAG = "--daemon";
@@ -140,8 +141,11 @@ function rotateLog(path: string): void {
 /**
  * Spawn proses detached (induk langsung keluar): stdin/stdout/stderr `null`
  * karena tidak ada yang membaca keluarannya.
+ *
+ * BG-11: `env` hanya berisi tambahan (mis. `LULLABY_THIN_CLIENT_OPEN_PATH`);
+ * `Deno.Command` tetap mewarisi environment induk (`clearEnv` default `false`).
  */
-function spawnDetached(args: string[]): DaemonSpawnResult {
+function spawnDetached(args: string[], env?: Record<string, string>): DaemonSpawnResult {
   try {
     const child = new Deno.Command(Deno.execPath(), {
       args,
@@ -149,6 +153,7 @@ function spawnDetached(args: string[]): DaemonSpawnResult {
       stdout: "null",
       stderr: "null",
       detached: true,
+      ...(env && Object.keys(env).length > 0 ? { env } : {}),
     }).spawn();
     child.unref();
     return { pid: child.pid };
@@ -176,10 +181,18 @@ export function spawnDetachedDaemon(options: { args?: string[] } = {}): DaemonSp
  * Daemon tidak boleh membuat window sendiri (`createMainWindow()` /
  * `createSecondaryWindow()` menolak di mode daemon), jadi window dibuka sebagai
  * proses terpisah yang menempel ke `http://127.0.0.1:<port>` milik daemon.
+ *
+ * BG-11: `openPath` (mis. `/panel/workflow-params?projectId=…&slug=…`) dikirim
+ * lewat env `LULLABY_THIN_CLIENT_OPEN_PATH` setelah dinormalisasi
+ * (`normalizeThinClientOpenPath()`): path tidak aman = diabaikan, thin client
+ * terbuka seperti biasa.
  */
-export function spawnDetachedThinClient(options: { args?: string[] } = {}): DaemonSpawnResult {
+export function spawnDetachedThinClient(
+  options: { args?: string[]; openPath?: string } = {},
+): DaemonSpawnResult {
   return spawnDetached(
     options.args ?? thinClientSpawnArgs(Deno.execPath(), Deno.mainModule, Deno.args),
+    thinClientOpenPathEnv(options.openPath),
   );
 }
 

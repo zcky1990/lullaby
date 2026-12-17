@@ -28,7 +28,9 @@ import {
 } from "./src/core/instance.ts";
 import {
   focusRegisteredThinClients,
+  normalizeThinClientOpenPath,
   registerThinClient,
+  THIN_CLIENT_OPEN_PATH_ENV,
   thinClientShowSeq,
   unregisterThinClient,
 } from "./src/core/thin-clients.ts";
@@ -48,6 +50,7 @@ import {
   setThinClientLauncher,
   showMainWindow,
 } from "./src/desktop/window.ts";
+import { setTrayWorkflowThinClientLauncher } from "./src/desktop/tray-workflow-actions.ts";
 import { isAuthorized, json } from "./src/server/http.ts";
 import { activeChatRunCount, setWindowHidden } from "./src/server/chat/background.ts";
 import {
@@ -105,6 +108,9 @@ if (DAEMON) {
   // di-import di `desktop/window.ts`: itu menghapus tipe `Deno.BrowserWindow`
   // dari `deno check --desktop`).
   setThinClientLauncher(spawnDetachedThinClient);
+  // BG-11: menu tray "Workflows" memakai launcher yang sama, tetapi dengan
+  // `openPath` (mis. dialog params workflow) lewat `LULLABY_THIN_CLIENT_OPEN_PATH`.
+  setTrayWorkflowThinClientLauncher(spawnDetachedThinClient);
   // BG-5: proses di-spawn `detached`, jadi stdout induknya hilang — log wajib
   // masuk berkas (`<appData>/daemon.log`) sebelum apa pun dicetak.
   installDaemonLog();
@@ -182,7 +188,17 @@ async function attachThinClient(info: InstanceInfo): Promise<never> {
   setBeforeProcessExit(() => {
     void unregisterInstanceClient(info, Deno.pid);
   });
-  const win = createSecondaryWindow({ url, title: "Lullaby" });
+  /**
+   * BG-11: daemon bisa membuka thin client untuk halaman tertentu (mis. dialog
+   * params workflow) lewat `LULLABY_THIN_CLIENT_OPEN_PATH`. Path dinormalisasi
+   * di `normalizeThinClientOpenPath()` supaya tetap di origin aplikasi; path
+   * tidak valid = buka shell aplikasi seperti biasa.
+   */
+  const openPath = normalizeThinClientOpenPath(envValue(THIN_CLIENT_OPEN_PATH_ENV));
+  const win = createSecondaryWindow({
+    url: openPath ? new URL(openPath, url).toString() : url,
+    title: "Lullaby",
+  });
   if (!win) {
     void unregisterInstanceClient(info, Deno.pid);
     console.log(`Lullaby daemon di ${url} (runtime tanpa window: thin client dilewati).`);
