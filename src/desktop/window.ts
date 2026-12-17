@@ -316,6 +316,8 @@ function adoptStartupWindow(): Deno.BrowserWindow | null {
  * meskipun `startDaemonKeepAlive()` sudah jalan. `close` di-preventDefault
  * supaya runtime tidak menganggap app selesai.
  */
+let daemonStartupWindow: Deno.BrowserWindow | null = null;
+
 export function hideDaemonStartupWindow(): void {
   if (!daemonMode || !isDesktopRuntime()) return;
   let bootstrap: Deno.BrowserWindow;
@@ -324,6 +326,7 @@ export function hideDaemonStartupWindow(): void {
   } catch {
     return;
   }
+  daemonStartupWindow = bootstrap;
   const api = windowApi(bootstrap);
   const hide = () => {
     try {
@@ -359,6 +362,35 @@ export function hideDaemonStartupWindow(): void {
     // resize opsional
   }
   hide();
+}
+
+/**
+ * Setelah `Deno.serve()` hidup, runtime menavigasi window startup daemon yang
+ * tak terlihat ke URL aplikasi. Webview itu ikut memuat shell + koneksi SSE
+ * `GET /api/events`, sehingga membuat `delivered` workflow dialog selalu > 0
+ * walau tidak ada window sungguhan (fallback dialog tidak pernah jalan).
+ * Arahkan kembali ke `about:blank` beberapa kali sampai navigasi otomatis
+ * runtime selesai; `hide()` tidak dipanggil di sini (SIGTRAP setelah serve).
+ */
+export function suppressDaemonStartupWindowWebview(): void {
+  if (!daemonMode || !isDesktopRuntime()) return;
+  const bootstrap = daemonStartupWindow;
+  if (!bootstrap) return;
+  const api = windowApi(bootstrap);
+  const blank = () => {
+    try {
+      api.navigate?.("about:blank");
+    } catch {
+      // navigate opsional
+    }
+  };
+  blank();
+  let ticks = 0;
+  const timer = setInterval(() => {
+    ticks += 1;
+    blank();
+    if (ticks >= 40) clearInterval(timer);
+  }, 250);
 }
 
 function keepBootstrapHidden(

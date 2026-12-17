@@ -49,6 +49,7 @@ import {
   setInstanceOwner,
   setThinClientLauncher,
   showMainWindow,
+  suppressDaemonStartupWindowWebview,
 } from "./src/desktop/window.ts";
 import { parsePanelAction } from "./src/desktop/tray-panel.ts";
 import { setTrayWorkflowThinClientLauncher } from "./src/desktop/tray-workflow-actions.ts";
@@ -530,6 +531,7 @@ if (server.addr.transport === "tcp") {
   // BG-7: tray daemon (Show window / Cancel all runs / Quit) dipasang di sini —
   // best-effort: tanpa `Deno.Tray` daemon tetap hidup tanpa indikator visual.
   if (DAEMON) {
+    suppressDaemonStartupWindowWebview();
     startDaemonKeepAlive(info);
     void ensureDaemonTray();
     // Dock sudah disembunyikan di blok DAEMON; catat ulang setelah listen.
