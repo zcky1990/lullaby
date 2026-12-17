@@ -28,4 +28,19 @@ export const background: MessageDict = {
   "panel.sessions.cancelAll": "Batalkan semua",
   "panel.sessions.quit": "Keluar",
   "panel.sessions.close": "Tutup",
+
+  /** BG-10: daftar workflow + dialog params di panel tray. */
+  "panel.workflows.title": "Workflow",
+  "panel.workflows.count": "{count} tersedia",
+  "panel.workflows.loading": "Memuat workflow…",
+  "panel.workflows.empty": "Belum ada workflow",
+  "panel.workflows.failed": "Gagal membaca workflow.",
+  "panel.workflows.unauthorized":
+    "Panel ini tidak punya token sesi. Buka window aplikasi untuk menjalankan workflow.",
+  "panel.workflows.run": "Jalankan",
+  "panel.workflows.runNamed": "Jalankan {name}",
+  "panel.workflows.reload": "Muat ulang",
+  "panel.workflows.needsParams": "butuh params",
+  "panel.workflows.started": "{name}: workflow dijalankan.",
+  "panel.workflows.startFailed": "{name}: gagal menjalankan workflow.",
 };

@@ -57,6 +57,7 @@ import {
 } from "./src/server/chat/tray-snapshot.ts";
 import { loadTrayChatGroups } from "./src/server/tray-chats.ts";
 import { handleTrayChatsRequest } from "./src/server/routes/tray-chats.ts";
+import { handleTrayWorkflowsRequest } from "./src/server/routes/tray-workflows.ts";
 import { appToken } from "./src/server/session.ts";
 import { handleAppTerminalRequest } from "./src/server/routes/app-terminal.ts";
 import { handleBackupRequest } from "./src/server/routes/backup.ts";
@@ -430,7 +431,11 @@ const server = Deno.serve(
     //
     // CHAT-SESSIONS: `POST /api/projects/:id/chat/sessions/bulk-delete` — hapus
     // beberapa sesi chat sekaligus (dialog "Kelola sesi" di chat).
-    return (await handleTrayChatsRequest(req)) ??
+    //
+    // TRAY-WORKFLOWS (BG-10): `GET /api/tray/workflows` — daftar workflow per
+    // project (beserta params) untuk popover panel tray di bawah ikon tray.
+    return (await handleTrayWorkflowsRequest(req)) ??
+      (await handleTrayChatsRequest(req)) ??
       (await handleChatSessionRequest(req)) ??
       (await handleChatRunRequest(req)) ??
       (await handleChatReviewRequest(req)) ??

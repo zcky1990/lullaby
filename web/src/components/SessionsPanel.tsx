@@ -7,12 +7,17 @@
  * ditampilkan hanya daftar run aktif (`GET /api/chat/runs/active`) plus tombol
  * **Cancel** per run, **Cancel all**, **Quit**, dan **Close**.
  *
+ * BG-10: di bawah daftar sesi ada `TrayWorkflowList` — daftar workflow yang
+ * bisa dijalankan langsung dari tray (workflow ber-params membuka dialog
+ * params dulu).
+ *
  * Aksi dikirim lewat binding `panelAction` bila ada (popover desktop: tidak
  * butuh cookie sesi), dan jatuh ke HTTP (`cancelChatRun` / `POST /quit?force=1`)
  * bila dibuka di browser biasa.
  */
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { TrayWorkflowList } from "@/components/TrayWorkflowList";
 import { ApiError } from "@/lib/api";
 import { cancelChatRun, listActiveChatRuns, quitAppNow } from "@/lib/chat-run-api";
 import type { ChatRunSummary } from "@/lib/chat-run-stream";
@@ -98,48 +103,55 @@ export function SessionsPanel() {
         )}
       </header>
 
-      <div className="flex-1 overflow-y-auto">
-        {error === "unauthorized"
-          ? (
-            <p className="text-xs text-muted-foreground">
-              {t("panel.sessions.unauthorized")}
-            </p>
-          )
-          : error === "failed"
-          ? (
-            <p className="text-xs text-muted-foreground">{t("panel.sessions.failed")}</p>
-          )
-          : runs === null
-          ? <p className="text-xs text-muted-foreground">{t("panel.sessions.loading")}</p>
-          : count === 0
-          ? <p className="text-xs text-muted-foreground">{t("panel.sessions.empty")}</p>
-          : (
-            <ul className="flex flex-col gap-1.5">
-              {runs.map((run) => (
-                <li
-                  key={run.runId}
-                  className="flex items-center justify-between gap-2 rounded-md border border-border/60 px-2 py-1.5"
-                >
-                  <div className="flex min-w-0 flex-col">
-                    <span className="truncate text-[11px] font-medium">{run.runId}</span>
-                    <span className="truncate text-[11px] text-muted-foreground">
-                      {run.status}
-                    </span>
-                  </div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="h-7 shrink-0 text-xs"
-                    disabled={busyRunId === run.runId}
-                    onClick={() => void cancelOne(run)}
+      <div className="flex flex-1 flex-col gap-3 overflow-y-auto">
+        <div>
+          {error === "unauthorized"
+            ? (
+              <p className="text-xs text-muted-foreground">
+                {t("panel.sessions.unauthorized")}
+              </p>
+            )
+            : error === "failed"
+            ? (
+              <p className="text-xs text-muted-foreground">{t("panel.sessions.failed")}</p>
+            )
+            : runs === null
+            ? <p className="text-xs text-muted-foreground">{t("panel.sessions.loading")}</p>
+            : count === 0
+            ? <p className="text-xs text-muted-foreground">{t("panel.sessions.empty")}</p>
+            : (
+              <ul className="flex flex-col gap-1.5">
+                {runs.map((run) => (
+                  <li
+                    key={run.runId}
+                    className="flex items-center justify-between gap-2 rounded-md border border-border/60 px-2 py-1.5"
                   >
-                    {t("panel.sessions.cancel")}
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          )}
+                    <div className="flex min-w-0 flex-col">
+                      <span className="truncate text-[11px] font-medium">{run.runId}</span>
+                      <span className="truncate text-[11px] text-muted-foreground">
+                        {run.status}
+                      </span>
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 shrink-0 text-xs"
+                      disabled={busyRunId === run.runId}
+                      onClick={() => void cancelOne(run)}
+                    >
+                      {t("panel.sessions.cancel")}
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
+        </div>
+
+        {/* BG-10: daftar workflow + dialog params, langsung dari klik tray. */}
+        <div className="border-t border-border/60 pt-2">
+          <TrayWorkflowList />
+        </div>
       </div>
 
       <footer className="flex items-center gap-2">

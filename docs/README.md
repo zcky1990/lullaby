@@ -49,6 +49,7 @@ pengguna maupun developer.
 | [features/lsp.md](features/lsp.md)                   | Language Server Protocol di editor workspace              |
 | [features/workflows.md](features/workflows.md)       | Workflow YAML (DAG), runner, history, UI graph            |
 | [features/workflow-cron.md](features/workflow-cron.md) | Cron schedule + event trigger, menu Cron                |
+| [features/tray-workflows.md](features/tray-workflows.md) | Daftar workflow + dialog params di popover panel tray (klik ikon tray) |
 | [features/notifications.md](features/notifications.md) | Channel global + step `action: notification`          |
 | [features/reports.md](features/reports.md)           | Timeline aktivitas, ringkasan harian ("sleep report"), dan rotasi file backup |
 | [features/integrations.md](features/integrations.md) | Konfigurasi & test integrasi                              |

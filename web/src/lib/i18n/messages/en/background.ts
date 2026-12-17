@@ -28,4 +28,19 @@ export const background: MessageDict = {
   "panel.sessions.cancelAll": "Cancel all",
   "panel.sessions.quit": "Quit",
   "panel.sessions.close": "Close",
+
+  /** BG-10: daftar workflow + dialog params di panel tray. */
+  "panel.workflows.title": "Workflows",
+  "panel.workflows.count": "{count} available",
+  "panel.workflows.loading": "Loading workflows…",
+  "panel.workflows.empty": "No workflow yet",
+  "panel.workflows.failed": "Could not read the workflows.",
+  "panel.workflows.unauthorized":
+    "This panel has no session token. Open the app window to run workflows.",
+  "panel.workflows.run": "Run",
+  "panel.workflows.runNamed": "Run {name}",
+  "panel.workflows.reload": "Reload",
+  "panel.workflows.needsParams": "needs params",
+  "panel.workflows.started": "{name}: workflow started.",
+  "panel.workflows.startFailed": "{name}: could not start the workflow.",
 };
