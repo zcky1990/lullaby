@@ -419,6 +419,7 @@ export interface TicketSummary {
   localId?: string;
   parentId?: string | null;
   dependsOn?: string[];
+  relatedTo?: string[];
   syncStatus?: "local" | "synced" | "error";
   syncProvider?: TicketProvider | string;
   syncError?: string;
@@ -441,6 +442,7 @@ export interface TicketDetail {
   localId?: string;
   parentId?: string | null;
   dependsOn?: string[];
+  relatedTo?: string[];
   syncStatus?: "local" | "synced" | "error";
   syncProvider?: TicketProvider | string;
   syncError?: string;
@@ -456,6 +458,7 @@ export interface LocalTicketPayload {
   labels?: string[];
   parentId?: string | null;
   dependsOn?: string[];
+  relatedTo?: string[];
 }
 
 /** PROD-8: graf dependensi tiket (node = tiket, edge = dependsOn). */

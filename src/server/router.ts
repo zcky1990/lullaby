@@ -1475,6 +1475,15 @@ function localLabels(row: LocalTicketRow): string[] {
   }
 }
 
+function localIdList(raw: string): string[] {
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.map(String).filter((id) => id.trim().length > 0) : [];
+  } catch {
+    return [];
+  }
+}
+
 function localTicketKey(row: LocalTicketRow): string {
   return row.jira_key ?? `LOCAL-${row.id.slice(0, 6).toUpperCase()}`;
 }
@@ -1510,6 +1519,8 @@ function localTicketSummary(
     url: localTicketUrl(row, bases),
     source: "local" as const,
     localId: row.id,
+    dependsOn: localIdList(row.depends_on),
+    relatedTo: localIdList(row.related_to),
     syncStatus: row.sync_status,
     syncProvider: row.sync_provider ?? undefined,
     syncError: row.sync_error ?? undefined,

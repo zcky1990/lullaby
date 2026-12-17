@@ -237,6 +237,7 @@ CREATE TABLE IF NOT EXISTS local_tickets (
   labels      TEXT NOT NULL DEFAULT '[]',
   parent_id   TEXT,
   depends_on  TEXT NOT NULL DEFAULT '[]',
+  related_to  TEXT NOT NULL DEFAULT '[]',
   jira_key    TEXT,
   sync_status TEXT NOT NULL DEFAULT 'local',
   sync_error  TEXT,
@@ -297,6 +298,7 @@ function migrate(db: DatabaseSync): void {
   ensureColumn(db, "local_tickets", "sync_provider", "sync_provider TEXT");
   ensureColumn(db, "local_tickets", "parent_id", "parent_id TEXT");
   ensureColumn(db, "local_tickets", "depends_on", "depends_on TEXT NOT NULL DEFAULT '[]'");
+  ensureColumn(db, "local_tickets", "related_to", "related_to TEXT NOT NULL DEFAULT '[]'");
 
   // BG-6: konfigurasi run supaya run yang terputus bisa dilanjutkan
   // (`resumeChatRun`) tanpa menebak provider/model/mode yang dipakai.
@@ -862,6 +864,7 @@ export interface LocalTicketRow {
   labels: string;
   parent_id: string | null;
   depends_on: string;
+  related_to: string;
   jira_key: string | null;
   sync_provider: string | null;
   sync_status: string;
@@ -881,6 +884,7 @@ export interface LocalTicketInput {
   labels?: string[];
   parentId?: string | null;
   dependsOn?: string[];
+  relatedTo?: string[];
 }
 
 export async function createLocalTicket(
@@ -890,8 +894,8 @@ export async function createLocalTicket(
   const db = await getDb();
   const id = crypto.randomUUID();
   db.prepare(
-    "INSERT INTO local_tickets (id, project_id, title, description, status, priority, type, assignee, labels, parent_id, depends_on) " +
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO local_tickets (id, project_id, title, description, status, priority, type, assignee, labels, parent_id, depends_on, related_to) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
   ).run(
     id,
     projectId,
@@ -904,6 +908,7 @@ export async function createLocalTicket(
     JSON.stringify(input.labels ?? []),
     input.parentId ?? null,
     JSON.stringify(input.dependsOn ?? []),
+    JSON.stringify(input.relatedTo ?? []),
   );
   return (await getLocalTicket(id))!;
 }
@@ -933,6 +938,7 @@ export interface LocalTicketPatch {
   labels?: string[];
   parentId?: string | null;
   dependsOn?: string[];
+  relatedTo?: string[];
 }
 
 export async function updateLocalTicket(
@@ -944,7 +950,8 @@ export async function updateLocalTicket(
   if (!existing) return null;
   db.prepare(
     "UPDATE local_tickets SET title = ?, description = ?, status = ?, priority = ?, type = ?, " +
-      "assignee = ?, labels = ?, parent_id = ?, depends_on = ?, updated_at = datetime('now') WHERE id = ?",
+      "assignee = ?, labels = ?, parent_id = ?, depends_on = ?, related_to = ?, " +
+      "updated_at = datetime('now') WHERE id = ?",
   ).run(
     patch.title ?? existing.title,
     patch.description === undefined ? existing.description : sanitizeHtml(patch.description),
@@ -955,6 +962,7 @@ export async function updateLocalTicket(
     patch.labels ? JSON.stringify(patch.labels) : existing.labels,
     patch.parentId === undefined ? existing.parent_id : patch.parentId,
     patch.dependsOn ? JSON.stringify(patch.dependsOn) : existing.depends_on,
+    patch.relatedTo ? JSON.stringify(patch.relatedTo) : existing.related_to,
     id,
   );
   return await getLocalTicket(id);
@@ -1006,7 +1014,7 @@ export async function createLocalTicketsBatch(
       }
       db.prepare(
         "INSERT INTO local_tickets (id, project_id, title, description, status, priority, type, " +
-          "assignee, labels, parent_id, depends_on) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          "assignee, labels, parent_id, depends_on, related_to) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       ).run(
         id,
         projectId,
@@ -1019,6 +1027,7 @@ export async function createLocalTicketsBatch(
         JSON.stringify(item.labels ?? []),
         parentId,
         JSON.stringify(dependsOn),
+        "[]",
       );
     });
   });

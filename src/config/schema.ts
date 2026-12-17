@@ -474,6 +474,7 @@ export const LocalTicketInput = z.object({
   labels: z.array(z.string().trim().min(1).max(50)).max(20).optional(),
   parentId: z.string().trim().min(1).max(80).nullable().optional(),
   dependsOn: z.array(z.string().trim().min(1).max(80)).max(50).optional(),
+  relatedTo: z.array(z.string().trim().min(1).max(80)).max(50).optional(),
 });
 export type LocalTicketInput = z.infer<typeof LocalTicketInput>;
 

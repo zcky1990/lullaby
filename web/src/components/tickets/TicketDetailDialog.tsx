@@ -22,6 +22,10 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
+import {
+  TicketLinkPicker,
+  type TicketLinkOption,
+} from "@/components/tickets/TicketLinkPicker";
 import { api, type TicketDetail, type TicketProvider, type TicketSource } from "@/lib/api";
 import { dispatchAutoBuild } from "@/lib/auto-build-events";
 import { requestChatOpen } from "@/lib/chat-drag";
@@ -80,6 +84,9 @@ export function TicketDetailDialog({
   const [status, setStatus] = useState("Backlog");
   const [priority, setPriority] = useState("none");
   const [type, setType] = useState("Task");
+  const [dependsOn, setDependsOn] = useState<string[]>([]);
+  const [relatedTo, setRelatedTo] = useState<string[]>([]);
+  const [ticketOptions, setTicketOptions] = useState<TicketLinkOption[]>([]);
 
   const applyDrafts = (value: TicketDetail) => {
     setTitle(value.summary);
@@ -87,7 +94,36 @@ export function TicketDetailDialog({
     setStatus(value.status ?? "Backlog");
     setPriority(value.priority ?? "none");
     setType(value.type ?? "Task");
+    setDependsOn(value.dependsOn ?? []);
+    setRelatedTo(value.relatedTo ?? []);
   };
+
+  useEffect(() => {
+    if (!open || !projectId) {
+      setTicketOptions([]);
+      return;
+    }
+    let cancelled = false;
+    void api.listTickets(projectId)
+      .then((res) => {
+        if (cancelled) return;
+        setTicketOptions(
+          res.tickets
+            .filter((item) => item.source === "local" && item.localId)
+            .map((item) => ({
+              id: item.localId!,
+              key: item.key,
+              summary: item.summary,
+            })),
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setTicketOptions([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, projectId]);
 
   useEffect(() => {
     if (syncProviders.length === 0) return;
@@ -167,6 +203,8 @@ export function TicketDetailDialog({
         status,
         priority: priority === "none" ? null : priority,
         type,
+        dependsOn,
+        relatedTo,
       });
       setTicket(res.ticket);
       applyDrafts(res.ticket);
@@ -448,6 +486,24 @@ export function TicketDetailDialog({
                   </Select>
                 </div>
               </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <TicketLinkPicker
+                  label={t("tickets.detail.blockedBy")}
+                  value={dependsOn}
+                  options={ticketOptions}
+                  excludeId={localId}
+                  onChange={setDependsOn}
+                  placeholder={t("tickets.detail.addBlockedBy")}
+                />
+                <TicketLinkPicker
+                  label={t("tickets.detail.relatedTo")}
+                  value={relatedTo}
+                  options={ticketOptions}
+                  excludeId={localId}
+                  onChange={setRelatedTo}
+                  placeholder={t("tickets.detail.addRelated")}
+                />
+              </div>
               {ticket.syncStatus === "synced" ? (
                 <p className="text-xs text-muted-foreground">
                   {t("tickets.detail.syncedNotice")}
@@ -474,6 +530,21 @@ export function TicketDetailDialog({
                 <Field label={t("tickets.detail.reporter")} value={ticket.reporter} />
                 <Field label={t("tickets.detail.typeField")} value={ticket.type} />
                 <Field label={t("tickets.detail.updated")} value={formatDate(ticket.updated)} />
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <TicketLinkSummary
+                  label={t("tickets.detail.blockedBy")}
+                  ids={ticket.dependsOn ?? []}
+                  options={ticketOptions}
+                  emptyLabel={t("tickets.detail.noneBlockedBy")}
+                />
+                <TicketLinkSummary
+                  label={t("tickets.detail.relatedTo")}
+                  ids={ticket.relatedTo ?? []}
+                  options={ticketOptions}
+                  emptyLabel={t("tickets.detail.noneRelated")}
+                />
               </div>
 
               {ticket.labels.length > 0 ? (
@@ -535,6 +606,44 @@ export function TicketDetailDialog({
         ) : null}
       </DialogContent>
     </Dialog>
+  );
+}
+
+function TicketLinkSummary({
+  label,
+  ids,
+  options,
+  emptyLabel,
+}: {
+  label: string;
+  ids: string[];
+  options: TicketLinkOption[];
+  emptyLabel: string;
+}) {
+  const byId = new Map(options.map((option) => [option.id, option]));
+  return (
+    <div className="flex flex-col gap-1.5">
+      <p className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
+        {label}
+      </p>
+      {ids.length === 0
+        ? <p className="text-[11px] text-muted-foreground">{emptyLabel}</p>
+        : (
+          <div className="flex flex-wrap gap-1.5">
+            {ids.map((id) => {
+              const option = byId.get(id);
+              return (
+                <Badge key={id} variant="secondary" className="gap-1 font-normal">
+                  <span className="font-mono text-[11px]">{option?.key ?? id}</span>
+                  {option?.summary
+                    ? <span className="max-w-56 truncate text-[11px]">{option.summary}</span>
+                    : null}
+                </Badge>
+              );
+            })}
+          </div>
+        )}
+    </div>
   );
 }
 

@@ -83,6 +83,7 @@ function localTicketSummary(
     localId: row.id,
     parentId: row.parent_id ?? null,
     dependsOn: parseDependsOn(row.depends_on),
+    relatedTo: parseDependsOn(row.related_to),
     syncStatus: row.sync_status,
     syncProvider: row.sync_provider ?? undefined,
     syncError: row.sync_error ?? undefined,
@@ -303,6 +304,7 @@ export async function updateTicketTool(
   if (args.parentId === null || args.parentId === "") patch.parentId = null;
   else if (typeof args.parentId === "string") patch.parentId = args.parentId;
   if (Array.isArray(args.dependsOn)) patch.dependsOn = args.dependsOn.map(String);
+  if (Array.isArray(args.relatedTo)) patch.relatedTo = args.relatedTo.map(String);
   const parsed = LocalTicketUpdateInput.safeParse(patch);
   if (!parsed.success) {
     return `Error: ${parsed.error.issues[0]?.message ?? "input tidak valid"}`;

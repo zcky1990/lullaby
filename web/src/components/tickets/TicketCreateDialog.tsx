@@ -21,6 +21,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
+import { TicketLinkPicker, type TicketLinkOption } from "@/components/tickets/TicketLinkPicker";
 import { api } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 
@@ -42,6 +43,9 @@ export function TicketCreateDialog({ projectId, open, onOpenChange, onCreated }:
   const [status, setStatus] = useState("Backlog");
   const [priority, setPriority] = useState("none");
   const [type, setType] = useState("Task");
+  const [dependsOn, setDependsOn] = useState<string[]>([]);
+  const [relatedTo, setRelatedTo] = useState<string[]>([]);
+  const [ticketOptions, setTicketOptions] = useState<TicketLinkOption[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | undefined>();
 
@@ -52,8 +56,34 @@ export function TicketCreateDialog({ projectId, open, onOpenChange, onCreated }:
     setStatus("Backlog");
     setPriority("none");
     setType("Task");
+    setDependsOn([]);
+    setRelatedTo([]);
     setError(undefined);
-  }, [open]);
+    if (!projectId) {
+      setTicketOptions([]);
+      return;
+    }
+    let cancelled = false;
+    void api.listTickets(projectId)
+      .then((res) => {
+        if (cancelled) return;
+        setTicketOptions(
+          res.tickets
+            .filter((ticket) => ticket.source === "local" && ticket.localId)
+            .map((ticket) => ({
+              id: ticket.localId!,
+              key: ticket.key,
+              summary: ticket.summary,
+            })),
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setTicketOptions([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, projectId]);
 
   const submit = async () => {
     const clean = title.trim();
@@ -67,6 +97,8 @@ export function TicketCreateDialog({ projectId, open, onOpenChange, onCreated }:
         status,
         priority: priority === "none" ? undefined : priority,
         type,
+        dependsOn,
+        relatedTo,
       });
       onCreated();
       onOpenChange(false);
@@ -173,6 +205,20 @@ export function TicketCreateDialog({ projectId, open, onOpenChange, onCreated }:
                 </Select>
               </div>
             </div>
+            <TicketLinkPicker
+              label={t("tickets.create.blockedByLabel")}
+              value={dependsOn}
+              options={ticketOptions}
+              onChange={setDependsOn}
+              placeholder={t("tickets.create.addBlockedBy")}
+            />
+            <TicketLinkPicker
+              label={t("tickets.create.relatedToLabel")}
+              value={relatedTo}
+              options={ticketOptions}
+              onChange={setRelatedTo}
+              placeholder={t("tickets.create.addRelated")}
+            />
             {error ? <p className="text-xs text-destructive">{error}</p> : null}
           </div>
         </div>
