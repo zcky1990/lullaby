@@ -10,6 +10,7 @@ import {
   markResumableChatRuns,
   pruneChatRuns,
   pruneChatRunSteps,
+  pruneSupersededChatRuns,
   upsertChatRun,
 } from "../../db/db.ts";
 import type { ChatChange, LlmProviderRow } from "../../db/db.ts";
@@ -178,14 +179,18 @@ export async function persistChatRun(
       finishedAt: status === "running" ? null : sqliteFromMs(run.finishedAt ?? Date.now()),
       config: runConfigForPersistence(run),
     });
+    if (status !== "running") {
+      await pruneSupersededChatRuns(run.projectId, run.id);
+    }
   } catch (error) {
     log.warn("chat run persistence skipped", { runId: run.id, error: String(error) });
   }
 }
 
-export async function persistChatRunSettled(runId: string): Promise<void> {
+export async function persistChatRunSettled(runId: string, projectId?: string): Promise<void> {
   try {
     await deleteChatRun(runId);
+    if (projectId) await pruneSupersededChatRuns(projectId);
   } catch (error) {
     log.warn("chat run cleanup skipped", { runId, error: String(error) });
   }
@@ -275,8 +280,20 @@ export async function rehydrateChatRuns(): Promise<number> {
   await pruneChatRuns(keepHours);
   await pruneChatRunSteps(keepHours);
   const rows = await listPendingChatRuns();
-  let restored = 0;
+  const latestReviewByProject = new Map<string, string>();
   for (const row of rows) {
+    if (row.status === "review" || row.status === "interrupted") {
+      latestReviewByProject.set(row.project_id, row.id);
+    }
+  }
+  for (const [projectId, keepId] of latestReviewByProject) {
+    await pruneSupersededChatRuns(projectId, keepId);
+  }
+  const kept = rows.filter((row) =>
+    row.status === "resumable" || latestReviewByProject.get(row.project_id) === row.id
+  );
+  let restored = 0;
+  for (const row of kept) {
     const run = await hydrateRow(row);
     if (!run) continue;
     restored++;

@@ -270,7 +270,7 @@ async function settle(run: Run): Promise<ChatResponse> {
     // PROD-5: antrean Review habis untuk run yang sudah selesai → automation.
     if (run.pendingChanges.size === 0) void notifyAutomationAfterRun(run);
     deleteRun(run.id);
-    await persistChatRunSettled(run.id);
+    await persistChatRunSettled(run.id, run.projectId);
     return {
       status: "done",
       message,
@@ -295,7 +295,7 @@ async function settle(run: Run): Promise<ChatResponse> {
   if (run.provider.id === "test" || !run.turns.some((turn) => turn.role !== "tool")) {
     scheduleSkillLearn(run);
     deleteRun(run.id);
-    await persistChatRunSettled(run.id);
+    await persistChatRunSettled(run.id, run.projectId);
     return {
       status: "done",
       message: "Perubahan diterapkan.",

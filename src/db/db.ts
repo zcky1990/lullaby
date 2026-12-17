@@ -1774,6 +1774,33 @@ export async function deleteChatRun(id: string): Promise<void> {
   });
 }
 
+/**
+ * Buang record review/interrupted lama milik project yang sudah tidak mungkin
+ * dibuka UI (tab Review hanya menampilkan run terbaru). Tanpa ini, setelah run
+ * terbaru di-Keep, record lama muncul kembali sebagai tab Review saat app
+ * dibuka ulang. `status = 'resumable'` tidak disentuh (BG-6).
+ */
+export async function pruneSupersededChatRuns(
+  projectId: string,
+  keepRunId?: string,
+): Promise<void> {
+  const db = await getDb();
+  withTransaction(db, () => {
+    const stale = rows<{ id: string }>(
+      db
+        .prepare(
+          "SELECT id FROM chat_runs WHERE project_id = ? AND id != ? " +
+            "AND status IN ('review','interrupted')",
+        )
+        .all(projectId, keepRunId ?? ""),
+    );
+    for (const row of stale) {
+      db.prepare("DELETE FROM chat_run_steps WHERE run_id = ?").run(row.id);
+      db.prepare("DELETE FROM chat_runs WHERE id = ?").run(row.id);
+    }
+  });
+}
+
 export async function markInterruptedChatRuns(): Promise<void> {
   const db = await getDb();
   db.prepare(

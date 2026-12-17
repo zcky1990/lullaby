@@ -142,6 +142,76 @@ Deno.test("chat_runs: run terputus ditandai resumable dan bisa di-Keep", async (
   }
 });
 
+Deno.test("chat_runs: Keep review terbaru tidak memunculkan record review lama", async () => {
+  const root = await Deno.makeTempDir();
+  try {
+    await Deno.writeTextFile(join(root, "a.txt"), "v0\n");
+    const projectId = await makeProject(root);
+    const first = makeRun(projectId, root);
+    setRun(first);
+    await persistChatRun(first, "running");
+    await applyDeferredWrite(first, "a.txt", "v1\n");
+    first.finishedAt = Date.now();
+    await persistChatRun(first, "review");
+
+    const second = makeRun(projectId, root);
+    setRun(second);
+    await persistChatRun(second, "running");
+    await applyDeferredWrite(second, "a.txt", "v2\n");
+    second.finishedAt = Date.now();
+    await persistChatRun(second, "review");
+
+    const pending = await listPendingChatRuns();
+    equal(pending.length, 1);
+    equal(pending[0].id, second.id);
+
+    const response = await decideAllChatChanges(second.id, true);
+    equal(response.status, "done");
+    equal((await listPendingChatRuns()).length, 0);
+    equal(await getChatRun(second.id), null);
+  } finally {
+    await Deno.remove(root, { recursive: true });
+  }
+});
+
+Deno.test("chat_runs: rehydrate hanya memulihkan review terbaru per project", async () => {
+  const root = await Deno.makeTempDir();
+  try {
+    await Deno.writeTextFile(join(root, "b.txt"), "x0\n");
+    const projectId = await makeProject(root);
+    const newer = makeRun(projectId, root);
+    setRun(newer);
+    await persistChatRun(newer, "running");
+    await applyDeferredWrite(newer, "b.txt", "x2\n");
+    newer.finishedAt = Date.now();
+    await persistChatRun(newer, "review");
+
+    const stored = await getChatRun(newer.id);
+    if (!stored) throw new Error("stored run required");
+    const legacyId = `${newer.id}-legacy`;
+    (await db.getDb()).prepare(
+      "INSERT INTO chat_runs (id, project_id, session_id, status, pending_changes, created_at, finished_at) " +
+        "VALUES (?, ?, ?, 'review', ?, '2026-01-01 00:00:00', ?)",
+    ).run(
+      legacyId,
+      stored.project_id,
+      stored.session_id,
+      stored.pending_changes,
+      stored.finished_at,
+    );
+    deleteRun(newer.id);
+
+    await rehydrateChatRuns();
+    const pending = await listPendingChatRuns();
+    equal(pending.length, 1);
+    equal(pending[0].id, newer.id);
+    equal(getRun(legacyId), undefined);
+    equal(getRun(newer.id)?.pendingChanges.size, 1);
+  } finally {
+    await Deno.remove(root, { recursive: true });
+  }
+});
+
 Deno.test("chat_runs: run selesai normal tidak meninggalkan record", async () => {
   const projectId = await makeProject("");
   const run = makeRun(projectId, "");
