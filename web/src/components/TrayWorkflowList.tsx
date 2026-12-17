@@ -2,10 +2,11 @@
  * BG-10: daftar workflow di popover panel tray (`/panel/sessions`).
  *
  * Klik ikon tray membuka panel sesi (BG-9); bagian ini menambahkan daftar
- * workflow yang bisa dijalankan langsung dari panel:
- * - tanpa `params` → `POST …/workflows/:slug/run` langsung,
- * - dengan `params` → `WorkflowParamsDialog` dulu (dialog params yang sama
- *   dengan tab Workflows), lalu dijalankan dengan nilai yang diisi.
+ * workflow yang bisa dijalankan dari panel. **Semua** workflow lewat
+ * `WorkflowParamsDialog` dulu (dialog yang sama dengan tab Workflows) sebagai
+ * konfirmasi:
+ * - dengan `params` → nilai param diisi di dialog itu,
+ * - tanpa `params` → dialog berisi nama workflow + tombol Jalankan.
  *
  * Daftar diambil dari `GET /api/tray/workflows` (satu request; server yang
  * membaca berkas YAML karena panel tidak punya DB).
@@ -71,14 +72,12 @@ export function TrayWorkflowList() {
   }, [t]);
 
   const start = useCallback((entry: TrayWorkflowEntry) => {
-    // Workflow ber-params wajib lewat dialog: nilai default bisa saja bukan
-    // yang diinginkan (mis. `dry_run=1` di release-checklist).
-    if (entry.requiresParams) {
-      setDialog(entry);
-      return;
-    }
-    run(entry, {});
-  }, [run]);
+    // BG-11 (fix): selalu lewat dialog konfirmasi, termasuk workflow tanpa
+    // params — klik "Jalankan" tidak boleh langsung `POST …/run` tanpa umpan
+    // balik. Untuk workflow ber-params, nilai default bisa saja bukan yang
+    // diinginkan (mis. `dry_run=1` di release-checklist).
+    setDialog(entry);
+  }, []);
 
   const count = entries?.length ?? 0;
 
@@ -164,6 +163,7 @@ export function TrayWorkflowList() {
       <WorkflowParamsDialog
         open={dialog !== null}
         params={dialog?.params ?? []}
+        workflowName={dialog?.name ?? ""}
         providers={providers}
         running={busyKey !== null}
         onOpenChange={(open) => {

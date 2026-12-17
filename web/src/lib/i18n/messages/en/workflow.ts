@@ -51,6 +51,8 @@ export const workflow: MessageDict = {
     "Fill in the parameters before running. Agent params support a prompt, file attachments, and model selection.",
   "workflow.params.descriptionPlain":
     "Fill in the parameter values before running the workflow. Defaults from the YAML are pre-filled.",
+  "workflow.params.confirmTitle": "Run workflow?",
+  "workflow.params.confirmDescription": "Run \"{name}\" now?",
   "workflow.params.agentPlaceholder":
     "Agent prompt… attach files or drop them here",
   "workflow.params.removeAttachment": "Remove {name}",

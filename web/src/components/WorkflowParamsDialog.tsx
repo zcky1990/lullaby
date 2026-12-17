@@ -35,6 +35,11 @@ interface Props {
   params: WorkflowParam[];
   providers?: LlmProvider[];
   running?: boolean;
+  /**
+   * Nama workflow untuk **dialog konfirmasi** saat `params` kosong: jalur tray
+   * tetap minta konfirmasi sebelum workflow tanpa param dijalankan.
+   */
+  workflowName?: string;
   onOpenChange: (open: boolean) => void;
   onConfirm: (values: Record<string, string>) => void;
 }
@@ -246,6 +251,7 @@ export function WorkflowParamsDialog({
   params,
   providers = [],
   running = false,
+  workflowName = "",
   onOpenChange,
   onConfirm,
 }: Props) {
@@ -253,6 +259,8 @@ export function WorkflowParamsDialog({
   const [values, setValues] = useState<Record<string, string>>({});
   const [agentStates, setAgentStates] = useState<Record<string, AgentState>>({});
   const hasAgent = params.some((param) => param.type === "agent");
+  // Tanpa param + ada nama workflow = dialog konfirmasi ("Jalankan "{name}"?").
+  const confirmOnly = params.length === 0 && workflowName.trim().length > 0;
 
   useEffect(() => {
     if (!open) return;
@@ -300,10 +308,14 @@ export function WorkflowParamsDialog({
         )}
       >
         <DialogHeader className="shrink-0 border-b px-4 py-3">
-          <DialogTitle>{t("workflow.params.title")}</DialogTitle>
+          <DialogTitle>
+            {confirmOnly ? t("workflow.params.confirmTitle") : t("workflow.params.title")}
+          </DialogTitle>
           <DialogDescription>
             {hasAgent
               ? t("workflow.params.descriptionAgent")
+              : confirmOnly
+              ? t("workflow.params.confirmDescription", { name: workflowName })
               : t("workflow.params.descriptionPlain")}
           </DialogDescription>
         </DialogHeader>

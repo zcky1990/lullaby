@@ -5,22 +5,28 @@
  * `handleDaemonTrayAction()` (daemon headless) di `src/desktop/window.ts`
  * lewat `isTrayWorkflowMenuId(id)` → `handleTrayWorkflowAction(id, …)`.
  *
- * Dua jalur, sesuai kontrak data BG-10 (`src/desktop/tray-workflows.ts`):
+ * **Selalu dialog konfirmasi.** Klik item submenu **Workflows** tidak pernah
+ * menjalankan workflow langsung: dulu `requiresParams === false` memanggil
+ * `POST …/workflows/:slug/run` tanpa umpan balik apa pun, sehingga klik terasa
+ * "tidak terjadi apa-apa". Sekarang setiap klik membuka halaman
+ * `/panel/workflow-params?projectId=…&slug=…`
+ * (`web/src/components/WorkflowParamsPanel.tsx`) yang menampilkan
+ * `WorkflowParamsDialog` — param workflow (kalau ada) plus tombol **Jalankan**
+ * sebagai konfirmasi. Workflow baru berjalan setelah user menekan tombol itu
+ * (`api.runWorkflow` → `POST /api/projects/:id/workflows/:slug/run`).
  *
- * - `requiresParams === false` → `POST /api/projects/:id/workflows/:slug/run`
- *   langsung (HTTP + `x-app-token` dari `instance.json`), jadi tetap jalan di
- *   thin client maupun daemon yang tidak punya DB sendiri.
- * - `requiresParams === true` → halaman `/panel/workflow-params?projectId=…&slug=…`:
- *   window frameless kecil (`workflow-params-window.ts`) pada proses yang punya
- *   window, atau thin client dengan `LULLABY_THIN_CLIENT_OPEN_PATH` pada daemon
- *   (launcher disuntik `main.ts` lewat `setTrayWorkflowThinClientLauncher()` —
- *   sama seperti `setThinClientLauncher()` untuk "Show window").
+ * Cara halaman dibuka:
+ * - proses yang boleh punya window (`allowWindow: true`, mode `background`):
+ *   window frameless kecil (`workflow-params-window.ts`),
+ * - daemon headless (`allowWindow: false`, BG-5): spawn thin client dengan env
+ *   `LULLABY_THIN_CLIENT_OPEN_PATH`. Launcher disuntik `main.ts` lewat
+ *   `setTrayWorkflowThinClientLauncher()` — sama seperti `setThinClientLauncher()`
+ *   untuk "Show window".
  */
 import {
   findTrayWorkflowItem,
   parseTrayWorkflowMenuId,
   trayWorkflowParamsPath,
-  trayWorkflowRunUrl,
   trayWorkflowUrl,
 } from "./tray-workflow-menu.ts";
 import {
@@ -68,7 +74,7 @@ export interface TrayWorkflowActionDeps {
 export interface TrayWorkflowActionOptions {
   /**
    * `true` = proses ini boleh membuat window sendiri (window mode
-   * `background`). `false` = daemon headless: dialog params dibuka thin client.
+   * `background`). `false` = daemon headless: dialog dibuka thin client.
    */
   allowWindow: boolean;
 }
@@ -90,40 +96,12 @@ async function resolveWorkflowItem(
   return findTrayWorkflowItem(snapshotOf(deps), ref);
 }
 
-/** Jalankan workflow tanpa params (`POST …/workflows/:slug/run`). */
-export async function runTrayWorkflow(
-  item: TrayWorkflowItem,
-  target: TrayWorkflowTarget,
-  deps: TrayWorkflowActionDeps = {},
-): Promise<boolean> {
-  const url = trayWorkflowRunUrl(target.baseUrl, item);
-  if (!url) return false;
-  try {
-    const res = await (deps.fetch ?? fetch)(url, {
-      method: "POST",
-      headers: { "x-app-token": target.token, "content-type": "application/json" },
-      body: "{}",
-    });
-    try {
-      await res.body?.cancel();
-    } catch {
-      // body sudah dibuang / tidak ada
-    }
-    if (!res.ok) {
-      console.warn("gagal menjalankan workflow dari tray", { slug: item.slug, status: res.status });
-    }
-    return res.ok;
-  } catch (error) {
-    console.error("gagal menjalankan workflow dari tray", {
-      slug: item.slug,
-      error: (error as Error).message,
-    });
-    return false;
-  }
-}
-
-/** Buka dialog params: window frameless (proses ber-window) atau thin client. */
-function openParamsDialog(
+/**
+ * Buka dialog konfirmasi workflow: window frameless (proses ber-window) atau
+ * thin client (daemon). Dialog yang menjalankan workflow setelah user menekan
+ * **Jalankan** — modul ini tidak pernah `POST …/run` sendiri.
+ */
+function openConfirmDialog(
   item: TrayWorkflowItem,
   target: TrayWorkflowTarget,
   options: TrayWorkflowActionOptions,
@@ -145,10 +123,10 @@ function openParamsDialog(
   }
   const spawned = launch({ openPath: path });
   if (spawned.pid === null) {
-    console.error("gagal membuka dialog params workflow", { error: spawned.error });
+    console.error("gagal membuka dialog workflow", { error: spawned.error });
     return false;
   }
-  console.log("dialog params workflow dibuka di thin client", {
+  console.log("dialog workflow dibuka di thin client", {
     pid: spawned.pid,
     slug: item.slug,
   });
@@ -157,7 +135,10 @@ function openParamsDialog(
 
 /**
  * Tangani id item menu `workflow::<projectId>::<slug>`.
- * `false` = id bukan workflow / workflow tidak ditemukan / aksi gagal.
+ *
+ * Selalu membuka dialog konfirmasi (params workflow bila ada + tombol
+ * **Jalankan**); `false` = id bukan workflow / workflow tidak ditemukan /
+ * dialog gagal dibuka.
  */
 export async function handleTrayWorkflowAction(
   id: unknown,
@@ -173,6 +154,5 @@ export async function handleTrayWorkflowAction(
     });
     return false;
   }
-  if (item.requiresParams) return openParamsDialog(item, target, options, deps);
-  return await runTrayWorkflow(item, target, deps);
+  return openConfirmDialog(item, target, options, deps);
 }

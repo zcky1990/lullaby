@@ -50,6 +50,7 @@ import {
   setThinClientLauncher,
   showMainWindow,
 } from "./src/desktop/window.ts";
+import { parsePanelAction } from "./src/desktop/tray-panel.ts";
 import { setTrayWorkflowThinClientLauncher } from "./src/desktop/tray-workflow-actions.ts";
 import { isAuthorized, json } from "./src/server/http.ts";
 import { activeChatRunCount, setWindowHidden } from "./src/server/chat/background.ts";
@@ -169,7 +170,22 @@ function startThinClientShowPoll(info: InstanceInfo): void {
   }, THIN_CLIENT_SHOW_POLL_MS);
 }
 
-async function attachThinClient(info: InstanceInfo): Promise<never> {
+/**
+ * BG-11: path internal yang diminta induk lewat env (mis. dialog params
+ * workflow dari menu tray daemon). `null` = thin client ini window utama biasa.
+ */
+function requestedOpenPath(): string | null {
+  return normalizeThinClientOpenPath(envValue(THIN_CLIENT_OPEN_PATH_ENV));
+}
+
+/**
+ * @param openPath path internal yang harus dibuka window ini (dialog params
+ *   workflow) atau `null` untuk shell aplikasi biasa.
+ */
+async function attachThinClient(
+  info: InstanceInfo,
+  openPath: string | null = null,
+): Promise<never> {
   const url = instanceUrl(info);
   // Guard SSRF Menu API memblok "API aplikasi sendiri"; alamatnya sekarang milik
   // daemon, bukan server proses ini.
@@ -184,25 +200,45 @@ async function attachThinClient(info: InstanceInfo): Promise<never> {
     return Array.isArray(data?.projects) ? data.projects as TrayProjectGroup[] : [];
   });
   void refreshTrayChatSnapshot();
-  await registerInstanceClient(info, Deno.pid);
-  setBeforeProcessExit(() => {
-    void unregisterInstanceClient(info, Deno.pid);
-  });
+  // BG-11: thin client yang dibuka untuk satu halaman (dialog params workflow)
+  // bukan window utama, jadi tidak didaftarkan sebagai client instance —
+  // `open-window` / "Show window" tetap fokus ke window utama.
+  if (!openPath) {
+    await registerInstanceClient(info, Deno.pid);
+    setBeforeProcessExit(() => {
+      void unregisterInstanceClient(info, Deno.pid);
+    });
+  }
   /**
    * BG-11: daemon bisa membuka thin client untuk halaman tertentu (mis. dialog
    * params workflow) lewat `LULLABY_THIN_CLIENT_OPEN_PATH`. Path dinormalisasi
    * di `normalizeThinClientOpenPath()` supaya tetap di origin aplikasi; path
    * tidak valid = buka shell aplikasi seperti biasa.
    */
-  const openPath = normalizeThinClientOpenPath(envValue(THIN_CLIENT_OPEN_PATH_ENV));
   const win = createSecondaryWindow({
     url: openPath ? new URL(openPath, url).toString() : url,
     title: "Lullaby",
   });
   if (!win) {
-    void unregisterInstanceClient(info, Deno.pid);
+    if (!openPath) void unregisterInstanceClient(info, Deno.pid);
     console.log(`Lullaby daemon di ${url} (runtime tanpa window: thin client dilewati).`);
     Deno.exit(0);
+  }
+  if (openPath) {
+    /**
+     * Dialog params menutup window-nya sendiri lewat binding `panelAction`
+     * (`WorkflowParamsPanel` → `callPanelAction("close")`). Proses ini hanya
+     * hidup untuk dialog itu, jadi selesai = keluar (bukan diparkir ke tray
+     * seperti window utama).
+     */
+    win.bind("panelAction", (raw: unknown) => {
+      const action = parsePanelAction(raw);
+      if (action === "close") forceProcessExit();
+      return Promise.resolve(action !== null);
+    });
+    win.addEventListener("close", () => {
+      forceProcessExit();
+    });
   }
   startThinClientShowPoll(info);
   console.log(`Lullaby thin client menempel ke daemon ${url}`);
@@ -216,11 +252,16 @@ async function attachThinClient(info: InstanceInfo): Promise<never> {
  * Tidak pernah kembali ke pemanggil.
  */
 async function joinLiveInstance(info: InstanceInfo): Promise<never> {
-  if (await requestOpenWindow(info)) {
+  const openPath = requestedOpenPath();
+  // BG-11: thin client yang di-spawn khusus untuk satu halaman (dialog params
+  // workflow) tidak boleh berhenti di "fokus window yang sudah ada" — window
+  // baru harus benar-benar dibuka di path itu. Tanpa ini dialog tidak pernah
+  // muncul selama window utama masih hidup.
+  if (!openPath && await requestOpenWindow(info)) {
     console.log(`Lullaby sudah berjalan di proses ${info.pid}: window-nya ditampilkan.`);
     Deno.exit(0);
   }
-  return await attachThinClient(info);
+  return await attachThinClient(info, openPath);
 }
 
 /**

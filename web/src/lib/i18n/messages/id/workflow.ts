@@ -51,6 +51,8 @@ export const workflow: MessageDict = {
     "Isi param sebelum run. Param bertipe agent mendukung prompt, lampiran file, dan pilihan model.",
   "workflow.params.descriptionPlain":
     "Isi nilai param sebelum menjalankan workflow. Default dari YAML sudah terisi.",
+  "workflow.params.confirmTitle": "Jalankan workflow?",
+  "workflow.params.confirmDescription": "Jalankan \"{name}\" sekarang?",
   "workflow.params.agentPlaceholder":
     "Prompt agent… lampirkan file atau seret ke sini",
   "workflow.params.removeAttachment": "Hapus {name}",

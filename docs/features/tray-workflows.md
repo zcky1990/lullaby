@@ -16,11 +16,12 @@ client saat tray dimiliki daemon).
    Workflow dengan YAML rusak dilewati karena item tray harus bisa dijalankan.
 2. Tiap baris menampilkan nama workflow, `project · slug`, dan penanda `butuh params` untuk workflow
    yang punya parameter.
-3. Tombol **Jalankan** (`web/src/components/TrayWorkflowList.tsx`):
-   - tanpa parameter → `POST /api/projects/:id/workflows/:slug/run` dengan `{}` (langsung jalan),
-   - dengan parameter → `WorkflowParamsDialog` (komponen yang sama dengan tab Workflows: nilai
-     default tiap param sudah terisi, param bertipe `agent` ikut memilih provider/model) → baru
-     `POST …/run` dengan `{ params }`.
+3. Tombol **Jalankan** (`web/src/components/TrayWorkflowList.tsx`) **selalu** membuka
+   `WorkflowParamsDialog` dulu sebagai konfirmasi (komponen yang sama dengan tab Workflows):
+   - tanpa parameter → dialog konfirmasi berisi nama workflow (`workflowName`) + tombol
+     **Jalankan** → `POST …/run` dengan `{ params: {} }`,
+   - dengan parameter → nilai default tiap param sudah terisi, param bertipe `agent` ikut memilih
+     provider/model → `POST …/run` dengan `{ params }`.
 4. Hasil tampil sebagai pesan di panel (`{name}: workflow dijalankan.` / gagal) dan hilang sendiri
    setelah 4 detik.
 
@@ -40,12 +41,14 @@ isi.
 2. `src/desktop/tray-workflow-menu.ts` menyusun submenu: satu item per workflow dengan id
    `workflow::<projectId>::<slug>` (label `nama · project` bila project lebih dari satu; daftar
    kosong = satu item non-aktif `No workflows`).
-3. Klik item (`src/desktop/tray-workflow-actions.ts`):
-   - `requiresParams` **false** → `POST /api/projects/:id/workflows/:slug/run` (`{}`) dengan
-     `x-app-token` — tidak ada dialog, tidak ada window baru,
-   - `requiresParams` **true** → halaman `/panel/workflow-params?projectId=…&slug=…`
-     (`web/src/components/WorkflowParamsPanel.tsx`, memakai ulang `WorkflowParamsDialog` +
-     `api.runWorkflow`):
+3. Klik item (`src/desktop/tray-workflow-actions.ts`) **selalu** membuka dialog konfirmasi —
+   tidak ada jalur "langsung `POST …/run`" dari menu tray (dulu `requiresParams === false` jalan
+   tanpa dialog, sehingga klik terasa tidak melakukan apa-apa). Halaman
+   `/panel/workflow-params?projectId=…&slug=…`
+   (`web/src/components/WorkflowParamsPanel.tsx`, memakai ulang `WorkflowParamsDialog` +
+   `api.runWorkflow`) memuat param workflow bila ada; tanpa param dialognya jadi konfirmasi
+   "Jalankan workflow?" dengan nama workflow. Workflow baru jalan setelah user menekan
+   **Jalankan**:
      - proses **ber-window** (mode `background`): window frameless 420×460
        (`src/desktop/workflow-params-window.ts`), ditutup lewat binding `panelAction` setelah
        workflow dijalankan / dibatalkan,
@@ -60,6 +63,26 @@ isi.
    (ditunda satu tick + `try/catch`, dan **dilewati di mode daemon**), bukan langsung di dalam
    `createTray()`. Bila runtime tidak punya `tray.attachPanel`, `ensureSessionsPanel()` menandai
    panel tidak tersedia (sekali) dan klik tray tetap memakai jalur lama.
+
+### Dialog tidak muncul saat window utama masih hidup (fix)
+
+`main.ts` menjalankan aplikasi sebagai **thin client** yang menempel ke daemon (BG-5), dan tray
+dimiliki daemon. Jadi klik item **Workflows** masuk `handleDaemonTrayAction()` →
+`handleTrayWorkflowAction(id, { allowWindow: false })` → `spawnDetachedThinClient({ openPath })`.
+
+Proses thin client baru itu dulu berhenti di pemeriksaan single-instance: `joinLiveInstance()`
+memanggil `POST /api/instance/open-window`, daemon menjawab `{ ok: true }` (masih ada thin client
+hidup — window utama), lalu proses baru langsung `Deno.exit(0)` sehingga window dialog tidak
+pernah dibuat. Sekarang (`main.ts`):
+
+- `requestedOpenPath()` membaca `LULLABY_THIN_CLIENT_OPEN_PATH` **sebelum** pemeriksaan itu; bila
+  terisi, `requestOpenWindow()` dilewati dan thin client langsung
+  `attachThinClient(info, openPath)` — window dibuka di path tersebut,
+- thin client beralas `openPath` tidak didaftarkan sebagai client instance, jadi tidak ikut
+  difokuskan oleh "Show window" / `open-window`,
+- window-nya mendapat binding `panelAction` plus listener `close` → `forceProcessExit()`: setelah
+  workflow dijalankan (atau dibatalkan) window dialog tertutup dan prosesnya keluar, bukan
+  diparkir ke tray seperti window utama.
 
 ### Menu tray tidak boleh gagal total (fix "tray tidak muncul")
 
@@ -91,9 +114,10 @@ dengan tangga fallback:
 
 ## Batasan
 
-- Dialog params dari **menu native** tampil sebagai window frameless kecil (420×460) yang tidak
-  di-anchor ke ikon tray, dan tidak punya input di luar dialog itu — daftar workflow tetap ada di
-  menu. Jalur daemon membuka thin client penuh untuk halaman params (window biasa, bukan popover).
+- Dialog dari **menu native** tampil sebagai window frameless kecil (420×460) atau thin client
+  penuh (saat tray milik daemon), tidak di-anchor ke ikon tray, dan tidak punya input di luar
+  dialog itu — daftar workflow tetap ada di menu. Karena dialog konfirmasi selalu muncul, workflow
+  tanpa parameter pun butuh satu klik tambahan (**Jalankan**) sebelum mulai berjalan.
 - **Daemon** tidak memasang popover panel saat tray dibuat (`scheduleSessionsPanel()` melewati
   `daemonMode`): daemon headless tidak boleh punya window (BG-5) dan window startup implisitnya
   disembunyikan supaya tidak diadopsi `attachPanel()`. Di daemon, klik tray pertama tetap
@@ -129,24 +153,28 @@ dengan tangga fallback:
    bentuk cadangan" dan tray tetap ada (lihat `applyTrayMenu()`).
 3. Klik **tunggal** ikon tray → popover panel langsung terbuka (bukan "Show window") → bagian
    **Workflow** menampilkan kedua workflow.
-4. Klik **Jalankan** pada `new-workflow` → pesan "{name}: workflow dijalankan." dan run muncul di
-   tab Workflows.
+4. Klik **Jalankan** pada `new-workflow` → dialog konfirmasi "Jalankan workflow?" (nama workflow
+   disebut) → **Jalankan** → pesan "{name}: workflow dijalankan." dan run muncul di tab Workflows.
+   Membatalkan dialog tidak menjalankan apa pun.
 5. Klik **Jalankan** pada `release-checklist` → dialog params muncul (nilai default terisi, mis.
-   `dry_run = 1`) → **Run** → workflow mulai dengan nilai yang diisi.
-6. Klik kanan ikon tray → **Workflows**: `new-workflow` langsung jalan (tanpa dialog),
-   `release-checklist` membuka window frameless 420×460 berisi dialog params → **Run** → window
-   tertutup dan run muncul di tab Workflows.
-7. `lullaby --daemon` + klik kanan ikon tray → **Workflows** → item ber-params: thin client baru
-   terbuka langsung di halaman `/panel/workflow-params`. Di daemon, klik **tunggal** tray tetap
-   membuka thin client (panel tidak dipasang otomatis di daemon).
+   `dry_run = 1`) → **Jalankan** → workflow mulai dengan nilai yang diisi.
+6. Klik kanan ikon tray → **Workflows**: **setiap** item membuka dialog konfirmasi, juga saat
+   window utama sedang terbuka (window frameless 420×460 di mode ber-window, thin client baru saat
+   tray milik daemon). **Jalankan** → window tertutup dan run muncul di tab Workflows; **Batal** /
+   menutup window tidak menjalankan apa pun.
+7. `lullaby --daemon` + klik kanan ikon tray → **Workflows** → item apa pun (ber-params maupun
+   tidak): thin client baru terbuka langsung di halaman `/panel/workflow-params`. Di daemon, klik
+   **tunggal** tray tetap membuka thin client (panel tidak dipasang otomatis di daemon).
 
 ## Test
 
 - `test/tray-workflows.test.ts` — builder grup (`requiresParams`, YAML rusak dilewati), guard route
   (GET + auth), dan guard wiring `main.ts` + panel.
 - `test/tray-workflow-menu.test.ts` — BG-11: id item menu, bentuk submenu, path/URL run + dialog
-  params, aksi menu (POST run / window frameless / thin client `openPath`), normalisasi
-  `LULLABY_THIN_CLIENT_OPEN_PATH`, guard wiring `main.ts` + `WorkflowParamsPanel`.
+  params, aksi menu (selalu dialog konfirmasi: tanpa params pun tidak ada `POST …/run`; window
+  frameless / thin client `openPath`), normalisasi `LULLABY_THIN_CLIENT_OPEN_PATH`, guard wiring
+  `main.ts` (thin client `openPath` tidak dipendekkan `requestOpenWindow()`), `TrayWorkflowList`
+  (selalu `setDialog`) + `WorkflowParamsDialog` (`confirmOnly`).
 - `test/tray-menu-safe.test.ts` — fix BG-11: tangga fallback `applyTrayMenu()` (menu lengkap → tanpa
   Workflows → menu inti → menyerah), pembuangan submenu/pemisah menggantung, dan guard wiring
   `window.ts` (`applyTrayMenu`, `scheduleSessionsPanel()`, daemon dilewati, tidak ada

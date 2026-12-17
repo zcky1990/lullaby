@@ -159,6 +159,7 @@ export function WorkflowParamsPanel() {
       <WorkflowParamsDialog
         open={status === "ready" && entry !== null}
         params={entry?.params ?? []}
+        workflowName={entry?.name ?? ""}
         providers={providers}
         running={running}
         onOpenChange={(open) => {
