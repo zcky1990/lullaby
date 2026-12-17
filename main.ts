@@ -50,6 +50,13 @@ import {
 } from "./src/desktop/window.ts";
 import { isAuthorized, json } from "./src/server/http.ts";
 import { activeChatRunCount, setWindowHidden } from "./src/server/chat/background.ts";
+import {
+  refreshTrayChatSnapshot,
+  setTrayChatLoader,
+  type TrayProjectGroup,
+} from "./src/server/chat/tray-snapshot.ts";
+import { loadTrayChatGroups } from "./src/server/tray-chats.ts";
+import { handleTrayChatsRequest } from "./src/server/routes/tray-chats.ts";
 import { appToken } from "./src/server/session.ts";
 import { handleAppTerminalRequest } from "./src/server/routes/app-terminal.ts";
 import { handleBackupRequest } from "./src/server/routes/backup.ts";
@@ -161,6 +168,15 @@ async function attachThinClient(info: InstanceInfo): Promise<never> {
   // daemon, bukan server proses ini.
   setAppAddress({ hostname: "127.0.0.1", port: info.port });
   setInstanceOwner(false);
+  setTrayChatLoader(async () => {
+    const res = await fetch(new URL("api/tray/chats", url), {
+      headers: { "x-app-token": info.token },
+    });
+    if (!res.ok) return [];
+    const data = await res.json() as { projects?: unknown } | null;
+    return Array.isArray(data?.projects) ? data.projects as TrayProjectGroup[] : [];
+  });
+  void refreshTrayChatSnapshot();
   await registerInstanceClient(info, Deno.pid);
   setBeforeProcessExit(() => {
     void unregisterInstanceClient(info, Deno.pid);
@@ -244,6 +260,8 @@ if (!DAEMON && isDesktopRuntime()) {
 }
 
 await bootstrap();
+setTrayChatLoader(loadTrayChatGroups);
+void refreshTrayChatSnapshot();
 
 function thinClientPidAlive(pid: number): boolean {
   try {
@@ -412,7 +430,8 @@ const server = Deno.serve(
     //
     // CHAT-SESSIONS: `POST /api/projects/:id/chat/sessions/bulk-delete` — hapus
     // beberapa sesi chat sekaligus (dialog "Kelola sesi" di chat).
-    return (await handleChatSessionRequest(req)) ??
+    return (await handleTrayChatsRequest(req)) ??
+      (await handleChatSessionRequest(req)) ??
       (await handleChatRunRequest(req)) ??
       (await handleChatReviewRequest(req)) ??
       (await handleDocStudioRequest(req)) ??

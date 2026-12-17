@@ -9,6 +9,11 @@ import {
   shouldBackgroundWindow,
   shouldKeepProcessAlive,
 } from "../server/chat/background.ts";
+import {
+  onTrayChatSnapshotChange,
+  refreshTrayChatSnapshot,
+  trayChatSnapshot,
+} from "../server/chat/tray-snapshot.ts";
 import { directoryExists, pickDirectory } from "./dialogs.ts";
 import { installDockMenu, onDockReopen, setDockBadge, setDockMenu } from "./dock.ts";
 import {
@@ -107,6 +112,9 @@ const TRAY_ICON_DARK_FILES: readonly string[] = ["icons/tray-dark.png"];
 
 /** Jeda penyegaran menu tray selama window disembunyikan (sekaligus keepalive). */
 const BACKGROUND_KEEPALIVE_MS = 30_000;
+
+/** Jeda polling snapshot chat per project untuk menu tray. */
+const TRAY_CHAT_REFRESH_MS = 5_000;
 
 /** BG-8: jeda anti-spawn ganda thin client (klik tray beruntun). */
 const THIN_CLIENT_SPAWN_COOLDOWN_MS = 3_000;
@@ -616,6 +624,10 @@ function destroyTray(): void {
     // tray sudah hilang / backend menolak: proses tetap harus keluar
   }
   tray = null;
+  if (trayChatTimer !== undefined) clearInterval(trayChatTimer);
+  trayChatTimer = undefined;
+  trayChatUnsubscribe?.();
+  trayChatUnsubscribe = null;
 }
 
 /** Title-bar / IPC close: same as `/quit` — exit the process, do not close the window. */
@@ -774,13 +786,42 @@ async function readTrayDarkIcon(): Promise<Uint8Array | null> {
   return await readFirstIcon(iconCandidates(TRAY_ICON_DARK_ENV, TRAY_ICON_DARK_FILES));
 }
 
-/** Menu tray: Show window / Running sessions (n) / Cancel all runs / Quit. */
+function clipTrayLabel(value: string, max: number): string {
+  const clean = value.replace(/\s+/g, " ").trim() || "(untitled)";
+  return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
+}
+
+/** Label item chat: ● = run aktif, ○ = tidak ada run aktif. */
+export function trayChatLabel(chat: { title: string; active: boolean }): string {
+  return `${chat.active ? "●" : "○"} ${clipTrayLabel(chat.title, 48)}`;
+}
+
+function trayProjectMenuItems(): unknown[] {
+  return trayChatSnapshot().map((project) => ({
+    submenu: {
+      label: clipTrayLabel(project.name, 32),
+      items: project.chats.length > 0
+        ? project.chats.map((chat) => ({
+          item: {
+            label: trayChatLabel(chat),
+            id: `chat:${project.projectId}:${chat.sessionId}`,
+            enabled: true,
+          },
+        }))
+        : [{ item: { label: "No chats", id: "no-chats", enabled: false } }],
+    },
+  }));
+}
+
+/** Menu tray: Show window / chats per project / Running sessions (n) / Cancel all runs / Quit. */
 function trayMenuItems(): unknown[] {
   const count = activeChatRunCount();
+  const projects = trayProjectMenuItems();
   return [
     { item: { label: "Show window", id: "show", enabled: true } },
-    { item: { label: `Running sessions (${count})`, id: "sessions", enabled: count > 0 } },
+    ...(projects.length > 0 ? ["separator", ...projects] : []),
     "separator",
+    { item: { label: `Running sessions (${count})`, id: "sessions", enabled: count > 0 } },
     { item: { label: "Cancel all runs", id: "cancel", enabled: count > 0 } },
     "separator",
     { item: { label: "Quit", id: "quit", enabled: true } },
@@ -869,6 +910,22 @@ async function createTray(action: TrayAction): Promise<TrayApi | null> {
   }
 }
 
+let trayChatUnsubscribe: (() => void) | null = null;
+let trayChatTimer: TimerHandle | undefined;
+
+/** Segarkan menu tray saat snapshot chat berubah + poll berkala. */
+function ensureTrayChatRefresh(): void {
+  if (!trayChatUnsubscribe) {
+    trayChatUnsubscribe = onTrayChatSnapshotChange(() => refreshTrayChrome());
+  }
+  if (trayChatTimer === undefined) {
+    trayChatTimer = setInterval(() => {
+      void refreshTrayChatSnapshot();
+    }, TRAY_CHAT_REFRESH_MS);
+  }
+  void refreshTrayChatSnapshot();
+}
+
 /** Satu tray per proses: pemanggil pertama menentukan handler menunya. */
 function ensureTrayFor(action: TrayAction): Promise<TrayApi | null> {
   if (tray) return Promise.resolve(tray);
@@ -877,7 +934,10 @@ function ensureTrayFor(action: TrayAction): Promise<TrayApi | null> {
       trayCreating = null;
     });
   }
-  return trayCreating;
+  return trayCreating.then((created) => {
+    if (created) ensureTrayChatRefresh();
+    return created;
+  });
 }
 
 /** Tray dibuat malas: hanya saat mode `background` benar-benar dipakai. */
@@ -905,6 +965,7 @@ function handleTrayMenuAction(win: Deno.BrowserWindow, id?: string): void {
       quitFromTray();
       break;
     default:
+      if (id?.startsWith("chat:")) showWindow(win);
       break;
   }
 }
@@ -1234,6 +1295,7 @@ function handleDaemonTrayAction(id?: string): void {
       quitFromTray();
       break;
     default:
+      if (id?.startsWith("chat:")) openThinClientWindow();
       break;
   }
 }

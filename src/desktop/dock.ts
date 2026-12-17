@@ -64,12 +64,17 @@ export function setDockVisible(visible: boolean): boolean {
   }
 }
 
-/** Teks badge ikon Dock/taskbar; `null` menghapusnya. */
+/**
+ * Teks badge ikon Dock/taskbar; `null` menghapusnya.
+ *
+ * macOS merender `setBadge(null)` sebagai teks literal `"null"` (badge merah
+ * berisi "null"), jadi kosongkan dengan string kosong.
+ */
 export function setDockBadge(text: string | null): boolean {
   const dock = dockApi();
   if (!dock || typeof dock.setBadge !== "function") return false;
   try {
-    dock.setBadge(text);
+    dock.setBadge(text ?? "");
     return true;
   } catch {
     return false;

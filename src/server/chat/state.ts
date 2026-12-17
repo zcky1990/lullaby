@@ -1,4 +1,5 @@
 import { archiveRunStream } from "./run-stream.ts";
+import { refreshTrayChatSnapshot } from "./tray-snapshot.ts";
 import type { Run } from "./types.ts";
 
 /** Idle active runs (no pending review) are dropped after this. */
@@ -100,11 +101,13 @@ export function cancelAllActiveRuns(): number {
     run.abort?.abort();
     count++;
   }
+  if (count > 0) void refreshTrayChatSnapshot();
   return count;
 }
 
 export function setRun(run: Run): void {
   runs.set(run.id, run);
+  void refreshTrayChatSnapshot();
 }
 
 /**
@@ -116,4 +119,5 @@ export function deleteRun(id: string): void {
   const run = runs.get(id);
   runs.delete(id);
   if (run?.stream) archiveRunStream(run.stream);
+  void refreshTrayChatSnapshot();
 }
