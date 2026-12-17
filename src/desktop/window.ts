@@ -27,6 +27,10 @@ import {
   type TrayPanelHandle,
   trayPanelUrl,
 } from "./tray-panel.ts";
+import { handleTrayWorkflowAction, isTrayWorkflowMenuId } from "./tray-workflow-actions.ts";
+import { trayWorkflowSubmenu } from "./tray-workflow-menu.ts";
+import { applyTrayMenu } from "./tray-menu-safe.ts";
+import { startTrayWorkflowRefresh, trayWorkflowSnapshot } from "./tray-workflow-source.ts";
 import { applyMacTrayIcon, usesNativeMacTrayIcon } from "./tray-icon-mac.ts";
 import { copyTrayPng, isSafeTrayPng } from "./tray-icon.ts";
 import { envFlagEnabled, resolveWindowChrome, type WindowChrome } from "./window-chrome.ts";
@@ -821,6 +825,10 @@ function trayMenuItems(): unknown[] {
     { item: { label: "Show window", id: "show", enabled: true } },
     ...(projects.length > 0 ? ["separator", ...projects] : []),
     "separator",
+    // BG-11: submenu Workflows — kontrak data sama dengan panel BG-10
+    // (`GET /api/tray/workflows`, item id `workflow::<projectId>::<slug>`).
+    trayWorkflowSubmenu(trayWorkflowSnapshot()),
+    "separator",
     { item: { label: `Running sessions (${count})`, id: "sessions", enabled: count > 0 } },
     { item: { label: "Cancel all runs", id: "cancel", enabled: count > 0 } },
     "separator",
@@ -834,8 +842,12 @@ function trayTooltip(): string {
 }
 
 function refreshTrayMenu(): void {
+  // BG-11: `instance.json` baru ditulis setelah `Deno.serve` siap, jadi panel
+  // dipasang ulang di sini begitu base URL server diketahui.
+  scheduleSessionsPanel();
   try {
-    tray?.setMenu?.(trayMenuItems());
+    // BG-11 (fix): menu tray tidak pernah gagal total (lihat tray-menu-safe.ts).
+    applyTrayMenu(tray, trayMenuItems());
     tray?.setTooltip?.(trayTooltip());
   } catch {
     // menu tray gagal diperbarui: jangan pernah melempar dari timer
@@ -887,7 +899,8 @@ async function createTray(action: TrayAction): Promise<TrayApi | null> {
       if (retainedTrayDarkIcon) created.setIconDark?.(retainedTrayDarkIcon);
     }
     created.setTooltip?.(trayTooltip());
-    created.setMenu?.(trayMenuItems());
+    // BG-11 (fix): bentuk menu yang ditolak backend tidak boleh membatalkan tray.
+    applyTrayMenu(created, trayMenuItems());
     created.addEventListener?.("menuclick", (event) => {
       action(event?.detail?.id);
     });
@@ -904,6 +917,9 @@ async function createTray(action: TrayAction): Promise<TrayApi | null> {
       action("sessions");
     });
     tray = created;
+    // BG-11 (fix): panel dipasang setelah tray + menunya siap, di luar jalur
+    // kritis pembuatan tray (lihat `scheduleSessionsPanel()`).
+    scheduleSessionsPanel();
     return created;
   } catch {
     return null;
@@ -923,6 +939,8 @@ function ensureTrayChatRefresh(): void {
       void refreshTrayChatSnapshot();
     }, TRAY_CHAT_REFRESH_MS);
   }
+  // BG-11: snapshot daftar workflow untuk submenu "Workflows".
+  startTrayWorkflowRefresh(() => refreshTrayChrome());
   void refreshTrayChatSnapshot();
 }
 
@@ -966,6 +984,10 @@ function handleTrayMenuAction(win: Deno.BrowserWindow, id?: string): void {
       break;
     default:
       if (id?.startsWith("chat:")) showWindow(win);
+      // BG-11: item submenu Workflows (tanpa params → langsung jalan).
+      else if (isTrayWorkflowMenuId(id)) {
+        void handleTrayWorkflowAction(id, { allowWindow: true });
+      }
       break;
   }
 }
@@ -1079,6 +1101,35 @@ function handlePanelAction(action: TrayPanelAction): void {
       hideSessionsWindow();
       break;
   }
+}
+
+let sessionsPanelScheduled = false;
+
+/**
+ * BG-11 (fix): pasang panel popover **di luar** jalur kritis pembuatan tray.
+ *
+ * Ditunda satu tick + dibungkus `try/catch` supaya kegagalan `attachPanel()`
+ * (atau error apa pun saat menyiapkan panel) tidak pernah membatalkan tray
+ * yang baru jadi — sebelumnya `createTray()` memanggil `ensureSessionsPanel()`
+ * di dalam `try/catch`-nya, sehingga kegagalan panel = `createTray()`
+ * mengembalikan `null` = ikon tray tidak muncul sama sekali.
+ *
+ * Mode daemon dilewati: daemon headless tidak boleh membuat window (BG-5) dan
+ * window startup implisitnya sengaja disembunyikan supaya tidak diadopsi
+ * `attachPanel()`. Di sana panel tetap dipasang malas pada klik tray (BG-9).
+ */
+function scheduleSessionsPanel(): void {
+  if (daemonMode) return;
+  if (sessionsPanelScheduled || sessionsPanel || sessionsPanelUnavailable) return;
+  sessionsPanelScheduled = true;
+  setTimeout(() => {
+    sessionsPanelScheduled = false;
+    try {
+      ensureSessionsPanel();
+    } catch {
+      // panel opsional: klik tray tetap memakai menu native
+    }
+  }, 0);
 }
 
 /**
@@ -1296,6 +1347,10 @@ function handleDaemonTrayAction(id?: string): void {
       break;
     default:
       if (id?.startsWith("chat:")) openThinClientWindow();
+      // BG-11: daemon tidak punya window → dialog params dibuka thin client.
+      else if (isTrayWorkflowMenuId(id)) {
+        void handleTrayWorkflowAction(id, { allowWindow: false });
+      }
       break;
   }
 }

@@ -9,14 +9,31 @@
  * Aturan:
  * - hanya dipakai bila lokasi **berubah** dan folder tujuan baru di-scaffold,
  * - file yang rusak (`invalid`) dilewati (tidak menyalin sampah),
+ * - request yang **sudah ada dan identik** di tujuan dilewati — scaffold tujuan
+ *   sudah membawa contoh `users/get-user.json`, jadi menyalin contoh yang sama
+ *   hanya akan menghasilkan duplikat `users/get-user-2.json`,
  * - secret tetap tidak pernah ditulis (store-git hanya menyimpan non-secret).
  */
 import * as gitStore from "./store-git.ts";
-import type { ApiCollection } from "./types.ts";
+import type { ApiCollection, ApiRequestRecord } from "./types.ts";
 
 export interface CopyResult {
   requests: number;
   environments: number;
+}
+
+/** Isi request yang menentukan "sama" (tanpa `rev`/`sortOrder` yang lokal). */
+function requestFingerprint(request: ApiRequestRecord): string {
+  return JSON.stringify({
+    name: request.name,
+    method: request.method,
+    url: request.url,
+    headers: request.headers,
+    query: request.query,
+    body: request.body,
+    auth: request.auth,
+    docs: request.docs,
+  });
 }
 
 /** Salin request + environment dari satu collection git ke collection git lain. */
@@ -27,10 +44,16 @@ export async function copyGitCollection(
   if (!from.worktreePath || !to.worktreePath) return { requests: 0, environments: 0 };
   if (from.worktreePath === to.worktreePath) return { requests: 0, environments: 0 };
 
+  const destination = (await gitStore.listRequests(to).catch(() => []))
+    .filter((request) => !request.invalid);
+  const destinationBySlug = new Map(destination.map((request) => [request.slug, request]));
+
   let requests = 0;
   const existing = await gitStore.listRequests(from).catch(() => []);
   for (const request of existing) {
     if (request.invalid) continue;
+    const twin = destinationBySlug.get(request.slug);
+    if (twin && requestFingerprint(twin) === requestFingerprint(request)) continue;
     await gitStore.createRequest(to, {
       name: request.name,
       slug: request.slug.includes("/") ? request.slug.split("/").pop() : request.slug,

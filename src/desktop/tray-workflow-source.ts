@@ -13,9 +13,9 @@
  */
 import { readInstanceFile } from "../core/instance.ts";
 import {
-  trayWorkflowNeedsParams,
   type TrayWorkflowGroup,
   type TrayWorkflowItem,
+  trayWorkflowNeedsParams,
   type TrayWorkflowParam,
 } from "./tray-workflows.ts";
 
@@ -95,9 +95,7 @@ export function parseTrayWorkflowGroups(data: unknown): TrayWorkflowGroup[] {
       if (item) workflows.push(item);
     }
     if (workflows.length === 0) continue;
-    const name = typeof record.name === "string" && record.name.trim()
-      ? record.name
-      : projectId;
+    const name = typeof record.name === "string" && record.name.trim() ? record.name : projectId;
     parsed.push({ projectId, name, workflows });
   }
   return parsed;

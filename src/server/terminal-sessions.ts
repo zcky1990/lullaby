@@ -485,7 +485,20 @@ export function readTerminalOutput(
 }
 
 export function terminalPreview(session: TerminalSession, lines = 3, maxChars = 240): string {
-  const preview = session.buffer.read({ tailLines: lines, maxChars }).output.trim();
+  const count = Math.max(1, Math.floor(lines));
+  /**
+   * `read({ tailLines })` menghitung newline terakhir sebagai baris kosong (dipakai
+   * replay xterm), jadi preview meminta satu baris ekstra lalu membuang baris
+   * kosong di ujung: `lines: 1` pada `"lama\nbaru\n"` harus berisi `baru`.
+   */
+  const preview = session.buffer
+    .read({ tailLines: count + 1, maxChars })
+    .output
+    .replace(/\n+$/, "")
+    .split("\n")
+    .slice(-count)
+    .join("\n")
+    .trim();
   return preview.length > maxChars ? preview.slice(preview.length - maxChars) : preview;
 }
 

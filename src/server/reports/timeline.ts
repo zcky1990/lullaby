@@ -41,7 +41,16 @@ export const TIMELINE_MAX_LIMIT = 500;
  * SSE tetap memakainya; timeline menyembunyikannya kecuali diminta eksplisit.
  */
 export function isNoiseEvent(type: string): boolean {
-  return type.startsWith("workflow.step.") || type === "chat.step" || type === "hello";
+  return type.startsWith("workflow.step.") || type === "chat.step";
+}
+
+/**
+ * Heartbeat koneksi SSE (`hello`) — bukan aktivitas pengguna, jadi **tidak
+ * pernah** masuk timeline (maupun ringkasan harian), bahkan saat
+ * `includeNoise` diminta: hanya event per-step yang bisa dibuka kembali.
+ */
+export function isHeartbeatEvent(type: string): boolean {
+  return type === "hello";
 }
 
 /**
@@ -119,6 +128,8 @@ export function buildTimeline(
   let total = 0;
 
   for (const row of rows) {
+    // Heartbeat koneksi bukan aktivitas: tidak ikut walau `includeNoise` diminta.
+    if (isHeartbeatEvent(row.type)) continue;
     if (!query.includeNoise && isNoiseEvent(row.type)) continue;
     if (types && !types.some((want) => row.type === want || row.type.startsWith(`${want}.`))) {
       continue;

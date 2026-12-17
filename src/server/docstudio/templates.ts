@@ -23,7 +23,8 @@ export const BUILTIN_DOC_TEMPLATES: DocTemplate[] = [
     description: "Product Requirements Document — apa yang dibangun dan untuk siapa.",
     outline: [
       "Problem",
-      "Goals & Success Metrics",
+      "Goals",
+      "Success Metrics",
       "Target Users",
       "Scope (In / Out)",
       "User Stories",

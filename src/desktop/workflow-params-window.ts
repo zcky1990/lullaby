@@ -27,8 +27,10 @@ type LooseWindow = {
   close?: () => void;
   focus?: () => void;
   bind?: (channel: string, handler: (...args: unknown[]) => Promise<unknown>) => void;
-  addEventListener?: (type: string, listener: (event: { preventDefault?: () => void }) => void) =>
-    void;
+  addEventListener?: (
+    type: string,
+    listener: (event: { preventDefault?: () => void }) => void,
+  ) => void;
 };
 
 type LooseWindowCtor = new (options: Record<string, unknown>) => LooseWindow;

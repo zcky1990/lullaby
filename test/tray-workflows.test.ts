@@ -1,10 +1,7 @@
 import { equal, ok } from "node:assert/strict";
 import { trayWorkflowNeedsParams } from "../src/desktop/tray-workflows.ts";
 import { handleTrayWorkflowsRequest } from "../src/server/routes/tray-workflows.ts";
-import {
-  buildTrayWorkflowGroups,
-  type TrayWorkflowSource,
-} from "../src/server/tray-workflows.ts";
+import { buildTrayWorkflowGroups, type TrayWorkflowSource } from "../src/server/tray-workflows.ts";
 
 /**
  * BG-10 — daftar workflow di permukaan tray (popover panel `/panel/sessions`).

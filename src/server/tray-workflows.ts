@@ -11,8 +11,8 @@
 import {
   type TrayWorkflowGroup,
   type TrayWorkflowItem,
-  type TrayWorkflowParam,
   trayWorkflowNeedsParams,
+  type TrayWorkflowParam,
 } from "../desktop/tray-workflows.ts";
 import { listProjects } from "../db/db.ts";
 import { parseWorkflow } from "./workflow/parse.ts";

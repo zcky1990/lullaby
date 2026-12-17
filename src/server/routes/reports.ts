@@ -15,6 +15,7 @@ import {
   clampTimelineLimit,
   describeEvent,
   eventProjectId,
+  isHeartbeatEvent,
   isNoiseEvent,
   parseEventPayload,
   type RawEventRow,
@@ -82,7 +83,8 @@ async function dailyResponse(url: URL): Promise<Response> {
   const events: DailyEventInput[] = [];
   const highlights: DailyHighlight[] = [];
   for (const row of rows as RawEventRow[]) {
-    if (isNoiseEvent(row.type)) continue;
+    // Heartbeat + event per-step bukan aktivitas harian.
+    if (isHeartbeatEvent(row.type) || isNoiseEvent(row.type)) continue;
     const ts = toIsoTimestamp(row.created_at);
     if (!ts) continue;
     const payload = parseEventPayload(row.payload);

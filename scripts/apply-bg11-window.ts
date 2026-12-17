@@ -65,7 +65,7 @@ const STEPS: Step[] = [
     find: [
       '    ...(projects.length > 0 ? ["separator", ...projects] : []),',
       '    "separator",',
-      "    { item: { label: `Running sessions (${count})`, id: \"sessions\", enabled: count > 0 } },",
+      '    { item: { label: `Running sessions (${count})`, id: "sessions", enabled: count > 0 } },',
     ].join("\n"),
     replace: [
       '    ...(projects.length > 0 ? ["separator", ...projects] : []),',
@@ -74,7 +74,7 @@ const STEPS: Step[] = [
       "    // (`GET /api/tray/workflows`, item id `workflow::<projectId>::<slug>`).",
       "    trayWorkflowSubmenu(trayWorkflowSnapshot()),",
       '    "separator",',
-      "    { item: { label: `Running sessions (${count})`, id: \"sessions\", enabled: count > 0 } },",
+      '    { item: { label: `Running sessions (${count})`, id: "sessions", enabled: count > 0 } },',
     ].join("\n"),
   },
   {

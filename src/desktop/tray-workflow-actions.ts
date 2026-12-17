@@ -26,11 +26,18 @@ import {
 import {
   refreshTrayWorkflowSnapshot,
   trayWorkflowSnapshot,
-  trayWorkflowTarget,
   type TrayWorkflowTarget,
+  trayWorkflowTarget,
 } from "./tray-workflow-source.ts";
 import type { TrayWorkflowGroup, TrayWorkflowItem } from "./tray-workflows.ts";
 import { openWorkflowParamsWindow } from "./workflow-params-window.ts";
+
+/**
+ * Router aksi menu tray (`window.ts`) meng-import `isTrayWorkflowMenuId` dan
+ * `handleTrayWorkflowAction` dari modul ini, jadi guard id di-re-export di sini
+ * (definisinya tetap satu tempat: `tray-workflow-menu.ts`).
+ */
+export { isTrayWorkflowMenuId } from "./tray-workflow-menu.ts";
 
 /**
  * Launcher thin client (BG-7) yang menerima `openPath`, disuntik `main.ts`.
@@ -141,7 +148,10 @@ function openParamsDialog(
     console.error("gagal membuka dialog params workflow", { error: spawned.error });
     return false;
   }
-  console.log("dialog params workflow dibuka di thin client", { pid: spawned.pid, slug: item.slug });
+  console.log("dialog params workflow dibuka di thin client", {
+    pid: spawned.pid,
+    slug: item.slug,
+  });
   return true;
 }
 

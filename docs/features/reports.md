@@ -21,8 +21,12 @@ Sumber: tabel `events` — sama dengan yang dipakai SSE `/api/events`.
 | Total | jumlah event yang cocok (bisa > yang ditampilkan) |
 | Muat ulang | ambil ulang 150 event terbaru |
 
-Event per-step (`workflow.step.*`, `chat.step`) dan `hello` **disembunyikan** di UI — satu run bisa
-menghasilkan ratusan baris. Kirim `?noise=1` bila ingin melihatnya.
+Event per-step (`workflow.step.*`, `chat.step`) **disembunyikan** di UI — satu run bisa menghasilkan
+ratusan baris. Kirim `?noise=1` bila ingin melihatnya.
+
+Heartbeat koneksi SSE (`hello`) bukan aktivitas pengguna, jadi **tidak pernah** masuk timeline
+maupun ringkasan harian — termasuk saat `?noise=1` diminta (`isHeartbeatEvent()` di
+`src/server/reports/timeline.ts`).
 
 Tabel `events` dipangkas ke 1000 baris saat bootstrap (`pruneEvents(1000)`), jadi timeline adalah
 riwayat aplikasi, bukan arsip permanen.

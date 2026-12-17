@@ -39,14 +39,32 @@ import {
 
 const TOKEN = "Bearer tok";
 
+/**
+ * Mock server lokal untuk integrasi HTTP.
+ *
+ * `port: 0` bisa gagal (`AddrInUse`) di sebagian mesin/versi Deno (sama seperti
+ * catatan di `test/background-runs.test.ts`), jadi port diacak lalu di-retry.
+ */
 function startMock(handler: (req: Request) => Response | Promise<Response>) {
-  let resolvePort!: (port: number) => void;
-  const portPromise = new Promise<number>((resolve) => (resolvePort = resolve));
-  const server = Deno.serve(
-    { port: 0, hostname: "127.0.0.1", onListen: ({ port }) => resolvePort(port) },
-    handler,
-  );
-  return { server, port: portPromise };
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const port = 20000 + Math.floor(Math.random() * 20000);
+    let resolvePort!: (bound: number) => void;
+    const portPromise = new Promise<number>((resolve) => (resolvePort = resolve));
+    try {
+      const server = Deno.serve(
+        { port, hostname: "127.0.0.1", onListen: ({ port: bound }) => resolvePort(bound) },
+        handler,
+      );
+      return { server, port: portPromise };
+    } catch (error) {
+      lastError = error;
+      if (!/Address already in use|AddrInUse/.test(String(error))) throw error;
+    }
+  }
+  throw lastError instanceof Error
+    ? lastError
+    : new Error("Tidak ada port lokal yang bebas untuk test.");
 }
 
 function json(data: unknown, status = 200) {
