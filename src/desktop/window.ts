@@ -171,6 +171,7 @@ type WindowApi = {
   setPosition?: (x: number, y: number) => void;
   minimize?: () => void;
   maximize?: () => void;
+  setOpacity?: (value: number) => void;
   navigate?: (url: string) => void;
   hide?: () => void;
   show?: () => void;
@@ -311,9 +312,10 @@ export function hideDaemonStartupWindow(): void {
   } catch {
     return;
   }
+  const api = windowApi(bootstrap);
   const hide = () => {
     try {
-      windowApi(bootstrap).hide?.();
+      api.hide?.();
     } catch {
       // hide opsional
     }
@@ -327,6 +329,22 @@ export function hideDaemonStartupWindow(): void {
     });
   } catch {
     // runtime tanpa event close: hide saja
+  }
+  /**
+   * Runtime menampilkan kembali window startup implisit begitu `Deno.serve()`
+   * siap, tetapi memanggil `hide()` setelah itu membuat proses keluar dengan
+   * SIGTRAP. Jadi buat window tak terlihat sebelum serve: opacity 0 + 1x1.
+   * `hide()` tetap dipanggil sebelum serve supaya tidak ada kilatan awal.
+   */
+  try {
+    api.setOpacity?.(0);
+  } catch {
+    // opacity opsional: ukuran 1x1 tetap dipakai sebagai fallback
+  }
+  try {
+    api.setSize?.(1, 1);
+  } catch {
+    // resize opsional
   }
   hide();
 }
