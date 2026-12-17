@@ -71,7 +71,8 @@ Exit code `0` berarti seluruh gate lolos.
 
 ## Setup pertama di aplikasi
 
-1. Jalankan `deno task dev` (atau buka `.app` hasil `desktop`).
+1. Jalankan `deno task dev` (atau buka `.app` hasil `desktop`). Daemon ikut start otomatis;
+   window menempel ke daemon itu. Tray **Quit** menghentikan daemon.
 2. **Workspace** → buat project; set folder workspace (kode) dan opsional document path (Markdown).
 3. **Global Settings → LLM Providers** → tambah provider (OpenAI-compatible atau Anthropic).
 4. **Project Settings → Integrations** → Docmost / Notion / Confluence / Jira / GitHub sesuai kebutuhan.

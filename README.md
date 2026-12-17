@@ -71,6 +71,10 @@ deno task desktop   # build client lalu -> ./dist/Lullaby.app
 `deno desktop` membaca `src/ui/assets.generated.ts` (hasil build), jadi jalankan `deno task build`
 setiap kali UI berubah. Task `dev`/`desktop`/`start` sudah menjalankannya otomatis.
 
+Membuka aplikasi desktop (`deno task dev` atau `.app`) men-spawn daemon di latar belakang, lalu
+window menempel ke daemon itu. Menutup window tidak mematikan daemon; tray **Quit** yang
+menghentikannya. `deno task start` tetap satu proses tanpa tray.
+
 ## Menu aplikasi
 
 Shell ala VSCode: **activity bar** (kiri, ikon 48px dengan indikator aktif) + **panel** terpisah

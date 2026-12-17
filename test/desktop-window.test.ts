@@ -77,8 +77,8 @@ Deno.test("window.ts: creation-only chrome memakai bootstrap bury + window kedua
   const constructions = source.match(/new Deno\.BrowserWindow\(/g) ?? [];
   equal(
     constructions.length,
-    2,
-    "adopsi startup lalu window baru: frameless/transparentTitlebar diabaikan pada window pertama",
+    3,
+    "chrome: adopsi + window baru; daemon: adopsi startup untuk hide tanpa navigate about:blank",
   );
   ok(source.includes("adoptStartupWindow"), "harus mengadopsi window startup ber-frame");
   ok(source.includes("hideBootstrapWindow"), "bootstrap di-hide (bukan close)");

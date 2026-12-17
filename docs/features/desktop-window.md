@@ -216,14 +216,14 @@ lain: belum tentu ada di type lib `--desktop` yang terpasang (kelas error `TS269
 dan di sana setiap helper hanya `false`/no-op. Karena murni, modul itu juga boleh di-import dari
 lapisan server: `notifyRunFinished()` (`src/server/chat/finish-notify.ts`) memanggil `bounceDock()`.
 
-| Docs (`tray_and_dock`)                           | Implementasi Lullaby                                                                     |
-| ------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| Docs (`tray_and_dock`)                           | Implementasi Lullaby                                                                      |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------- |
 | `new Deno.Tray()` + `setIcon(pngBytes)`          | `createTray()` di `src/desktop/window.ts` (bytes dari `Deno.readFile`, bukan path)        |
 | `setIconDark(pngBytes)`                          | `readTrayDarkIcon()` → `icons/tray-dark.png` (opsional)                                   |
-| `setTooltip(string \| null)`                     | `setTooltip?.(APP_NAME)`                                                                  |
+| `setTooltip(string \| null)`                     | `trayTooltip()` (`Lullaby` atau `Lullaby · n`)                                            |
 | `setMenu([{ item: { label, id, enabled } }, …])` | `trayMenuItems()`                                                                         |
 | `menuclick` (`e.detail.id`)                      | `handleTrayMenuAction()` (window) / `handleDaemonTrayAction()` (daemon)                   |
-| `click` / `dblclick`                             | klik kiri = Show window, klik ganda = daftar sesi                                         |
+| `click` / `dblclick`                             | klik kiri = Show window; setelah `attachPanel` klik dibiarkan ke runtime (toggle popover) |
 | `trayId === 0` → fallback                        | tray dianggap tidak ada (`destroy()` lalu `null`)                                         |
 | `tray.destroy()` sebelum keluar                  | `destroyTray()` di `forceProcessExit()`                                                   |
 | `Deno.dock.setVisible(false)` (tray-only app)    | `main.ts`, blok `if (DAEMON)` setelah `void ensureDaemonTray()`                           |
@@ -239,11 +239,16 @@ dipulihkan lewat klik ikon Dock. Karena itu `setDockVisible(false)` (daemon) dan
 dipasang satu paket.
 
 Klik kiri tray di daemon berarti `openThinClientWindow()`, dibatasi `THIN_CLIENT_SPAWN_COOLDOWN_MS`
-(3 detik) supaya klik beruntun tidak membuka banyak thin client. Ikon tray dicari di
-`LULLABY_TRAY_ICON`, `icons/tray-template.png`, lalu `icons/lullaby-512.png` (relatif cwd dan
-relatif modul); varian gelap di `LULLABY_TRAY_ICON_DARK` lalu `icons/tray-dark.png`. Tanpa berkas
-template, tray jatuh ke ikon aplikasi 512 px — masih berfungsi, hanya tidak sesuai anjuran
-*template image* di docs.
+(3 detik) dan PID thin client yang masih hidup, supaya klik beruntun tidak membuka banyak window.
+Setelah popover `attachPanel` terpasang, klik tray dibiarkan ke runtime (toggle panel) dan tidak
+ikut memanggil Show window. Ikon tray dicari di `LULLABY_TRAY_ICON`, `icons/tray-template.png`, lalu
+`icons/lullaby-512.png` (cwd, relatif modul, dan VFS `deno desktop --include ./icons`); varian gelap
+di `LULLABY_TRAY_ICON_DARK` lalu `icons/tray-dark.png`. `deno task dev` / `desktop` menyertakan
+`--include ./icons` supaya binary packaged tetap menemukan PNG tray. Hanya PNG 8-bit RGB/RGBA
+yang diteruskan ke `setIcon` (`isSafeTrayPng` di `src/desktop/tray-icon.ts`): PNG indexed
+(`color type` 3) bisa membuat `NSImage` `SIGBUS` di main thread. Ikon tidak aman dilewati,
+lalu kandidat berikutnya (`lullaby-512.png`) dipakai. Di mode daemon `setIcon` dilewati
+(Deno 2.9.8 / macOS 26: `SIGBUS` mematikan proses); tray tetap ada dengan menu.
 
 Test penjaganya `test/desktop-dock.test.ts` (guard sumber + helper `dock.ts` tanpa `Deno.dock`) dan
 `test/daemon-tray.test.ts` (klik tray + anti-spawn ganda).
@@ -391,26 +396,30 @@ Uji manual yang menentukan:
 
 ## Popover panel sesi di bawah ikon tray (BG-9)
 
-Setelah BG-8 (paritas tray/dock), bagian docs `tray_and_dock` yang belum dipakai
-adalah pola **popover panel**:
+Setelah BG-8 (paritas tray/dock), bagian docs `tray_and_dock` yang belum dipakai adalah pola
+**popover panel**:
 
 ```ts
 const panel = tray.attachPanel({ url: `http://127.0.0.1:${port}/panel`, width: 360, height: 480 });
 panel.window.bind("doThing", async () => {});
-panel.show(); panel.hide(); panel.toggle(); console.log(panel.visible); panel.destroy();
+panel.show();
+panel.hide();
+panel.toggle();
+console.log(panel.visible);
+panel.destroy();
 ```
 
 ### Berkas
 
-| Berkas | Isi |
-| --- | --- |
-| `src/desktop/tray-panel.ts` | modul **murni** (tanpa `Deno.BrowserWindow`): `attachTrayPanel()`, `bindPanelWindow()`, `trayPanelUrl()`, `trayPanelAvailable()`, `trayBounds()`, `panelPositionUnderTray()`, `parsePanelAction()`, konstanta `TRAY_PANEL_*` |
-| `src/desktop/window.ts` | `panelBaseUrl()`, `handlePanelAction()`, `ensureSessionsPanel()`, `toggleSessionsPanel()`, fallback `createSessionsWindow()`; `destroyTray()` ikut melepas panel |
-| `web/src/components/SessionsPanel.tsx` | panel ringan: daftar run aktif (`GET /api/chat/runs/active`) + tombol Cancel / Cancel all / Quit / Close |
-| `web/src/main.tsx` | path `/panel/*` merender `SessionsPanel` (bukan shell `App`); `serveAsset()` sudah menyajikan `index.html` sebagai SPA fallback |
-| `web/src/lib/bindings.ts` | binding `panelAction(action)` + `hasPanelBindings()` |
-| `web/src/lib/chat-run-api.ts` | `listActiveChatRuns()` |
-| `test/desktop-tray-panel.test.ts` | guard sumber + uji fungsi murni (tanpa `--desktop`) |
+| Berkas                                 | Isi                                                                                                                                                                                                                          |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/desktop/tray-panel.ts`            | modul **murni** (tanpa `Deno.BrowserWindow`): `attachTrayPanel()`, `bindPanelWindow()`, `trayPanelUrl()`, `trayPanelAvailable()`, `trayBounds()`, `panelPositionUnderTray()`, `parsePanelAction()`, konstanta `TRAY_PANEL_*` |
+| `src/desktop/window.ts`                | `panelBaseUrl()`, `handlePanelAction()`, `ensureSessionsPanel()`, `toggleSessionsPanel()`, fallback `createSessionsWindow()`; `destroyTray()` ikut melepas panel                                                             |
+| `web/src/components/SessionsPanel.tsx` | panel ringan: daftar run aktif (`GET /api/chat/runs/active`) + tombol Cancel / Cancel all / Quit / Close                                                                                                                     |
+| `web/src/main.tsx`                     | path `/panel/*` merender `SessionsPanel` (bukan shell `App`); `serveAsset()` sudah menyajikan `index.html` sebagai SPA fallback                                                                                              |
+| `web/src/lib/bindings.ts`              | binding `panelAction(action)` + `hasPanelBindings()`                                                                                                                                                                         |
+| `web/src/lib/chat-run-api.ts`          | `listActiveChatRuns()`                                                                                                                                                                                                       |
+| `test/desktop-tray-panel.test.ts`      | guard sumber + uji fungsi murni (tanpa `--desktop`)                                                                                                                                                                          |
 
 ### Alur
 
@@ -434,16 +443,16 @@ panel.show(); panel.hide(); panel.toggle(); console.log(panel.visible); panel.de
 - Fallback docs ("alternatif manual"): window `frameless` + `noActivate` di bawah ikon tray,
   posisinya dari `tray.getBounds()` lewat `panelPositionUnderTray()` (ikon di paruh bawah layar →
   panel dibuka ke atas, lalu di-clamp ke dalam layar).
-- Linux: posisi ikon tidak bisa di-query → `trayBounds()` mengembalikan `null` → perilaku lama
-  (Show window / thin client).
+- Linux: posisi ikon tidak bisa di-query → `trayBounds()` mengembalikan `null` → perilaku lama (Show
+  window / thin client).
 - Daemon (`--daemon`) tidak boleh punya window sendiri (BG-5), jadi `createSessionsWindow()`
-  langsung `null` di sana: daemon hanya memakai `attachPanel`, dan tanpa itu klik
-  **Running sessions** tetap membuka thin client (BG-7).
+  langsung `null` di sana: daemon hanya memakai `attachPanel`, dan tanpa itu klik **Running
+  sessions** tetap membuka thin client (BG-7).
 
 ### Catatan auth
 
-Panel memuat URL yang sama dengan window utama, jadi cookie sesi `app_token` diharapkan datang
-dari respons HTML (`serveAsset()`). Karena webview popover bisa saja belum membawa cookie itu
-(terutama saat menempel ke daemon lewat thin client), panel menampilkan petunjuk
+Panel memuat URL yang sama dengan window utama, jadi cookie sesi `app_token` diharapkan datang dari
+respons HTML (`serveAsset()`). Karena webview popover bisa saja belum membawa cookie itu (terutama
+saat menempel ke daemon lewat thin client), panel menampilkan petunjuk
 `panel.sessions.unauthorized`, dan tombol **Cancel all / Quit / Close** tetap berfungsi karena
 memakai binding `panelAction` (IPC, tanpa HTTP).

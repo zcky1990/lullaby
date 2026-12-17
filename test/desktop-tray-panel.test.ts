@@ -1,4 +1,4 @@
-import { equal, ok } from "node:assert/strict";
+import { deepEqual, equal, ok } from "node:assert/strict";
 
 /**
  * BG-9 (LOCAL-E3E8D0) — popover daftar sesi di bawah ikon tray.
@@ -172,7 +172,7 @@ Deno.test("tray-panel: URL panel dan aksi divalidasi (BG-9)", () => {
 Deno.test("tray-panel: posisi panel dari getBounds (fallback Linux tidak bisa query)", () => {
   const size = { width: 360, height: 480 };
   // macOS: ikon di menu bar atas → panel di bawah ikon, tengah ikon.
-  equal(panel.panelPositionUnderTray({ x: 1000, y: 12, width: 24, height: 24 }, size), {
+  deepEqual(panel.panelPositionUnderTray({ x: 1000, y: 12, width: 24, height: 24 }, size), {
     x: 832,
     y: 36,
   });
@@ -189,11 +189,14 @@ Deno.test("tray-panel: posisi panel dari getBounds (fallback Linux tidak bisa qu
   // `trayBounds()` menjaga getBounds() yang tidak ada / melempar.
   equal(panel.trayBounds(null), null);
   equal(panel.trayBounds({ trayId: 1 }), null, "Linux: getBounds tidak tersedia");
-  equal(
+  deepEqual(
     panel.trayBounds({ getBounds: () => ({ x: 1, y: 2, width: 3, height: 4 }) }),
     { x: 1, y: 2, width: 3, height: 4 },
   );
-  equal(panel.trayBounds({ getBounds: () => ({ x: Number.NaN, y: 0, width: 1, height: 1 }) }), null);
+  equal(
+    panel.trayBounds({ getBounds: () => ({ x: Number.NaN, y: 0, width: 1, height: 1 }) }),
+    null,
+  );
 });
 
 Deno.test("tray-panel: modul murni dan attachPanel hanya diakses di sini (BG-9)", () => {

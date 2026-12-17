@@ -472,6 +472,10 @@ Deno.test("daemon: window tidak dibuat/didaftarkan di mode daemon (BG-5)", () =>
     mainSource.includes("if (!DAEMON) createMainWindow("),
     "daemon melewati createMainWindow() sama sekali",
   );
+  ok(
+    mainSource.includes("hideDaemonStartupWindow()"),
+    "daemon tetap mengadopsi+menyembunyikan window startup implisit",
+  );
   ok(mainSource.includes("await bootstrap()"), "daemon tetap bootstrap (DB + rehydrate run)");
   ok(mainSource.includes("Deno.serve("), "daemon tetap melayani API");
   ok(
@@ -483,6 +487,71 @@ Deno.test("daemon: window tidak dibuat/didaftarkan di mode daemon (BG-5)", () =>
   ok(mainSource.includes("installDaemonLog"), "log daemon dialihkan ke berkas");
   ok(mainSource.includes("startDaemonKeepAlive"), "daemon butuh keepalive agar runtime hidup");
   ok(mainSource.includes("spawnDetachedDaemon"), "daemon di-spawn detached");
+});
+
+Deno.test("daemon: buka aplikasi desktop men-spawn daemon lalu jadi thin client", () => {
+  const mainSource = readSource("main.ts");
+  ok(
+    mainSource.includes("isDesktopRuntime()"),
+    "auto-daemon hanya di runtime desktop (tray + window)",
+  );
+  ok(
+    mainSource.includes("startDaemonForAppOpen"),
+    "buka app men-spawn daemon sebelum bootstrap in-process",
+  );
+  const autoStart = mainSource.indexOf("if (!DAEMON && isDesktopRuntime())");
+  ok(autoStart > 0, "gerbang auto-daemon harus ada di main.ts");
+  const autoBlock = mainSource.slice(autoStart, autoStart + 280);
+  ok(
+    autoBlock.includes("await startDaemonForAppOpen()"),
+    "proses window menunggu daemon siap",
+  );
+  ok(
+    autoBlock.includes("await joinLiveInstance(daemonInfo)"),
+    "setelah daemon siap, proses yang dibuka user menjadi thin client",
+  );
+  const bootstrapAt = mainSource.indexOf("await bootstrap()");
+  ok(autoStart < bootstrapAt, "spawn daemon terjadi sebelum bootstrap proses window");
+  ok(
+    mainSource.includes("waitForLiveInstance()"),
+    "UI menunggu instance.json + /api/health milik daemon",
+  );
+  ok(
+    mainSource.includes("stopSpawnedDaemon"),
+    "daemon yang gagal siap dihentikan sebelum fallback in-process",
+  );
+});
+
+Deno.test("daemon: waitForLiveInstance menunggu /api/health (auto-start)", async () => {
+  equal(
+    await daemon.waitForLiveInstance(250, 40),
+    null,
+    "tanpa instance hidup → null setelah timeout",
+  );
+
+  const server = startTestServer((req) => {
+    const { pathname } = new URL(req.url);
+    if (pathname === "/api/health") return new Response(JSON.stringify({ ok: true }));
+    return new Response("not found", { status: 404 });
+  });
+  const port = (server.addr as Deno.NetAddr).port;
+  const info: InstanceInfo = {
+    pid: Deno.pid,
+    port,
+    token: "tok",
+    startedAt: new Date().toISOString(),
+    daemon: true,
+  };
+  try {
+    setTimeout(() => instance.writeInstanceFile(info), 80);
+    const ready = await daemon.waitForLiveInstance(1500, 40);
+    ok(ready, "instance yang muncul belakangan harus terdeteksi");
+    equal(ready?.port, port);
+    equal(ready?.daemon, true);
+  } finally {
+    instance.clearInstanceFile();
+    await server.shutdown();
+  }
 });
 
 Deno.test({

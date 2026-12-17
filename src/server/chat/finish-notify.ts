@@ -51,7 +51,7 @@ export function runFinishedMessage(
  *
  * BG-8: saat yang sama ikon Dock/taskbar diberi tanda (`bounceDock()`: bounce
  * di macOS, flash di Windows, urgency hint di Linux) — no-op di runtime tanpa
- * `Deno.dock` (mis. daemon headless atau `deno run`).
+ * dock API (mis. daemon headless atau `deno run`).
  */
 export function notifyRunFinished(run: Run, result: ChatResponse): void {
   if (!shouldNotifyRunEnd()) return;

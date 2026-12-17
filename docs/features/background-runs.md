@@ -8,9 +8,12 @@ Sebelumnya `close` selalu berakhir di `Deno.exit(0)` (`src/desktop/window.ts`), 
 sedang memanggil model / menulis file ikut mati di tengah jalan.
 
 BG-1…BG-4 membuat window **disembunyikan** di proses yang sama. BG-5 memisahkan prosesnya:
-`lullaby --daemon` menjalankan server tanpa window sama sekali, dan proses window menjadi **thin
-client** yang menempel ke daemon itu — jadi Quit dari tray / `POST /quit?force=1` / Cmd+Q hanya
-menutup thin client, bukan run.
+daemon menjalankan server tanpa window sama sekali, dan proses window menjadi **thin client**
+yang menempel ke daemon itu — jadi Quit dari tray / `POST /quit?force=1` / Cmd+Q hanya menutup
+thin client, bukan run.
+
+Membuka aplikasi desktop (`deno task dev`, `open dist/Lullaby.app`) men-spawn daemon otomatis
+bila belum ada instance hidup. `deno task start` (tanpa `Deno.BrowserWindow`) tetap in-process.
 
 ## Mode background (`chat_background_mode`)
 
@@ -86,7 +89,9 @@ penulis SQLite kedua:
 `POST /quit?force=1`, Cmd+Q, atau crash tetap membunuh run. BG-5 memisahkan server dari window:
 
 ```
-lullaby --daemon         # proses A: bootstrap + Deno.serve + instance.json, TANPA window
+open Lullaby.app         # proses window: spawn daemon detached, lalu jadi thin client
+lullaby --daemon         # proses A (otomatis saat app dibuka): bootstrap + Deno.serve
+                         #   + instance.json, TANPA window
 lullaby                  # proses B: tidak listen apa pun → window memuat
                          #            http://127.0.0.1:<port> milik proses A
 ```
@@ -97,24 +102,31 @@ Alur:
    (`src/core/daemon.ts`) lalu memanggil `setDaemonMode(true)` (`src/desktop/window.ts`).
 2. Mode daemon: `bootstrap()` + `Deno.serve` + `writeInstanceFile({ …, daemon: true })` tetap jalan,
    tetapi `createMainWindow()` **dilewati** (`if (!DAEMON) …`) dan lapisan desktop menolak
-   membuat/mendaftarkan window apa pun (`if (daemonMode) return null;` di `createMainWindow()`
-   **dan** `createSecondaryWindow()`).
+   membuat/mendaftarkan window aplikasi (`if (daemonMode) return null;` di `createMainWindow()`
+   **dan** `createSecondaryWindow()`). Window startup implisit Deno tetap diadopsi lalu di-`hide()`
+   (`hideDaemonStartupWindow()`), sesuai pola tray-only di docs. Hide daemon **tidak** men-navigate
+   `about:blank` / resize: di runtime ini itu bisa menutup window terakhir dan proses keluar.
+   Event `close` di-`preventDefault` supaya daemon tetap hidup.
 3. Karena tidak ada window/tray yang menahan event loop, daemon menjalankan `startDaemonKeepAlive()`
    (`src/core/daemon.ts`): `setInterval` 30 detik yang menahan runtime tetap hidup **dan** menulis
    ulang `instance.json` bila berkasnya hilang.
-4. Proses window (`lullaby` biasa) menemukan instance hidup tanpa window → `attachThinClient()`:
+4. Membuka aplikasi desktop saat tidak ada instance hidup men-spawn daemon
+   (`startDaemonForAppOpen()` → `spawnDetachedDaemon()` + `waitForLiveInstance()`), lalu
+   proses itu menjadi thin client. `--spawn-daemon` dan `--daemon` tetap tersedia.
+   `deno task start` tidak men-spawn daemon (tidak ada window desktop).
+5. Proses window (`lullaby` biasa) menemukan instance hidup tanpa window → `attachThinClient()`:
    `setAppAddress()` diarahkan ke alamat daemon (guard SSRF Menu API tetap memblok API aplikasi
    sendiri), `setInstanceOwner(false)`, lalu `createSecondaryWindow({ url })` membuka window ke
    `http://127.0.0.1:<port>/`. Proses ini **tidak** `bootstrap()`, **tidak** membuka SQLite,
    **tidak** `Deno.serve`.
-5. Auth: thin client tidak punya server sendiri. Cookie `app_token` datang dari respons HTML daemon
+6. Auth: thin client tidak punya server sendiri. Cookie `app_token` datang dari respons HTML daemon
    (mekanisme yang sama dengan window biasa), dan semua `/api/*` relatif otomatis menuju daemon
    karena origin window adalah alamat daemon.
-6. Menutup window thin client hanya mengakhiri proses itu (`requestAppClose()` →
+7. Menutup window thin client hanya mengakhiri proses itu (`requestAppClose()` →
    `forceProcessExit()`), daemon + run chat tetap hidup. Sebaliknya `POST /quit`, Cmd+Q, atau tray
    **Quit** di daemon: `/quit` tanpa `force` tidak mematikan daemon (tidak ada window untuk
    diparkir), `POST /quit?force=1` mematikannya.
-7. Daemon dimatikan lewat `POST /api/instance/shutdown` (auth `x-app-token`) — satu-satunya jalan
+8. Daemon dimatikan lewat `POST /api/instance/shutdown` (auth `x-app-token`) — satu-satunya jalan
    resmi. `shutdownInstance()` (`src/core/daemon.ts`) memanggil endpoint itu lalu **menunggu**
    `/api/health` berhenti menjawab (`probeInstance()`), jadi "daemon basi" tetap terdeteksi oleh
    single-instance seperti biasa.
@@ -156,8 +168,9 @@ Yang berubah:
   `deno check --desktop` (lihat tabel kendala type-check di `docs/features/desktop-window.md`):
   proses baru **tanpa** `--daemon` yang menemukan daemon hidup lewat `instance.json` lalu menempel
   ke `http://127.0.0.1:<port>` — persis alur thin client BG-5. Karena itu
-  `thinClientSpawnArgs(execPath, mainModule)` menjadi satu sumber argumen (binary desktop → `[]`,
-  dev `deno` → `["run", "-A", <main.ts>]`), dan `daemonSpawnArgs()` disusun sebagai
+  `thinClientSpawnArgs(execPath, mainModule, runtimeArgs)` menjadi satu sumber argumen (binary
+  desktop → `[]`, `deno desktop --hmr` → `["--runtime", <dylib>]`, dev `deno` →
+  `["run", "-A", <main.ts>]`), dan `daemonSpawnArgs()` disusun sebagai
   `[...thinClientSpawnArgs(...), "--daemon"]` sehingga keduanya tidak pernah berbeda soal
   entrypoint.
 - **Tanpa tray, daemon tetap hidup.** Pembuatannya best-effort seperti tray mode `background`:
@@ -179,7 +192,8 @@ tertulis, supaya **Show window** dari tray langsung menemukan alamat daemon. Tes
 ### Dock, badge, dan klik tray (BG-8)
 
 BG-8 menyelaraskan tray/dock dengan docs <https://docs.deno.com/runtime/desktop/tray_and_dock/>
-(salinan vendored `.agents/skills/deno-desktop/references/tray_and_dock.md`, `last_modified:
+(salinan vendored `.agents/skills/deno-desktop/references/tray_and_dock.md`,
+`last_modified:
 2026-06-30` — mutakhir, tidak ada API drift):
 
 - **Daemon tidak muncul di Dock.** `main.ts` memanggil `setDockVisible(false)` di blok `if (DAEMON)`
@@ -187,10 +201,10 @@ BG-8 menyelaraskan tray/dock dengan docs <https://docs.deno.com/runtime/desktop/
   (`daemon: ikon Dock disembunyikan { ok: true|false }`). Thin client tetap punya ikon Dock karena
   dia proses terpisah.
 - **Klik tray.** `createTray()` memasang `click` → aksi yang sama dengan menu **Show window** dan
-  `dblclick` → **Running sessions**. Di daemon "show" berarti `openThinClientWindow()`, dan spawn
-  dibatasi `THIN_CLIENT_SPAWN_COOLDOWN_MS` (3 detik) supaya klik beruntun tidak membuka banyak thin
-  client (`console.warn("thin client baru saja dibuka: klik diabaikan")`); spawn yang gagal langsung
-  mengizinkan percobaan berikutnya.
+  `dblclick` → **Running sessions**. Setelah `attachPanel()`, klik tray dibiarkan ke runtime (toggle
+  popover) supaya tidak sekaligus men-spawn window. Di daemon "show" berarti
+  `openThinClientWindow()`, dibatasi `THIN_CLIENT_SPAWN_COOLDOWN_MS` (3 detik) dan PID thin client
+  yang masih hidup; spawn yang gagal langsung mengizinkan percobaan berikutnya.
 - **Badge & menu Dock.** `refreshTrayChrome()` — dipanggil timer 30 detik, saat window
   disembunyikan/ditampilkan, dan setelah **Cancel all runs** — menyegarkan menu tray **dan**
   `setDockBadge("n")` / `setDockMenu(...)` (badge dihapus dengan `null` saat 0 run). Proses daemon
@@ -202,8 +216,13 @@ BG-8 menyelaraskan tray/dock dengan docs <https://docs.deno.com/runtime/desktop/
   gerbang `shouldNotifyRunEnd()`: bounce di macOS, flash di Windows, urgency hint di Linux. No-op di
   daemon / `deno run` (tanpa `Deno.dock`).
 - **Ikon tray.** Urutan kandidat mengikuti docs: `LULLABY_TRAY_ICON` → `icons/tray-template.png`
-  (22×22 siluet, dibuat `deno run -A scripts/make-tray-icons.ts`) → `icons/lullaby-512.png`; varian
-  gelap lewat `LULLABY_TRAY_ICON_DARK` / `icons/tray-dark.png` (`setIconDark`).
+  (22×22 siluet) → `icons/lullaby-512.png`; varian gelap lewat `LULLABY_TRAY_ICON_DARK` /
+  `icons/tray-dark.png` (`setIconDark`). Path dicari di cwd, relatif modul, dan VFS binary
+  (`deno desktop --include ./icons` di `deno task dev` / `desktop`). Hanya PNG 8-bit RGB/RGBA
+  yang di-`setIcon`; PNG indexed dilewati karena decode `NSImage` bisa `SIGBUS`
+  (`src/desktop/tray-icon.ts`). Di mode daemon, `setIcon` dilewati sama sekali: di Deno 2.9.8 /
+  macOS 26 pemanggilan itu `SIGBUS` di main thread dan mematikan proses. Tray daemon tetap
+  dipasang (menu Show/Quit) tanpa ikon.
 - **Lifecycle.** `forceProcessExit()` memanggil `tray.destroy()` sebelum `Deno.exit(0)`.
 
 Semua akses `Deno.dock` ada di `src/desktop/dock.ts` (cast longgar + `typeof` + `try/catch`), jadi
@@ -222,6 +241,11 @@ stdin/stdout/stderr `null` (proses induk langsung keluar; daemon menulis lognya 
 
 CLI: `lullaby --spawn-daemon` men-spawn daemon detached lalu keluar (menolak kalau sudah ada
 instance hidup, karena daemon baru akan langsung keluar sendiri).
+
+Membuka aplikasi desktop memakai spawn yang sama: proses window memanggil `spawnDetachedDaemon()`,
+menunggu `waitForLiveInstance()` (timeout `DAEMON_READY_WAIT_MS`, 20 detik), lalu
+`joinLiveInstance()`. Kalau daemon tidak siap, `stopSpawnedDaemon()` menghentikan PID itu dan
+aplikasi jatuh ke start in-process supaya window tetap terbuka.
 
 ### Log daemon
 
@@ -461,7 +485,7 @@ Batasan BG-6:
 - Mode `background` memakai `hide()` (bukan `win.close()` — programmatic close pernah SIGSEGV di
   macOS), jadi webview tetap hidup; memori tidak dilepas.
 - Tray Linux butuh AppIndicator/KStatusNotifierItem; tanpa itu mode `background` otomatis jatuh ke
-  `park`. Ikon tray dicari di disk, sehingga pada build yang tidak menyertakan folder `icons/` tray
+  `park`. Ikon tray dicari di disk dan di VFS `--include ./icons`; bila semua kandidat gagal, tray
   dianggap tidak tersedia (pakai `LULLABY_TRAY_ICON` untuk menunjuk berkas PNG sendiri).
 - **Spike BG-5 lolos di macOS (Deno 2.9.8, `deno task desktop`).** Diverifikasi pada binary desktop
   `dist/Lullaby.app/Contents/MacOS/laufey_webview`: `--daemon` hidup tanpa window dan tetap hidup
@@ -471,23 +495,26 @@ Batasan BG-6:
   (`Lullaby thin client menempel ke daemon http://127.0.0.1:<port>/`, `window.json` tersimpan =
   window benar-benar dibuat), membunuh proses thin client tidak menyentuh daemon maupun
   `instance.json`, dan `POST /api/instance/shutdown` menghentikan daemon lalu menghapus
-  `instance.json`. Belum diverifikasi: apakah runtime desktop masih memunculkan startup window
-  sesaat pada mode daemon (tidak bisa dicek tanpa menonton layar) dan perilaku di Windows/Linux.
-  Kalau salah satu platform gagal → batalkan BG-5 (kembali ke `park`/`background` + tray) dan catat
+  `instance.json`. Mode daemon sekarang memanggil `hideDaemonStartupWindow()` supaya window startup
+  implisit diadopsi lalu disembunyikan. Perilaku Windows/Linux masih perlu dicek di perangkat. Kalau
+  salah satu platform gagal → batalkan BG-5 (kembali ke `park`/`background` + tray) dan catat
   batasannya di sini.
 - Menutup thin client tidak menghentikan run, tetapi menutup **daemon** (Cmd+Q di terminalnya,
   `POST /api/instance/shutdown`, atau `POST /quit?force=1`) tetap mematikannya: run yang sedang
   berjalan ditandai `resumable` saat bootstrap berikutnya dan **bisa dilanjutkan** lewat tombol
   "Lanjutkan run" (BG-6) selama konfigurasi providernya tersimpan — tanpa itu (baris lama) run tetap
   `interrupted` dan tidak bisa di-resume.
-- Daemon belum punya auto-start (launchd/systemd/Startup) maupun auto-shutdown saat idle: `--daemon`
-  harus dijalankan manual atau lewat `--spawn-daemon`. BG-7 menambahkan tray daemon dengan **Show
-  window** (men-spawn thin client) dan **Quit** (`forceProcessExit()`), tetapi tetap belum ada
-  auto-start maupun tombol UI di dalam aplikasi (webview) untuk men-spawn/mematikan daemon.
+- Membuka aplikasi desktop men-spawn daemon otomatis. Belum ada login item OS
+  (launchd/systemd/Startup) maupun auto-shutdown saat idle: daemon tetap hidup setelah window
+  ditutup sampai tray **Quit** / `POST /api/instance/shutdown`. BG-7 menambahkan tray daemon dengan
+  **Show window** (men-spawn thin client) dan **Quit** (`forceProcessExit()`). Belum ada tombol UI
+  di webview untuk men-spawn/mematikan daemon.
 - Tray daemon juga best-effort: tanpa `Deno.Tray` / status area (Linux tanpa AppIndicator) / ikon
   yang gagal dibaca, `ensureDaemonTray()` mengembalikan `false` dan daemon berjalan tanpa indikator
   visual — jalan mematikannya tetap `POST /api/instance/shutdown` (atau `POST /quit?force=1`, atau
-  `kill`). Sejak BG-8 daemon juga memanggil `setDockVisible(false)` (macOS: ikon Dock/Cmd-Tab hilang, docs pola "tray-only background app"); tanpa `Deno.dock` panggilan itu no-op dan tidak dicatat sebagai kegagalan.
+  `kill`). Sejak BG-8 daemon juga memanggil `setDockVisible(false)` (macOS: ikon Dock/Cmd-Tab
+  hilang, docs pola "tray-only background app"); tanpa `Deno.dock` panggilan itu no-op dan tidak
+  dicatat sebagai kegagalan.
 - Thin client memakai cookie `app_token` dari respons HTML daemon; cookie berlaku per-host
   (`127.0.0.1`), bukan per-port, jadi window dari instance lain di mesin yang sama akan menimpa
   cookie itu saat halamannya dimuat.
@@ -549,11 +576,13 @@ Manual (BG-6, resume setelah crash):
 Manual (BG-5, setelah spike di atas lolos):
 
 ```bash
-lullaby --daemon                                  # atau: lullaby --spawn-daemon
+open ./dist/Lullaby.app                           # spawn daemon otomatis + window thin client
+# atau manual: lullaby --daemon / lullaby --spawn-daemon
 TOKEN=$(python3 -c 'import json,sys;print(json.load(open("<appData>/instance.json"))["token"])')
 PORT=$(python3 -c 'import json;print(json.load(open("<appData>/instance.json"))["port"])')
+python3 -c 'import json;print(json.load(open("<appData>/instance.json")).get("daemon"))'  # True
 curl -s -H "x-app-token: $TOKEN" http://127.0.0.1:$PORT/api/health   # {"ok":true,...}
-lullaby                                           # tanpa flag → thin client menempel ke daemon
+open ./dist/Lullaby.app                           # tanpa flag → thin client menempel ke daemon
 ```
 
 1. window terbuka tanpa proses server kedua (`instance.json` tidak berubah pid),

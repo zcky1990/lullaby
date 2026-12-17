@@ -9,23 +9,19 @@ import {
   shouldKeepProcessAlive,
 } from "../server/chat/background.ts";
 import { directoryExists, pickDirectory } from "./dialogs.ts";
-import {
-  installDockMenu,
-  onDockReopen,
-  setDockBadge,
-  setDockMenu,
-} from "./dock.ts";
+import { installDockMenu, onDockReopen, setDockBadge, setDockMenu } from "./dock.ts";
 import {
   attachTrayPanel,
   panelPositionUnderTray,
   parsePanelAction,
-  trayBounds,
-  trayPanelUrl,
   TRAY_PANEL_HEIGHT,
   TRAY_PANEL_WIDTH,
+  trayBounds,
   type TrayPanelAction,
   type TrayPanelHandle,
+  trayPanelUrl,
 } from "./tray-panel.ts";
+import { isSafeTrayPng } from "./tray-icon.ts";
 import { envFlagEnabled, resolveWindowChrome, type WindowChrome } from "./window-chrome.ts";
 import {
   parseGeometry,
@@ -287,6 +283,40 @@ function adoptStartupWindow(): Deno.BrowserWindow | null {
 /**
  * Keep the hidden bootstrap suppressed while serve settles. Never `close()` it.
  */
+/**
+ * Daemon: adopsi window startup implisit lalu sembunyikan (docs tray-only).
+ *
+ * Jangan `navigate("about:blank")` / resize / park di sini: di runtime desktop
+ * itu bisa menutup window terakhir, dan proses daemon ikut keluar (`exit 0`)
+ * meskipun `startDaemonKeepAlive()` sudah jalan. `close` di-preventDefault
+ * supaya runtime tidak menganggap app selesai.
+ */
+export function hideDaemonStartupWindow(): void {
+  if (!daemonMode || !isDesktopRuntime()) return;
+  let bootstrap: Deno.BrowserWindow;
+  try {
+    bootstrap = new Deno.BrowserWindow();
+  } catch {
+    return;
+  }
+  const hide = () => {
+    try {
+      windowApi(bootstrap).hide?.();
+    } catch {
+      // hide opsional
+    }
+  };
+  try {
+    bootstrap.addEventListener("close", (event) => {
+      event.preventDefault();
+      hide();
+    });
+  } catch {
+    // runtime tanpa event close: hide saja
+  }
+  hide();
+}
+
 function keepBootstrapHidden(
   bootstrap: Deno.BrowserWindow,
   main: Deno.BrowserWindow,
@@ -615,7 +645,44 @@ function trayConstructor(): (new () => TrayApi) | null {
   return typeof ctor === "function" ? (ctor as new () => TrayApi) : null;
 }
 
-/** Kandidat path ikon: override env, lalu path relatif cwd + relatif modul (dev). */
+function filePathFromUrl(url: URL): string {
+  const pathname = decodeURIComponent(url.pathname);
+  return Deno.build.os === "windows" && pathname.startsWith("/") ? pathname.slice(1) : pathname;
+}
+
+/**
+ * Path ikon di binary `deno desktop --include ./icons`.
+ *
+ * Compile menaruh berkas di VFS memakai path absolut saat build. `import.meta.url`
+ * di runtime packaged bisa berada di bawah `deno-compile-*`, jadi kandidat harus
+ * mencakup path modul, path asli tanpa prefix compile, dan path absolut project.
+ */
+function packagedIconCandidates(file: string): string[] {
+  const candidates: string[] = [];
+  try {
+    const modulePath = filePathFromUrl(new URL(import.meta.url)).replaceAll("\\", "/");
+    const marker = "/src/desktop/";
+    const at = modulePath.lastIndexOf(marker);
+    if (at < 0) return candidates;
+    const root = modulePath.slice(0, at);
+    candidates.push(`${root}/${file}`);
+    const compileAt = root.indexOf("deno-compile-");
+    if (compileAt >= 0) {
+      const slash = root.indexOf("/", compileAt);
+      if (slash >= 0) {
+        const originalRoot = root.slice(slash);
+        candidates.push(
+          originalRoot.startsWith("/") ? `${originalRoot}/${file}` : `/${originalRoot}/${file}`,
+        );
+      }
+    }
+  } catch {
+    // import.meta.url tidak bisa di-resolve: pemanggil tetap punya kandidat lain
+  }
+  return candidates;
+}
+
+/** Kandidat path ikon: override env, cwd, relatif modul, lalu VFS binary. */
 function iconCandidates(envName: string, files: readonly string[]): string[] {
   const candidates: string[] = [];
   try {
@@ -627,22 +694,24 @@ function iconCandidates(envName: string, files: readonly string[]): string[] {
   for (const file of files) {
     candidates.push(file);
     try {
-      const { pathname } = new URL(`../../${file}`, import.meta.url);
-      candidates.push(
-        decodeURIComponent(Deno.build.os === "windows" ? pathname.slice(1) : pathname),
-      );
+      candidates.push(filePathFromUrl(new URL(`../../${file}`, import.meta.url)));
     } catch {
       // import.meta.url tidak bisa di-resolve (mis. binary): lewati
     }
+    candidates.push(...packagedIconCandidates(file));
   }
-  return candidates;
+  return [...new Set(candidates)];
 }
 
-/** Baca berkas pertama yang ada; `null` = tidak ada kandidat yang terbaca. */
+/**
+ * Baca berkas pertama yang ada dan aman untuk `setIcon`.
+ * PNG indexed dilewati: decode native-nya bisa SIGBUS di macOS.
+ */
 async function readFirstIcon(candidates: readonly string[]): Promise<Uint8Array | null> {
   for (const path of candidates) {
     try {
-      return await Deno.readFile(path);
+      const bytes = await Deno.readFile(path);
+      if (isSafeTrayPng(bytes)) return bytes;
     } catch {
       // coba kandidat berikutnya
     }
@@ -678,9 +747,15 @@ function trayMenuItems(): unknown[] {
   ];
 }
 
+function trayTooltip(): string {
+  const count = activeChatRunCount();
+  return count > 0 ? `${APP_NAME} · ${count}` : APP_NAME;
+}
+
 function refreshTrayMenu(): void {
   try {
     tray?.setMenu?.(trayMenuItems());
+    tray?.setTooltip?.(trayTooltip());
   } catch {
     // menu tray gagal diperbarui: jangan pernah melempar dari timer
   }
@@ -718,11 +793,15 @@ async function createTray(action: TrayAction): Promise<TrayApi | null> {
       created.destroy?.();
       return null;
     }
-    created.setIcon?.(icon);
-    // Docs: varian gelap opsional untuk menu bar gelap (macOS 10.14+).
-    const dark = await readTrayDarkIcon();
-    if (dark) created.setIconDark?.(dark);
-    created.setTooltip?.(APP_NAME);
+    // `setIcon` di daemon memicu `NSImage` SIGBUS di main thread (Deno 2.9.8 /
+    // macOS 26) dan mematikan proses. Tray tanpa ikon tetap dipasang supaya
+    // menu Show/Quit ada; proses window tetap memakai ikon seperti biasa.
+    if (!daemonMode) {
+      created.setIcon?.(icon);
+      const dark = await readTrayDarkIcon();
+      if (dark) created.setIconDark?.(dark);
+    }
+    created.setTooltip?.(trayTooltip());
     created.setMenu?.(trayMenuItems());
     created.addEventListener?.("menuclick", (event) => {
       action(event?.detail?.id);
@@ -730,7 +809,10 @@ async function createTray(action: TrayAction): Promise<TrayApi | null> {
     // BG-8: klik kiri ikon tray = aksi yang sama dengan "Show window"
     // (pola docs: `tray.addEventListener("click", () => win.show())`), klik
     // ganda = daftar sesi. Klik kanan tetap membuka menu di atas.
+    // Setelah `attachPanel()`, runtime Deno sendiri toggle popover pada klik;
+    // handler ini dilewati supaya klik tidak sekaligus men-spawn thin client.
     created.addEventListener?.("click", () => {
+      if (sessionsPanel) return;
       action("show");
     });
     created.addEventListener?.("dblclick", () => {
@@ -996,10 +1078,27 @@ function toggleSessionsPanel(): boolean {
  * spawn dibatasi satu per `THIN_CLIENT_SPAWN_COOLDOWN_MS`; spawn yang gagal
  * langsung mengizinkan percobaan berikutnya.
  */
+function thinClientStillAlive(pid: number): boolean {
+  try {
+    // SIGCONT tidak mematikan proses; dipakai sebagai probe hidup di macOS/Linux.
+    Deno.kill(pid, "SIGCONT");
+    return true;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (/not found|ESRCH|no such process|tidak/i.test(message)) return false;
+    // Windows / sinyal tidak didukung: anggap masih hidup supaya tidak spawn ganda.
+    return true;
+  }
+}
+
 function openThinClientWindow(): boolean {
   const launch = thinClientLauncher;
   if (!launch) {
     console.error("launcher thin client belum disuntik (setThinClientLauncher)");
+    return false;
+  }
+  if (lastThinClientPid !== null && thinClientStillAlive(lastThinClientPid)) {
+    console.warn("thin client masih hidup: klik diabaikan", { pid: lastThinClientPid });
     return false;
   }
   const now = Date.now();
@@ -1012,15 +1111,19 @@ function openThinClientWindow(): boolean {
   const spawned = launch();
   if (spawned.pid === null) {
     lastThinClientSpawn = 0;
+    lastThinClientPid = null;
     console.error("gagal membuka window thin client", { error: spawned.error });
     return false;
   }
+  lastThinClientPid = spawned.pid;
   console.log("thin client di-spawn dari tray daemon", { pid: spawned.pid });
   return true;
 }
 
 /** Cap waktu spawn thin client terakhir (0 = belum pernah / gagal). */
 let lastThinClientSpawn = 0;
+/** PID thin client terakhir; spawn dilewati selama proses itu masih hidup. */
+let lastThinClientPid: number | null = null;
 
 /**
  * Menu tray daemon: **Show window** men-spawn thin client (bukan `showWindow`;

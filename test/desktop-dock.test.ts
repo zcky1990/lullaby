@@ -60,7 +60,7 @@ Deno.test("dock: Deno.dock hanya diakses lewat cast di dock.ts (BG-8)", () => {
     dockSource.includes("(Deno as unknown as { dock?: unknown }).dock"),
     "akses longgar: `Deno.dock` bisa tidak ada di type lib --desktop terpasang",
   );
-  ok(dockSource.includes("typeof dock === \"object\""), "dock dicek tipenya sebelum dipakai");
+  ok(dockSource.includes('typeof dock === "object"'), "dock dicek tipenya sebelum dipakai");
   ok(
     dockSource.includes("catch {"),
     "setiap panggilan dijaga try/catch (operasi tak didukung = no-op, bukan melempar)",
@@ -154,7 +154,7 @@ Deno.test("dock: badge dan menu Dock disegarkan bersama menu tray (BG-8)", () =>
   ok(chrome.includes("refreshTrayMenu()"), "menu tray tetap disegarkan");
   ok(chrome.includes("setDockBadge("), "badge Dock = jumlah run aktif");
   ok(
-    chrome.includes('count > 0 ? String(count) : null'),
+    chrome.includes("count > 0 ? String(count) : null"),
     "badge dihapus (null) saat tidak ada run aktif",
   );
   ok(chrome.includes("setDockMenu(trayMenuItems())"), "menu Dock memakai item yang sama");

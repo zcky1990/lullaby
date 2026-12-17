@@ -1,0 +1,40 @@
+import { equal, ok } from "node:assert/strict";
+import { isSafeTrayPng } from "../src/desktop/tray-icon.ts";
+
+function pngHeader(colorType: number, width = 22, height = 22, bitDepth = 8): Uint8Array {
+  const bytes = new Uint8Array(33);
+  bytes.set([137, 80, 78, 71, 13, 10, 26, 10], 0);
+  bytes[11] = 13;
+  bytes.set([73, 72, 68, 82], 12);
+  bytes[16] = (width >>> 24) & 0xff;
+  bytes[17] = (width >>> 16) & 0xff;
+  bytes[18] = (width >>> 8) & 0xff;
+  bytes[19] = width & 0xff;
+  bytes[20] = (height >>> 24) & 0xff;
+  bytes[21] = (height >>> 16) & 0xff;
+  bytes[22] = (height >>> 8) & 0xff;
+  bytes[23] = height & 0xff;
+  bytes[24] = bitDepth;
+  bytes[25] = colorType;
+  return bytes;
+}
+
+Deno.test("tray icon: hanya PNG RGB/RGBA 8-bit yang aman untuk setIcon", async () => {
+  equal(isSafeTrayPng(pngHeader(6)), true, "RGBA aman");
+  equal(isSafeTrayPng(pngHeader(2)), true, "RGB aman");
+  equal(isSafeTrayPng(pngHeader(3)), false, "indexed PNG bisa SIGBUS di macOS");
+  equal(isSafeTrayPng(pngHeader(6, 22, 22, 16)), false, "16-bit ditolak");
+  equal(isSafeTrayPng(new Uint8Array([1, 2, 3])), false);
+  equal(isSafeTrayPng(await Deno.readFile("icons/tray-template.png")), true);
+  equal(isSafeTrayPng(await Deno.readFile("icons/tray-dark.png")), true);
+  equal(isSafeTrayPng(await Deno.readFile("icons/lullaby-512.png")), true);
+});
+
+Deno.test("tray icon: window.ts menolak PNG yang tidak aman sebelum setIcon", () => {
+  const source = Deno.readTextFileSync(new URL("../src/desktop/window.ts", import.meta.url));
+  ok(source.includes("isSafeTrayPng"), "readFirstIcon harus memakai isSafeTrayPng");
+  ok(
+    source.includes('from "./tray-icon.ts"'),
+    "helper ikon tray di-import dari modul murni",
+  );
+});

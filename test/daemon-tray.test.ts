@@ -57,6 +57,21 @@ Deno.test("daemon: thin client di-spawn tanpa flag --daemon (BG-7)", () => {
     [...dev, "--daemon"].join(" "),
     "daemonSpawnArgs = thinClientSpawnArgs + --daemon (satu sumber entrypoint)",
   );
+
+  const hmr = daemon.thinClientSpawnArgs(
+    "/Users/me/Library/Caches/deno/laufey/webview/laufey_webview",
+    "file:///workspace/main.ts",
+    ["--runtime", "/tmp/lullaby.dylib"],
+  );
+  equal(hmr.join(" "), "--runtime /tmp/lullaby.dylib", "HMR wajib meneruskan --runtime dylib");
+  equal(
+    daemon.daemonSpawnArgs(
+      "/Users/me/Library/Caches/deno/laufey/webview/laufey_webview",
+      "file:///workspace/main.ts",
+      ["--runtime", "/tmp/lullaby.dylib"],
+    ).join(" "),
+    "--runtime /tmp/lullaby.dylib --daemon",
+  );
 });
 
 Deno.test("daemon: spawnDetachedThinClient tidak menambahkan --daemon (BG-7)", () => {
@@ -66,9 +81,9 @@ Deno.test("daemon: spawnDetachedThinClient tidak menambahkan --daemon (BG-7)", (
     "launcher thin client diekspor dari core/daemon.ts",
   );
   const start = source.indexOf("export function spawnDetachedThinClient");
-  const block = source.slice(start, start + 260);
+  const block = source.slice(start, start + 400);
   ok(
-    block.includes("thinClientSpawnArgs(Deno.execPath(), Deno.mainModule)"),
+    block.includes("thinClientSpawnArgs(Deno.execPath(), Deno.mainModule, Deno.args)"),
     "thin client memakai argumen yang sama dengan daemon minus --daemon",
   );
 });
@@ -176,20 +191,60 @@ Deno.test("daemon: klik tray membuka window dan spawn thin client tidak ganda (B
     "klik memakai aksi yang sama dengan item menu Show window",
   );
   ok(
+    createBlock.includes("if (sessionsPanel) return;"),
+    "setelah attachPanel, klik tray tidak boleh sekaligus men-spawn thin client",
+  );
+  ok(createBlock.includes("trayTooltip()"), "tooltip tray ikut jumlah run");
+  ok(
     createBlock.includes("setIconDark"),
     "ikon tray punya varian gelap (opsional, docs setIconDark)",
+  );
+  ok(
+    createBlock.includes("if (!daemonMode)"),
+    "daemon tidak memanggil setIcon: NSImage SIGBUS mematikan proses",
   );
 
   const openStart = windowSource.indexOf("function openThinClientWindow");
   ok(openStart > 0, "openThinClientWindow harus ada");
-  const openBlock = windowSource.slice(openStart, openStart + 1200);
+  const openBlock = windowSource.slice(openStart, openStart + 1600);
   ok(
     openBlock.includes("THIN_CLIENT_SPAWN_COOLDOWN_MS"),
     "klik tray beruntun tidak boleh men-spawn banyak thin client",
+  );
+  ok(
+    openBlock.includes("thinClientStillAlive"),
+    "selama thin client masih hidup, Show window tidak spawn proses baru",
   );
   ok(openBlock.includes("console.warn"), "klik yang diabaikan dicatat (daemon.log)");
   ok(
     openBlock.includes("lastThinClientSpawn = 0"),
     "spawn yang gagal mengizinkan percobaan berikutnya langsung",
+  );
+});
+
+Deno.test("daemon: ikon tray template ikut binary dan startup window disembunyikan", () => {
+  const denoJson = readSource("deno.json");
+  const windowSource = readSource("src/desktop/window.ts");
+  const mainSource = readSource("main.ts");
+  ok(denoJson.includes("--include ./icons"), "binary desktop wajib membawa folder icons/");
+  ok(windowSource.includes("icons/tray-template.png"), "ikon tray memakai template 22×22");
+  ok(windowSource.includes("packagedIconCandidates"), "ikon tray dicari juga di VFS binary");
+  ok(
+    windowSource.includes("export function hideDaemonStartupWindow"),
+    "daemon menyembunyikan startup window",
+  );
+  const hideStart = windowSource.indexOf("export function hideDaemonStartupWindow");
+  const hideBlock = windowSource.slice(hideStart, hideStart + 1200);
+  ok(
+    hideBlock.includes("event.preventDefault()"),
+    "close window daemon tidak boleh mematikan proses",
+  );
+  ok(
+    !hideBlock.includes("adoptStartupWindow()"),
+    "hide daemon tidak memakai navigate about:blank yang bisa menutup window terakhir",
+  );
+  ok(
+    mainSource.includes("hideDaemonStartupWindow()"),
+    "main.ts memanggil hide startup window di mode daemon",
   );
 });

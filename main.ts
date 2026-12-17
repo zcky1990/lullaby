@@ -8,6 +8,8 @@ import {
   spawnDetachedDaemon,
   spawnDetachedThinClient,
   startDaemonKeepAlive,
+  stopSpawnedDaemon,
+  waitForLiveInstance,
 } from "./src/core/daemon.ts";
 import {
   clearInstanceFile,
@@ -25,6 +27,8 @@ import {
   createSecondaryWindow,
   ensureDaemonTray,
   forceProcessExit,
+  hideDaemonStartupWindow,
+  isDesktopRuntime,
   requestAppClose,
   setDaemonMode,
   setInstanceOwner,
@@ -70,6 +74,9 @@ const SPAWN_DAEMON = parseSpawnDaemonFlag(Deno.args);
 
 if (DAEMON) {
   setDaemonMode(true);
+  // Docs tray-only: window startup implisit wajib di-hide, jangan dibiarkan
+  // terlihat dan jangan sampai diadopsi `attachPanel()`.
+  hideDaemonStartupWindow();
   // BG-7: tray daemon butuh cara membuka window, dan proses daemon tidak boleh
   // membuat window sendiri — launcher thin client disuntik dari sini (bukan
   // di-import di `desktop/window.ts`: itu menghapus tipe `Deno.BrowserWindow`
@@ -131,6 +138,40 @@ async function attachThinClient(info: InstanceInfo): Promise<never> {
 }
 
 /**
+ * Instance hidup: windowed → tampilkan window lama; daemon → thin client.
+ * Tidak pernah kembali ke pemanggil.
+ */
+async function joinLiveInstance(info: InstanceInfo): Promise<never> {
+  if (await requestOpenWindow(info)) {
+    console.log(`Lullaby sudah berjalan di proses ${info.pid}: window-nya ditampilkan.`);
+    Deno.exit(0);
+  }
+  return await attachThinClient(info);
+}
+
+/**
+ * Buka aplikasi desktop: spawn daemon detached, tunggu `/api/health`, lalu
+ * jadi thin client. Gagal spawn/siap → hentikan daemon yatim dan biarkan
+ * pemanggil start in-process (fallback).
+ */
+async function startDaemonForAppOpen(): Promise<InstanceInfo | null> {
+  const spawned = spawnDetachedDaemon();
+  if (spawned.pid === null) {
+    console.error(`Gagal memulai daemon otomatis: ${spawned.error ?? "unknown"}`);
+    return null;
+  }
+  console.log(`Lullaby daemon dimulai otomatis (pid ${spawned.pid}).`);
+  const ready = await waitForLiveInstance();
+  if (ready) return ready;
+  console.error("Daemon otomatis tidak merespons: start in-process.");
+  await stopSpawnedDaemon(spawned.pid);
+  const leftover = readInstanceFile();
+  if (leftover && !(await probeInstance(leftover))) clearInstanceFile();
+  else if (leftover && (await probeInstance(leftover))) return leftover;
+  return null;
+}
+
+/**
  * Single-instance (BG-3) + thin client (BG-5): instance lain mungkin masih
  * hidup — mis. window-nya baru saja disembunyikan ke tray, atau sebuah daemon
  * headless. Membuka server kedua berarti dua penulis SQLite ke `data.db` yang
@@ -145,16 +186,20 @@ if (existing) {
       console.log(`Lullaby daemon sudah berjalan di proses ${existing.pid}: keluar.`);
       Deno.exit(0);
     }
-    if (await requestOpenWindow(existing)) {
-      console.log(`Lullaby sudah berjalan di proses ${existing.pid}: window-nya ditampilkan.`);
-      Deno.exit(0);
-    }
-    // BG-5: instance hidup tanpa window (daemon) → jadilah thin client.
-    await attachThinClient(existing);
-    Deno.exit(0);
+    await joinLiveInstance(existing);
   }
   // Berkas basi (proses mati / port dipakai hal lain): hapus lalu start normal.
   clearInstanceFile();
+}
+
+/**
+ * Membuka aplikasi desktop men-spawn daemon otomatis. Proses ini lalu menjadi
+ * thin client: menutup window tidak mematikan server/run. `deno task start`
+ * (tanpa `Deno.BrowserWindow`) tetap in-process supaya UI tetap tersedia.
+ */
+if (!DAEMON && isDesktopRuntime()) {
+  const daemonInfo = await startDaemonForAppOpen();
+  if (daemonInfo) await joinLiveInstance(daemonInfo);
 }
 
 await bootstrap();

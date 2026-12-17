@@ -41,6 +41,9 @@ export const DAEMON_ENV = "LULLABY_DAEMON";
 export const DAEMON_KEEPALIVE_MS = 30_000;
 /** Berapa lama menunggu daemon benar-benar berhenti setelah shutdown. */
 export const INSTANCE_SHUTDOWN_WAIT_MS = 2500;
+/** Berapa lama UI menunggu daemon yang baru di-spawn sampai `/api/health` menjawab. */
+export const DAEMON_READY_WAIT_MS = 20_000;
+export const DAEMON_READY_POLL_MS = 120;
 /** Log daemon diputar (rename ke `.1`) setelah melewati batas ini. */
 export const MAX_DAEMON_LOG_BYTES = 2 * 1024 * 1024;
 
@@ -72,25 +75,42 @@ export function daemonRequested(args: readonly string[], env?: string | null): b
  * Argumen `Deno.Command` untuk **thin client**: proses window yang menempel ke
  * instance yang sudah hidup (BG-7, dipakai menu tray daemon "Show window").
  *
- * - Binary desktop (`Lullaby`, `lullaby.exe`): entrypoint tertanam di binary,
- *   jadi tanpa argumen (`[]`) — window terbuka seperti aplikasi biasa lalu
+ * - Binary desktop (`Lullaby`, `laufey_webview`): entrypoint tertanam, jadi
+ *   tanpa argumen (`[]`) — window terbuka seperti aplikasi biasa lalu
  *   menemukan daemon hidup dan menjadi thin client (`main.ts`).
+ * - `deno desktop --hmr`: `Deno.execPath()` adalah `laufey_webview` dan
+ *   `Deno.args` memuat `--runtime <dylib>`; argumen itu wajib diteruskan.
  * - Dev (`deno run main.ts`): `Deno.execPath()` adalah binary `deno`, sehingga
  *   skrip utama + izinnya harus disebut ulang.
  */
-export function thinClientSpawnArgs(execPath: string, mainModule: string): string[] {
+export function thinClientSpawnArgs(
+  execPath: string,
+  mainModule: string,
+  runtimeArgs: readonly string[] = [],
+): string[] {
   const base = execPath.split(/[\\/]/).pop() ?? execPath;
-  if (!/^deno(\.exe)?$/i.test(base)) return [];
-  const script = mainModule.startsWith("file:") ? fileURLToPath(mainModule) : mainModule;
-  return ["run", "-A", script];
+  if (/^deno(\.exe)?$/i.test(base)) {
+    const script = mainModule.startsWith("file:") ? fileURLToPath(mainModule) : mainModule;
+    return ["run", "-A", script];
+  }
+  // `deno desktop --hmr` menjalankan `laufey_webview --runtime <dylib>`. Spawn
+  // tanpa `--runtime` membuka runtime kosong, bukan window Lullaby.
+  const runtimeAt = runtimeArgs.findIndex((arg) => arg === "--runtime");
+  const dylib = runtimeAt >= 0 ? runtimeArgs[runtimeAt + 1] : undefined;
+  if (dylib && !dylib.startsWith("-")) return ["--runtime", dylib];
+  return [];
 }
 
 /**
  * Argumen `Deno.Command` untuk menjalankan daemon = argumen thin client +
  * `--daemon` (satu sumber, supaya keduanya tidak pernah berbeda soal entrypoint).
  */
-export function daemonSpawnArgs(execPath: string, mainModule: string): string[] {
-  return [...thinClientSpawnArgs(execPath, mainModule), DAEMON_FLAG];
+export function daemonSpawnArgs(
+  execPath: string,
+  mainModule: string,
+  runtimeArgs: readonly string[] = [],
+): string[] {
+  return [...thinClientSpawnArgs(execPath, mainModule, runtimeArgs), DAEMON_FLAG];
 }
 
 export interface DaemonSpawnResult {
@@ -145,7 +165,9 @@ function spawnDetached(args: string[]): DaemonSpawnResult {
  * sendiri ke `<appData>/daemon.log` lewat `installDaemonLog()`.
  */
 export function spawnDetachedDaemon(options: { args?: string[] } = {}): DaemonSpawnResult {
-  return spawnDetached(options.args ?? daemonSpawnArgs(Deno.execPath(), Deno.mainModule));
+  return spawnDetached(
+    options.args ?? daemonSpawnArgs(Deno.execPath(), Deno.mainModule, Deno.args),
+  );
 }
 
 /**
@@ -156,7 +178,9 @@ export function spawnDetachedDaemon(options: { args?: string[] } = {}): DaemonSp
  * proses terpisah yang menempel ke `http://127.0.0.1:<port>` milik daemon.
  */
 export function spawnDetachedThinClient(options: { args?: string[] } = {}): DaemonSpawnResult {
-  return spawnDetached(options.args ?? thinClientSpawnArgs(Deno.execPath(), Deno.mainModule));
+  return spawnDetached(
+    options.args ?? thinClientSpawnArgs(Deno.execPath(), Deno.mainModule, Deno.args),
+  );
 }
 
 function formatLogArg(value: unknown): string {
@@ -205,6 +229,60 @@ export function installDaemonLog(path = daemonLogPath()): boolean {
 /** URL loopback milik instance (dipakai thin client untuk memuat UI daemon). */
 export function instanceUrl(info: InstanceInfo): string {
   return `http://127.0.0.1:${info.port}/`;
+}
+
+/**
+ * Tunggu instance hidup setelah daemon di-spawn (`instance.json` + `/api/health`).
+ * Dipakai proses window saat membuka aplikasi: daemon dulu, baru thin client.
+ */
+export async function waitForLiveInstance(
+  timeoutMs = DAEMON_READY_WAIT_MS,
+  pollMs = DAEMON_READY_POLL_MS,
+): Promise<InstanceInfo | null> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const info = readInstanceFile();
+    if (info && (await probeInstance(info))) return info;
+    await new Promise((resolve) => setTimeout(resolve, pollMs));
+  }
+  const info = readInstanceFile();
+  if (info && (await probeInstance(info))) return info;
+  return null;
+}
+
+function spawnedProcessAlive(pid: number): boolean {
+  try {
+    Deno.kill(pid, "SIGCONT");
+    return true;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (/not found|ESRCH|no such process|tidak/i.test(message)) return false;
+    return true;
+  }
+}
+
+/**
+ * Hentikan daemon yang gagal siap supaya fallback in-process tidak menulis
+ * SQLite bersamaan. Best-effort: SIGTERM, lalu SIGKILL bila masih hidup.
+ */
+export async function stopSpawnedDaemon(pid: number | null): Promise<void> {
+  if (pid === null) return;
+  try {
+    Deno.kill(pid, "SIGTERM");
+  } catch {
+    // sudah mati / tidak bisa disinyal
+  }
+  const deadline = Date.now() + 1500;
+  while (Date.now() < deadline && spawnedProcessAlive(pid)) {
+    await new Promise((resolve) => setTimeout(resolve, 80));
+  }
+  if (spawnedProcessAlive(pid)) {
+    try {
+      Deno.kill(pid, "SIGKILL");
+    } catch {
+      // ignore
+    }
+  }
 }
 
 /**

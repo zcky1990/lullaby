@@ -691,7 +691,11 @@ export async function advance(run: Run): Promise<ChatResponse> {
       error: (error as Error).message,
       sessionId: run.sessionId,
     });
-    notifyRunFinished(run, { status: "error", error: (error as Error).message, sessionId: run.sessionId });
+    notifyRunFinished(run, {
+      status: "error",
+      error: (error as Error).message,
+      sessionId: run.sessionId,
+    });
     await persistChatRun(run, "interrupted");
     deleteRun(run.id);
     return { status: "error", error: (error as Error).message, sessionId: run.sessionId };
