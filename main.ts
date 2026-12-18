@@ -82,6 +82,7 @@ import { handleReportsRequest } from "./src/server/routes/reports.ts";
 import { handleTicketGraphRequest } from "./src/server/routes/ticket-graph.ts";
 import { handleTemplatesRequest } from "./src/server/templates.ts";
 import { handleTerminalRequest } from "./src/server/routes/terminal.ts";
+import { handleTestsRequest } from "./src/server/routes/tests.ts";
 import { handleRequest as handleCoreRequest } from "./src/server/router.ts";
 
 function envValue(name: string): string | null {
@@ -494,6 +495,9 @@ const server = Deno.serve(
     //
     // TRAY-WORKFLOWS (BG-10): `GET /api/tray/workflows` — daftar workflow per
     // project (beserta params) untuk popover panel tray di bawah ikon tray.
+    //
+    // TESTS (NEXT-14): `/api/projects/:id/tests[/run|/cancel]` — Test Explorer
+    // (deteksi runner workspace + jalankan/hentikan test, output lewat SSE).
     return (await handleTrayWorkflowsRequest(req)) ??
       (await handleTrayChatsRequest(req)) ??
       (await handleChatSessionRequest(req)) ??
@@ -503,6 +507,7 @@ const server = Deno.serve(
       (await handleProjectContextRequest(req)) ??
       (await handleDocStudioRequest(req)) ??
       (await handleTerminalRequest(req)) ??
+      (await handleTestsRequest(req)) ??
       (await handleAppTerminalRequest(req)) ??
       (await handleBackupRequest(req)) ??
       (await handleGitCommitMessageRequest(req)) ??

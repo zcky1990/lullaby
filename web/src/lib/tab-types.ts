@@ -26,7 +26,8 @@ export type TabKind =
   | "workflow-docs"
   | "api"
   | "cron"
-  | "cron-docs";
+  | "cron-docs"
+  | "tests";
 
 export interface EditorTab {
   id: string;

@@ -2,6 +2,7 @@ import { useEffect, type ComponentType } from "react";
 import {
   Clock,
   FileText,
+  FlaskConical,
   FolderTree,
   GitBranch,
   LayoutGrid,
@@ -40,6 +41,7 @@ export type Menu =
   | "workflow"
   | "api"
   | "cron"
+  | "tests"
   | "settings"
   | "global";
 
@@ -116,6 +118,15 @@ const ITEMS: {
     id: "cron",
     labelKey: "nav.cron",
     icon: Clock,
+    requiresProject: true,
+    requiresWorkspace: true,
+    group: "main",
+  },
+  {
+    // NEXT-14: tab Test Explorer (deteksi runner workspace + hasil per file).
+    id: "tests",
+    labelKey: "nav.tests",
+    icon: FlaskConical,
     requiresProject: true,
     requiresWorkspace: true,
     group: "main",

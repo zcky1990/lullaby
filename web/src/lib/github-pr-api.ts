@@ -3,9 +3,12 @@
  *
  * Server: `src/server/routes/github-pr.ts`
  * ```
- * POST /api/projects/:id/github/pull-request   → buat PR
+ * POST /api/projects/:id/github/pull-request          → buat PR
  * GET  /api/projects/:id/github/pull-request?number=12 → status + mergeable + checks
  * ```
+ * PR Inbox (NEXT-7) menambah: `GET /github/pulls`, `POST /github/pulls/:n/merge`,
+ * `POST /github/pulls/:n/checkout`, `GET /github/pulls/:n/comments`,
+ * `GET /github/pulls/:n/checks`.
  * Token GitHub diambil server dari integrasi project, jadi modul ini tidak
  * pernah memegang secret.
  */
@@ -107,5 +110,123 @@ export function listGithubPullRequests(
   const query = head ? `?head=${encodeURIComponent(head)}` : "";
   return requestJson<{ ok: true; pullRequests: GithubPullRequestInfo[] }>(
     `/api/projects/${encodeURIComponent(projectId)}/github/pull-request${query}`,
+  );
+}
+
+/* -------------------------------------------------------------------------- *
+ * NEXT-7 (`LOCAL-95E5B8`) — PR Inbox: daftar PR + CI, merge, checkout,
+ * komentar review, dan log check-run yang gagal.
+ * -------------------------------------------------------------------------- */
+
+export type GithubMergeMethod = "merge" | "squash" | "rebase";
+
+export interface GithubPullRequestRow extends GithubPullRequestInfo {
+  mergeable: boolean | null;
+  mergeableState: string;
+  checks: GithubChecksSummary;
+}
+
+export interface GithubReviewComment {
+  id: number;
+  kind: "review" | "issue";
+  author: string;
+  body: string;
+  path: string;
+  line: number | null;
+  diffHunk: string;
+  createdAt: string;
+  url: string;
+  inReplyTo: number | null;
+}
+
+export interface GithubCheckAnnotation {
+  path: string;
+  message: string;
+  title: string;
+  level: string;
+  line: number;
+}
+
+export interface GithubCheckRunDetail {
+  id: number;
+  name: string;
+  status: string;
+  conclusion: string;
+  url: string;
+  detailsUrl: string;
+  title: string;
+  summary: string;
+  text: string;
+  annotations: GithubCheckAnnotation[];
+}
+
+export function listGithubPullRequestInbox(
+  projectId: string,
+  options: { state?: "open" | "closed" | "all"; limit?: number; checks?: boolean } = {},
+): Promise<{ ok: true; pullRequests: GithubPullRequestRow[] }> {
+  const params = new URLSearchParams();
+  if (options.state) params.set("state", options.state);
+  if (options.limit) params.set("limit", String(options.limit));
+  if (options.checks === false) params.set("checks", "0");
+  const query = params.toString() ? `?${params}` : "";
+  return requestJson<{ ok: true; pullRequests: GithubPullRequestRow[] }>(
+    `/api/projects/${encodeURIComponent(projectId)}/github/pulls${query}`,
+  );
+}
+
+export function mergeGithubPullRequest(
+  projectId: string,
+  number: number,
+  payload: { method?: GithubMergeMethod; commitTitle?: string; commitMessage?: string } = {},
+): Promise<{ ok: true; merge: { merged: boolean; message: string; sha: string } }> {
+  return requestJson<{ ok: true; merge: { merged: boolean; message: string; sha: string } }>(
+    `/api/projects/${encodeURIComponent(projectId)}/github/pulls/${number}/merge`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export function checkoutGithubPullRequest(
+  projectId: string,
+  number: number,
+): Promise<{ ok: true; branch: string; output: string }> {
+  return requestJson<{ ok: true; branch: string; output: string }>(
+    `/api/projects/${encodeURIComponent(projectId)}/github/pulls/${number}/checkout`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    },
+  );
+}
+
+export function fetchGithubPullRequestComments(
+  projectId: string,
+  number: number,
+): Promise<{ ok: true; comments: GithubReviewComment[] }> {
+  return requestJson<{ ok: true; comments: GithubReviewComment[] }>(
+    `/api/projects/${encodeURIComponent(projectId)}/github/pulls/${number}/comments`,
+  );
+}
+
+export function fetchGithubFailedChecks(
+  projectId: string,
+  number: number,
+): Promise<{
+  ok: true;
+  checks: GithubChecksSummary;
+  mergeable: boolean | null;
+  failed: GithubCheckRunDetail[];
+}> {
+  return requestJson<{
+    ok: true;
+    checks: GithubChecksSummary;
+    mergeable: boolean | null;
+    failed: GithubCheckRunDetail[];
+  }>(
+    `/api/projects/${encodeURIComponent(projectId)}/github/pulls/${number}/checks`,
   );
 }

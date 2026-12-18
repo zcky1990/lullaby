@@ -73,6 +73,8 @@ import { useTheme } from "@/components/ThemeProvider";
 import { CronDocsTab } from "@/components/CronDocsTab";
 import { CronPanel } from "@/components/CronPanel";
 import { CronTab } from "@/components/CronTab";
+// NEXT-14: panel Test Explorer (lazy di dalam wrapper-nya sendiri).
+import { TestsPanel } from "@/components/TestsPanel";
 import { WorkflowDocsTab } from "@/components/WorkflowDocsTab";
 import { WorkflowPanel } from "@/components/WorkflowPanel";
 import { RightRail } from "@/components/RightRail";
@@ -1066,6 +1068,7 @@ export default function App() {
     else if (next === "find") setMenu("find");
     else if (next === "workflow") openSingleton("workflow", "Workflows");
     else if (next === "cron") openSingleton("cron", "Cron");
+    else if (next === "tests") openSingleton("tests", "Tests");
     else if (next === "settings") openSingleton("settings", "Project Settings");
     else setMenu(next);
   };
@@ -1361,6 +1364,8 @@ export default function App() {
         return <WorkflowDocsTab />;
       case "cron-docs":
         return <CronDocsTab />;
+      case "tests":
+        return <TestsPanel projectId={currentId} />;
       case "cron":
         return (
           <CronTab

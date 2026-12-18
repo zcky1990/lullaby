@@ -1015,7 +1015,12 @@ export function ChatSidebar({
           return;
         }
 
-        const content = buildAutoBuildPrompt(detail);
+        const content = detail.prompt?.trim() ||
+          buildAutoBuildPrompt({
+            key: detail.key,
+            summary: detail.summary,
+            description: detail.description,
+          });
         setMode("build");
         lastModeRef.current = "build";
         try {

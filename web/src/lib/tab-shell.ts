@@ -13,6 +13,7 @@ import {
   Eye,
   File as FileIcon,
   FileText,
+  FlaskConical,
   GitBranch,
   GitCompare,
   LayoutGrid,
@@ -40,6 +41,8 @@ const FRAMED_KINDS: readonly TabKind[] = [
   "api",
   "cron",
   "cron-docs",
+  // NEXT-14: panel Tests mengatur scroll daftar hasilnya sendiri.
+  "tests",
 ];
 
 /**
@@ -77,6 +80,7 @@ const TAB_ICONS: Record<TabKind, TabIcon> = {
   api: CurlIcon,
   cron: Clock,
   "cron-docs": BookOpen,
+  tests: FlaskConical,
 };
 
 /** Ikon tab; fallback ke ikon file bila jenis baru belum terdaftar. */

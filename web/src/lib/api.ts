@@ -147,6 +147,47 @@ export interface GitFileViewResponse {
   untracked: boolean;
 }
 
+/**
+ * NEXT-14 (LOCAL-94755A): Test Explorer — runner terdeteksi + state run
+ * terakhir. Parsing output tetap di klien (`lib/tests-parse.ts`).
+ */
+export interface TestRunnerInfo {
+  id: string;
+  kind: string;
+  label: string;
+  /** Direktori relatif workspace tempat runner dijalankan ("" = root). */
+  cwd: string;
+  manifest: string;
+  task?: string;
+  script?: string;
+}
+
+export type TestRunStatus = "running" | "passed" | "failed" | "canceled" | "error";
+
+export interface TestRunState {
+  id: string;
+  projectId: string;
+  runnerId: string;
+  runnerLabel: string;
+  kind: string;
+  command: string;
+  files: string[];
+  status: TestRunStatus;
+  exitCode: number | null;
+  startedAt: string;
+  finishedAt?: string;
+  durationMs: number;
+  output: string;
+  error?: string;
+}
+
+export interface TestsStateResponse {
+  workspace: string;
+  runners: TestRunnerInfo[];
+  run: TestRunState | null;
+  running: boolean;
+}
+
 export type WorkflowRunStatus =
   | "running"
   | "success"
@@ -1438,6 +1479,19 @@ export const api = {
     request<{ settings: LspSettings }>("/api/settings/lsp", jsonInit("PUT", payload)),
   probeLspServer: (command: string) =>
     request<LspProbeResult>("/api/settings/lsp/probe", jsonInit("POST", { command })),
+  // NEXT-14: Test Explorer — deteksi runner + jalankan/hentikan test.
+  testsState: (projectId: string) =>
+    request<TestsStateResponse>(`/api/projects/${projectId}/tests`),
+  runTests: (projectId: string, payload: { runnerId?: string; files?: string[] }) =>
+    request<{ run: TestRunState; runners: TestRunnerInfo[] }>(
+      `/api/projects/${projectId}/tests/run`,
+      jsonInit("POST", payload, { timeoutMs: 20_000 }),
+    ),
+  cancelTests: (projectId: string) =>
+    request<{ ok: boolean; cancelled: boolean }>(
+      `/api/projects/${projectId}/tests/cancel`,
+      jsonInit("POST", {}, { timeoutMs: 15_000 }),
+    ),
   runAutoskills: (projectId: string, payload: { dryRun?: boolean } = {}) =>
     request<{
       ok: boolean;

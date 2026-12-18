@@ -21,6 +21,7 @@ import { settingsAdvanced } from "./settingsAdvanced";
 import { settingsLlmCatalog } from "./settingsLlmCatalog";
 import { templates } from "./templates";
 import { terminal } from "./terminal";
+import { tests } from "./tests";
 import { tickets } from "./tickets";
 import { workflow } from "./workflow";
 
@@ -43,6 +44,7 @@ export const en: MessageDict = {
   ...settingsAdvanced,
   ...settingsLlmCatalog,
   ...terminal,
+  ...tests,
   ...tickets,
   ...workflow,
   ...api,

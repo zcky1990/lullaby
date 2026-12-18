@@ -12,10 +12,20 @@ import {
 import {
   createPullRequest,
   getPullRequest,
+  getPullRequestChecksReport,
   type GithubFailure,
+  type GithubMergeMethod,
+  listPullRequestComments,
   listPullRequests,
+  listPullRequestsWithChecks,
+  mergePullRequest,
 } from "../../integrations/github.ts";
-import { checkGitRepository, getStatus } from "../../integrations/git.ts";
+import {
+  checkGitRepository,
+  checkoutBranch,
+  fetchRemote,
+  getStatus,
+} from "../../integrations/git.ts";
 import { collectCodeReviewContext } from "../code-review.ts";
 import { complete } from "../chat/llm.ts";
 import type { ChatTurn } from "../chat/types.ts";
@@ -45,8 +55,49 @@ import { isAuthorized, json, maskConfigSecrets, readJson, record } from "../http
  */
 const PR_PATTERN = /^\/api\/projects\/([^/]+)\/github\/pull-request$/;
 
+/**
+ * NEXT-7 (`LOCAL-95E5B8`) — PR Inbox: daftar PR, merge, checkout, komentar
+ * review, dan log check-run yang gagal.
+ *
+ * ```
+ * GET  /api/projects/:id/github/pulls?state=open&limit=10&checks=1
+ * POST /api/projects/:id/github/pulls/12/merge     body { method }
+ * POST /api/projects/:id/github/pulls/12/checkout
+ * GET  /api/projects/:id/github/pulls/12/comments
+ * GET  /api/projects/:id/github/pulls/12/checks
+ * ```
+ */
+const PR_INBOX_PATTERN = /^\/api\/projects\/([^/]+)\/github\/pulls(?:|\/(\d+)\/([a-z]+))$/;
+const PR_INBOX_ACTIONS = new Set(["merge", "checkout", "comments", "checks"]);
+
 const MAX_DIFF_CHARS = 12_000;
 const MAX_BODY_CHARS = 20_000;
+
+const MergePullRequestRouteInput = z.object({
+  method: z.enum(["merge", "squash", "rebase"]).optional(),
+  commitTitle: z.string().trim().max(200).optional(),
+  commitMessage: z.string().max(10_000).optional(),
+  sha: z.string().trim().max(80).optional(),
+});
+
+/** Branch PR di-checkout ke workspace project (fetch best-effort dulu). */
+async function checkoutPullRequestBranch(
+  project: ProjectRow,
+  branch: string,
+): Promise<{ ok: true; branch: string; output: string } | { ok: false; error: string }> {
+  const workspace = project.workspace_path?.trim();
+  if (!workspace) return { ok: false, error: "Workspace project belum diatur." };
+  const check = await checkGitRepository(workspace);
+  if (!check.ok) return { ok: false, error: check.error ?? "Workspace bukan git repository." };
+
+  try {
+    await fetchRemote(check.cwd).catch(() => "");
+    await checkoutBranch(check.cwd, branch);
+  } catch (error) {
+    return { ok: false, error: (error as Error).message };
+  }
+  return { ok: true, branch, output: `Checkout ${branch}.` };
+}
 
 const CreatePullRequestRouteInput = z.object({
   title: z.string().trim().max(200).optional(),
@@ -220,8 +271,118 @@ async function attachPullRequestToTicket(
   return { id: ticket.id, key, updated: true };
 }
 
+/** Handler PR Inbox (NEXT-7); `null` bila path bukan milik modul ini. */
+async function handlePrInbox(req: Request, url: URL): Promise<Response | null> {
+  const match = PR_INBOX_PATTERN.exec(url.pathname);
+  if (!match) return null;
+
+  const method = req.method.toUpperCase();
+  if (!isAuthorized(req)) return json({ error: "unauthorized" }, 401);
+
+  const projectId = decodeURIComponent(match[1]);
+  const numberRaw = match[2];
+  const action = match[3] ?? "";
+  if (action && !PR_INBOX_ACTIONS.has(action)) return null;
+
+  if (!numberRaw) {
+    if (method !== "GET") return json({ error: "method_not_allowed" }, 405);
+    const ctx = await resolveContext(projectId);
+    if (ctx instanceof Response) return ctx;
+    const state = url.searchParams.get("state");
+    const limitRaw = Number(url.searchParams.get("limit") ?? 10);
+    try {
+      const list = await listPullRequestsWithChecks(ctx.cfg, {
+        state: state === "closed" || state === "all" ? state : "open",
+        limit: Number.isFinite(limitRaw) ? limitRaw : 10,
+        checks: url.searchParams.get("checks") !== "0",
+        head: url.searchParams.get("head") ?? undefined,
+      });
+      if (!list.ok) return upstreamFailure(list);
+      return json({ ok: true, pullRequests: list.data });
+    } catch (error) {
+      return json({ error: (error as Error).message }, 400);
+    }
+  }
+
+  const number = Number(numberRaw);
+  if (!Number.isInteger(number) || number <= 0) {
+    return json({ error: "Nomor PR tidak valid." }, 400);
+  }
+
+  if (action === "comments") {
+    if (method !== "GET") return json({ error: "method_not_allowed" }, 405);
+    const ctx = await resolveContext(projectId);
+    if (ctx instanceof Response) return ctx;
+    try {
+      const comments = await listPullRequestComments(ctx.cfg, number);
+      if (!comments.ok) return upstreamFailure(comments);
+      return json({ ok: true, comments: comments.data });
+    } catch (error) {
+      return json({ error: (error as Error).message }, 400);
+    }
+  }
+
+  if (action === "checks") {
+    if (method !== "GET") return json({ error: "method_not_allowed" }, 405);
+    const ctx = await resolveContext(projectId);
+    if (ctx instanceof Response) return ctx;
+    try {
+      const report = await getPullRequestChecksReport(ctx.cfg, number);
+      if (!report.ok) return upstreamFailure(report);
+      return json({ ok: true, ...report.data });
+    } catch (error) {
+      return json({ error: (error as Error).message }, 400);
+    }
+  }
+
+  if (method !== "POST") return json({ error: "method_not_allowed" }, 405);
+  const ctx = await resolveContext(projectId);
+  if (ctx instanceof Response) return ctx;
+
+  if (action === "merge") {
+    const parsed = MergePullRequestRouteInput.safeParse(await readJson(req));
+    if (!parsed.success) {
+      return json({ error: "invalid_input", issues: parsed.error.issues }, 400);
+    }
+    try {
+      const merged = await mergePullRequest(ctx.cfg, number, {
+        method: parsed.data.method as GithubMergeMethod | undefined,
+        commitTitle: parsed.data.commitTitle,
+        commitMessage: parsed.data.commitMessage,
+        sha: parsed.data.sha,
+      });
+      if (!merged.ok) return upstreamFailure(merged);
+      await record("github.pr_merged", {
+        projectId,
+        number,
+        method: parsed.data.method ?? "merge",
+        merged: merged.data.merged,
+      });
+      return json({ ok: true, merge: merged.data });
+    } catch (error) {
+      return json({ error: (error as Error).message }, 400);
+    }
+  }
+
+  // action === "checkout": butuh branch head PR dari detail GitHub.
+  try {
+    const detail = await getPullRequest(ctx.cfg, number, { checks: false });
+    if (!detail.ok) return upstreamFailure(detail);
+    const branch = detail.data.head.trim();
+    if (!branch) return json({ error: "Branch head PR tidak diketahui." }, 400);
+    const result = await checkoutPullRequestBranch(ctx.project, branch);
+    if (!result.ok) return json({ error: result.error }, 400);
+    await record("github.pr_checked_out", { projectId, number, branch });
+    return json({ ok: true, branch: result.branch, output: result.output });
+  } catch (error) {
+    return json({ error: (error as Error).message }, 400);
+  }
+}
+
 export async function handleGithubPrRequest(req: Request): Promise<Response | null> {
   const url = new URL(req.url);
+  const inbox = await handlePrInbox(req, url);
+  if (inbox) return inbox;
   const match = PR_PATTERN.exec(url.pathname);
   if (!match) return null;
 

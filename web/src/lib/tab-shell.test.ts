@@ -23,6 +23,8 @@ const ALL_KINDS: TabKind[] = [
   "api",
   "cron",
   "cron-docs",
+  // NEXT-14: tab Test Explorer (panel Tests).
+  "tests",
 ];
 
 describe("ikon tab", () => {

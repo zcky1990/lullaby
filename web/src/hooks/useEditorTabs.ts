@@ -48,6 +48,8 @@ export const PANEL_FOR_KIND: Record<TabKind, Menu> = {
   cron: "cron",
   "cron-docs": "cron",
   api: "api",
+  // NEXT-14: tab Test Explorer (deteksi runner + hasil per file).
+  tests: "tests",
 };
 
 /**

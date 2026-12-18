@@ -117,7 +117,7 @@ Kesimpulan singkat: **belum setara VS Code.** Yang sudah dekat adalah editing in
 | Kapabilitas VS Code                            | Status                                        |
 | ---------------------------------------------- | --------------------------------------------- |
 | Debugger (DAP), breakpoints, watch, call stack | **Belum**                                     |
-| Test explorer                                  | **Belum**                                     |
+| Test explorer                                  | **Ada (NEXT-14)**: tab Tests + deteksi runner (deno/vitest/jest/pytest/go/cargo), hasil per file, tombol **Fix with AI** — `docs/features/tests.md` |
 | Extension host / marketplace                   | **Belum**                                     |
 | Settings sync (akun)                           | **Belum** (backup global lokal ada)           |
 | Tema ekstensi/marketplace                      | **Sebagian** (preset tema + gaya ikon bawaan) |
@@ -133,6 +133,7 @@ Kesimpulan singkat: **belum setara VS Code.** Yang sudah dekat adalah editing in
 | P0        | ~~Replace di seluruh workspace~~ → **selesai (VSX-6)**                                               | Panel Find: replace per file + replace all, jumlah dilaporkan                                                      |
 | P1        | ~~Explorer: multi-select, drag move, reveal active, collapse all~~ → **selesai (VSX-7)**             | Ergonomi pohon file — `explorer-selection.ts` + tombol header/menu kanan                                           |
 | P1        | ~~Monaco diff side-by-side + git gutter~~ → **selesai (VSX-8)**                                      | Tab Git pakai diff editor dua kolom + gutter baris berubah di editor; inline blame & stage per baris masih terbuka |
+| P1        | ~~Test explorer + "Fix failed test with AI"~~ → **selesai (NEXT-14)**                                | Tab Tests: deteksi runner, hasil per file, output SSE, tombol Fix with AI                                          |
 | P1        | Keybinding editor                                                                                    | Shortcut sekarang tidak bisa diubah                                                                                |
 | P2        | Breadcrumbs, outline, call hierarchy, semantic tokens, code lens                                     | Kedalaman IDE                                                                                                      |
 | P2        | Split terminal, run configuration/task                                                               | Alur build                                                                                                         |
@@ -162,7 +163,9 @@ gutter, dekorasi Monaco, guard lazy diff editor), `web/src/lib/monaco-editor-opt
 `web/src/lib/problems-panel-lazy.test.ts` (VSX-2), `web/src/lib/file-reload.test.ts` (VSX-3),
 `web/src/lib/explorer-refresh.test.ts` (auto-refresh Explorer),
 `web/src/lib/explorer-selection.test.ts` (VSX-7: range selection, drop target valid, reveal,
-langganan `workspace.fs` tetap satu).
+langganan `workspace.fs` tetap satu), `web/src/lib/tests-parse.test.ts` +
+`web/src/lib/tests-panel-lazy.test.ts` + `test/tests-runner.test.ts` (NEXT-14: parser output test,
+guard lazy panel Tests, deteksi runner workspace).
 
 ## Terkait
 
@@ -171,5 +174,6 @@ langganan `workspace.fs` tetap satu).
 - Pencarian: [search.md](search.md)
 - LSP: [lsp.md](lsp.md)
 - Problems panel: [problems.md](problems.md)
+- Test Explorer + "Fix with AI": [tests.md](tests.md)
 - Format on save: [format-on-save.md](format-on-save.md)
 - Diff dua kolom + gutter git: [git-diff.md](git-diff.md)

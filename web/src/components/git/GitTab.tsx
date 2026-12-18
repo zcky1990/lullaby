@@ -10,6 +10,7 @@ import {
   GitBranchPlus,
   GitCommitHorizontal,
   GitMerge,
+  GitPullRequest,
   History,
   Minus,
   RefreshCw,
@@ -22,6 +23,8 @@ import { GitDiffPane } from "@/components/git/GitDiffPane";
 import { GitFileSection } from "@/components/git/GitFileSection";
 // PROD-4: tombol "Buat PR" (dialog + panggilan integrasi GitHub project).
 import { GitPrButton } from "@/components/git/GitPrButton";
+// NEXT-7: PR Inbox — daftar PR, komentar review, merge, dan auto-fix CI.
+import { GitPrInbox } from "@/components/git/GitPrInbox";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -68,7 +71,7 @@ export interface GitTabProps {
   onCommit: (message: string) => Promise<void>;
 }
 
-type View = "changes" | "history";
+type View = "changes" | "history" | "prs";
 
 const SPLIT_KEY = "rnd.gitSplit:v1";
 const MIN_LEFT = 240;
@@ -527,6 +530,16 @@ export function GitTab({
             <History />
             {t("git.tab.history")}
           </Button>
+          <Button
+            size="sm"
+            variant={view === "prs" ? "secondary" : "ghost"}
+            className="h-7"
+            onClick={() => setView("prs")}
+            data-icon="inline-start"
+          >
+            <GitPullRequest />
+            {t("git.pr.inbox.tab")}
+          </Button>
         </div>
         <Button
           size="sm"
@@ -687,6 +700,13 @@ export function GitTab({
         </DialogContent>
       </Dialog>
 
+      {view === "prs" ? (
+        <GitPrInbox
+          projectId={projectId}
+          currentBranch={status?.branch}
+          onCheckedOut={onRefresh}
+        />
+      ) : (
       <div
         ref={splitRef}
         className={cn("flex min-h-0 flex-1", resizing && "select-none")}
@@ -922,6 +942,7 @@ export function GitTab({
           )}
         </div>
       </div>
+      )}
     </div>
   );
 }
