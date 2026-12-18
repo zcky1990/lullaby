@@ -79,6 +79,12 @@ export interface WorkflowStep {
   routeGate?: { routerId: string };
 }
 
+/**
+ * NEXT-11: cara workflow dipicu. `manual` = tombol Run di UI/API, `webhook` =
+ * `POST /api/hooks/workflows/:projectId/:slug` (butuh secret per workflow).
+ */
+export type WorkflowTrigger = "manual" | "webhook";
+
 export interface WorkflowSchedule {
   cron: string;
   enabled: boolean;
@@ -95,6 +101,8 @@ export interface WorkflowDefinition {
   name: string;
   description?: string;
   type?: string;
+  /** `webhook` membuka `POST /api/hooks/workflows/:projectId/:slug`. */
+  trigger?: WorkflowTrigger;
   params: WorkflowParam[];
   env: Record<string, string>;
   workingDir?: string;
@@ -124,6 +132,7 @@ export interface WorkflowSummary {
   source: "workspace" | "app";
   updatedAt?: string;
   stepCount: number;
+  trigger?: WorkflowTrigger;
   schedule?: WorkflowScheduleInfo;
   error?: string;
 }

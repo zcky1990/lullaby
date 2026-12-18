@@ -134,6 +134,7 @@ export function WorkflowPanel({
                   ? ` · cron${workflow.schedule.enabled ? "" : t("workflow.panel.cronOff")}`
                   : ""}
                 {(workflow.schedule?.events.length ?? 0) > 0 ? " · event" : ""}
+                {workflow.trigger === "webhook" ? " · webhook" : ""}
                 {workflow.error ? " · YAML error" : ""}
               </span>
             </button>

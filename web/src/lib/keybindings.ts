@@ -412,6 +412,18 @@ export function readStoredKeybindingOverrides(): KeybindingOverrides {
 let overrides: KeybindingOverrides = readStoredKeybindingOverrides();
 const listeners = new Set<() => void>();
 
+/**
+ * Saat halaman Global Settings → Keybindings sedang merekam chord baru, listener
+ * global harus diam: ia dipasang lebih dulu di `window` (capture) dan memanggil
+ * `stopImmediatePropagation()`, sehingga tanpa flag ini event tidak pernah tiba
+ * di perekam — chord yang sudah terpakai jadi tidak bisa direkam.
+ */
+let captureSuspended = false;
+
+export function setKeybindingCaptureSuspended(suspended: boolean): void {
+  captureSuspended = suspended;
+}
+
 export function getKeybindingOverrides(): KeybindingOverrides {
   return overrides;
 }
@@ -513,6 +525,7 @@ export async function loadKeybindingOverrides(): Promise<KeybindingOverrides> {
 /** Dipakai test: kembalikan store ke default tanpa menyentuh server. */
 export function resetKeybindingsForTest(values: KeybindingOverrides = {}): void {
   overrides = values;
+  captureSuspended = false;
   for (const listener of [...listeners]) listener();
 }
 
@@ -571,6 +584,7 @@ export function installKeybindings(options: InstallKeybindingsOptions = {}): () 
   const run = options.run ?? ((id: string) => runCommand(id));
   const target = options.target ?? window;
   const handler = (event: KeyboardEvent) => {
+    if (captureSuspended) return;
     if (event.repeat || event.isComposing) return;
     const chord = chordFromEvent(event);
     if (!chord) return;

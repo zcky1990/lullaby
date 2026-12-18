@@ -31,6 +31,7 @@ Section nav di aside (`GlobalSettingsPanel`):
 | Automation          | Auto-build To Do → In Progress — [automation.md](../automation.md)               |
 | Notifications       | Daftar channel webhook; dipakai step `action: notification` — [notifications.md](notifications.md) |
 | Terminal            | Default shell (`zsh` / `bash`) untuk session baru                                |
+| Keybindings         | Registry pintasan global: ubah, reset, lepas (unbind), peringatan konflik — [command-palette.md](command-palette.md) |
 | About               | Info aplikasi                                                                    |
 
 ## LLM Providers (zero-config)

@@ -30,6 +30,7 @@ import {
   resolveCommandChord,
   sanitizeKeybindingOverrides,
   serializeChord,
+  setKeybindingCaptureSuspended,
   setKeybindingOverride,
   type Chord,
 } from "@/lib/keybindings";
@@ -286,6 +287,32 @@ describe("installKeybindings", () => {
       new KeyboardEvent("keydown", { key: "s", metaKey: true, altKey: true, cancelable: true }),
     );
     expect(run).toHaveBeenCalledWith("file.save");
+    uninstall();
+  });
+
+  it("diam saat perekam keybinding sedang aktif (Global Settings → Keybindings)", () => {
+    const run = vi.fn();
+    registerCommandHandler("palette.open", run);
+    const uninstall = installKeybindings({ run: (id) => run(id) });
+    // Perekam dipasang setelah listener global; kalau event ditelan di sini,
+    // chord yang sudah terpakai tidak akan pernah terekam.
+    const recorder = vi.fn();
+    window.addEventListener("keydown", recorder, { capture: true });
+    setKeybindingCaptureSuspended(true);
+
+    const event = new KeyboardEvent("keydown", {
+      key: "p",
+      metaKey: true,
+      shiftKey: true,
+      cancelable: true,
+    });
+    window.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+    expect(run).not.toHaveBeenCalled();
+    expect(recorder).toHaveBeenCalledTimes(1);
+
+    window.removeEventListener("keydown", recorder, { capture: true });
+    setKeybindingCaptureSuspended(false);
     uninstall();
   });
 

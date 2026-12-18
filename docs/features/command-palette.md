@@ -64,7 +64,10 @@ workflow, mulai chat dengan role/skill.
 - `findKeybindingConflicts()` mengelompokkan chord yang dipakai lebih dari satu command; halaman
   Keybindings menampilkan banner peringatan + penanda di baris yang bentrok.
 - Halaman Keybindings: `Ubah` masuk mode rekam (`Esc` batal, `Backspace` melepas), `Reset` per
-  baris, dan `Reset semua`.
+  baris, dan `Reset semua`. Selagi merekam, listener global di-`suspend`
+  (`setKeybindingCaptureSuspended(true)`) — tanpa itu listener yang terpasang lebih dulu di
+  `window` capture menelan event lewat `stopImmediatePropagation()` dan chord yang sudah terpakai
+  tidak bisa direkam.
 
 ## Test
 

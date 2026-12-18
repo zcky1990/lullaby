@@ -44,8 +44,10 @@ import {
   type WorkflowRunStep,
   type WorkflowRunSummary,
   type WorkflowSummary,
+  type WorkflowWebhookInfo,
 } from "@/lib/api";
 import { formatApiError } from "@/lib/api-error";
+import { copyText } from "@/lib/clipboard";
 import { useI18n } from "@/lib/i18n";
 import {
   runBadgeVariant,
@@ -114,6 +116,11 @@ export function WorkflowTab({
   const [paramsOpen, setParamsOpen] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const [scheduleBusy, setScheduleBusy] = useState(false);
+  // NEXT-11: URL webhook + tombol rotate secret (token tampil sekali).
+  const [webhook, setWebhook] = useState<WorkflowWebhookInfo | null>(null);
+  const [webhookToken, setWebhookToken] = useState<string | null>(null);
+  const [webhookBusy, setWebhookBusy] = useState(false);
+  const [webhookCopied, setWebhookCopied] = useState(false);
 
   const refreshRuns = useCallback(async () => {
     if (!projectId || !slug) return;
@@ -182,6 +189,52 @@ export function WorkflowTab({
   useEffect(() => {
     void load();
   }, [projectId, slug]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const webhookEnabled = definition?.trigger === "webhook";
+
+  useEffect(() => {
+    setWebhookToken(null);
+    setWebhookCopied(false);
+    if (!projectId || !slug || !webhookEnabled) {
+      setWebhook(null);
+      return;
+    }
+    let cancelled = false;
+    void api.getWorkflowWebhook(projectId, slug)
+      .then((res) => {
+        if (!cancelled) setWebhook(res.webhook ?? null);
+      })
+      .catch(() => {
+        if (!cancelled) setWebhook(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId, slug, webhookEnabled]);
+
+  const rotateWebhookSecret = async () => {
+    if (!projectId || !slug || webhookBusy) return;
+    setWebhookBusy(true);
+    setError(undefined);
+    try {
+      const res = await api.rotateWorkflowWebhookSecret(projectId, slug);
+      setWebhook(res.webhook);
+      setWebhookToken(res.token);
+      setWebhookCopied(false);
+    } catch (e) {
+      setError(formatApiError(e));
+    } finally {
+      setWebhookBusy(false);
+    }
+  };
+
+  const copyWebhookUrl = async () => {
+    if (!webhook?.url) return;
+    const ok = await copyText(webhook.url);
+    if (!ok) return;
+    setWebhookCopied(true);
+    setTimeout(() => setWebhookCopied(false), 1500);
+  };
 
   const selectedRun = runs.find((run) => run.id === selectedRunId) ?? null;
   const onSavedRef = useRef(onSaved);
@@ -583,6 +636,62 @@ export function WorkflowTab({
           <p className="border-b px-3 py-2 text-xs text-destructive">
             {t("workflow.tab.yamlError", { error: summary.error })}
           </p>
+        )
+        : null}
+
+      {webhookEnabled
+        ? (
+          <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2 text-[11px]">
+            <span className="font-semibold tracking-wide text-muted-foreground uppercase">
+              {t("workflow.webhook.title")}
+            </span>
+            {webhook?.url
+              ? (
+                <>
+                  <code
+                    className="max-w-[320px] truncate font-mono text-muted-foreground"
+                    title={webhook.url}
+                  >
+                    {webhook.url}
+                  </code>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-6 px-2 text-[11px]"
+                    onClick={() => void copyWebhookUrl()}
+                  >
+                    {webhookCopied
+                      ? t("workflow.webhook.copied")
+                      : t("workflow.webhook.copy")}
+                  </Button>
+                </>
+              )
+              : (
+                <span className="text-muted-foreground">
+                  {t("workflow.webhook.loading")}
+                </span>
+              )}
+            <Button
+              size="sm"
+              variant="outline"
+              className="ml-auto h-6 px-2 text-[11px]"
+              onClick={() => void rotateWebhookSecret()}
+              disabled={webhookBusy}
+              title={t("workflow.webhook.rotateTitle")}
+            >
+              {webhookBusy ? <Spinner /> : t("workflow.webhook.rotate")}
+            </Button>
+            {webhookToken
+              ? (
+                <code
+                  className="w-full truncate font-mono text-[10px] text-muted-foreground"
+                  title={webhookToken}
+                >
+                  {t("workflow.webhook.tokenHint")} {webhookToken}
+                </code>
+              )
+              : null}
+          </div>
         )
         : null}
 

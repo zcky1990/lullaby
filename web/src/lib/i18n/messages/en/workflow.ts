@@ -91,4 +91,22 @@ export const workflow: MessageDict = {
   "workflow.cron.openWorkflowAria": "Open workflow {name}",
   "workflow.cron.next": "next: {value}",
   "workflow.cron.last": "last: {value}",
+
+  // WorkflowTemplateGallery (NEXT-11)
+  "workflow.gallery.title": "New workflow",
+  "workflow.gallery.description":
+    "Pick a ready-made template. You can preview the YAML before creating it, and one click creates the workflow.",
+  "workflow.gallery.preview": "YAML preview",
+  "workflow.gallery.blank": "Blank workflow",
+  "workflow.gallery.create": "Create workflow",
+  "workflow.gallery.cancel": "Cancel",
+
+  // WorkflowTab — webhook (NEXT-11)
+  "workflow.webhook.title": "Webhook",
+  "workflow.webhook.copy": "Copy URL",
+  "workflow.webhook.copied": "Copied",
+  "workflow.webhook.loading": "Loading webhook URL…",
+  "workflow.webhook.rotate": "Rotate secret",
+  "workflow.webhook.rotateTitle": "Generate a new token (the old token stops working)",
+  "workflow.webhook.tokenHint": "New token (shown once):",
 };

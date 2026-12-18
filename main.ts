@@ -85,6 +85,7 @@ import { handleWorktreeRequest } from "./src/server/routes/worktrees.ts";
 import { handleTemplatesRequest } from "./src/server/templates.ts";
 import { handleTerminalRequest } from "./src/server/routes/terminal.ts";
 import { handleTestsRequest } from "./src/server/routes/tests.ts";
+import { handleWorkflowHookRequest } from "./src/server/routes/workflow-hooks.ts";
 import { handleRequest as handleCoreRequest } from "./src/server/router.ts";
 
 function envValue(name: string): string | null {
@@ -508,7 +509,13 @@ const server = Deno.serve(
     //
     // WORKTREES (NEXT-6): `/api/projects/:id/worktrees[/diff|/merge|/discard]` —
     // Build paralel di git worktree terisolasi (`{appDataDir}/agent-worktrees`).
-    return (await handleTrayWorkflowsRequest(req)) ??
+    //
+    // WORKFLOW-HOOKS (NEXT-11): `POST /api/hooks/workflows/:projectId/:slug`
+    // (trigger webhook, auth token per workflow) + `GET .../webhook` (info URL)
+    // dan `POST .../webhook-secret` (rotate secret). Didaftarkan sebelum router
+    // inti supaya path `/webhook` tidak tertelan handler workflow lain.
+    return (await handleWorkflowHookRequest(req)) ??
+      (await handleTrayWorkflowsRequest(req)) ??
       (await handleWorktreeRequest(req)) ??
       (await handleTrayChatsRequest(req)) ??
       (await handleChatSessionRequest(req)) ??

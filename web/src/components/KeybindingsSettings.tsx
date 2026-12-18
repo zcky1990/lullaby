@@ -18,6 +18,7 @@ import {
   resetKeybindingOverride,
   resolveCommandChord,
   serializeChord,
+  setKeybindingCaptureSuspended,
   setKeybindingOverride,
   useKeybindingOverrides,
 } from "@/lib/keybindings";
@@ -55,6 +56,10 @@ export function KeybindingsSettings() {
 
   useEffect(() => {
     if (!recordingId) return;
+    // Listener global (`installKeybindings`) dipasang lebih dulu di `window`
+    // capture dan memanggil `stopImmediatePropagation()`; selagi merekam ia
+    // harus diam supaya chord yang sudah terpakai tetap bisa direkam.
+    setKeybindingCaptureSuspended(true);
     const handler = (event: KeyboardEvent) => {
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -77,7 +82,10 @@ export function KeybindingsSettings() {
       setRecordingId(null);
     };
     window.addEventListener("keydown", handler, { capture: true });
-    return () => window.removeEventListener("keydown", handler, { capture: true });
+    return () => {
+      window.removeEventListener("keydown", handler, { capture: true });
+      setKeybindingCaptureSuspended(false);
+    };
   }, [recordingId]);
 
   const rows = useMemo(() => {

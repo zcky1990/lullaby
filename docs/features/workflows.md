@@ -38,11 +38,14 @@ steps:
     continue_on: failure
 ```
 
-Field yang didukung: `name`, `description`, `type`, `params`, `env`, `working_dir`,
+Field yang didukung: `name`, `description`, `type`, `trigger`, `params`, `env`, `working_dir`,
 `timeout_sec`, `llm`, `defaults` (`env`, `working_dir`, `retry_policy`, `timeout_sec`),
 `schedule`, `on`, dan per step: `id`, `run`, `action`, `with`, `output` / `outputs`, `depends`,
 `env` (map atau list map), `working_dir`, `retry_policy`, `timeout_sec`, `continue_on`. Field
 lain ditolak.
+
+`trigger` menerima `manual` (default) atau `webhook` (membuka route webhook — lihat
+[Webhook trigger](#webhook-trigger)).
 
 ## Continue dari run failed
 
@@ -109,6 +112,64 @@ Subset Dagu tambahan:
   failure/exit_code).
 - Cycle / dependency tidak dikenal / id duplikat → error validasi.
 - `working_dir` wajib berada di dalam workspace.
+
+## Webhook trigger
+
+Workflow dengan `trigger: webhook` bisa dipicu dari luar (git hook, script lokal, tunnel):
+
+```yaml
+name: pr-quality-gate
+trigger: webhook
+params:
+  - name: PR_NUMBER   # diisi dari payload JSON; hanya param yang dideklarasikan diterima
+  - name: PAYLOAD     # opsional: alias untuk body mentah
+steps:
+  - id: lint
+    run: echo "PR ${params.PR_NUMBER}"
+```
+
+```bash
+curl -X POST "http://127.0.0.1:$PORT/api/hooks/workflows/$PROJECT_ID/pr-quality-gate" \
+  -H "X-Lullaby-Token: $SECRET" \
+  -H "content-type: application/json" \
+  -d '{"PR_NUMBER":"42"}'
+# → 202 { "ok": true, "runId": "…" }      | tanpa token → 401
+```
+
+- Endpoint: `POST /api/hooks/workflows/:projectId/:slug`. `trigger` run = `webhook`.
+- **Token per workflow**: dibuat otomatis saat workflow ber-`trigger: webhook` dibuat/disimpan,
+  disimpan terenkripsi (`enc:v1:` lewat `src/secrets/`) di tabel `workflow_webhook_secrets`.
+  Kirim di header `X-Lullaby-Token` (atau `Authorization: Bearer <token>`). Rotate dari tab
+  Workflow (**Rotate secret**) — token baru tampil sekali, token lama langsung mati.
+- **HMAC opsional**: `X-Lullaby-Signature: sha256=<hex>` = HMAC-SHA256 atas
+  `${X-Lullaby-Timestamp}.${X-Lullaby-Nonce}.<body mentah>`. Bila header signature dikirim,
+  `X-Lullaby-Timestamp` wajib segar (±5 menit) dan `X-Lullaby-Nonce` sekali pakai (anti-replay,
+  TTL 10 menit) — replay/kedaluwarsa → 401.
+- **Payload** JSON objek masuk sebagai `params` run (hanya nama yang dideklarasikan di `params`
+  workflow; nilai non-string di-`JSON.stringify`). Body > 1 MB → 413, JSON rusak → 400.
+- **Guard `SEC-1`**: endpoint tidak memakai cookie sesi aplikasi, tidak memancarkan header CORS,
+  dan menolak request ber-`Origin` (403) — hanya untuk pemanggil non-browser.
+- **Rate limit**: 60 request/menit per workflow → 429 + `Retry-After`.
+- Status lain: `404` project/workflow tidak ada, `409 webhook_not_enabled` (YAML belum
+  `trigger: webhook` atau secret tidak ada di UI), `409 run_in_progress` (masih ada run aktif).
+
+## Galeri template
+
+Klik **Workflow baru** membuka galeri template (preview YAML sebelum dibuat, satu klik membuat
+workflow):
+
+| Template | Isi |
+| --- | --- |
+| _PR Quality Gate_ | `trigger: webhook` + install → lint → test → review AI → notifikasi |
+| _Nightly Bug Triage_ | `schedule` harian: pindai TODO/FIXME → agent membuat tiket → notifikasi |
+| _Auto Backup + Notify_ | arsip `tar.gz` workspace ke `~/.lullaby-backups` → notifikasi |
+| _Docs-to-Tickets Sync_ | baca dokumen lokal → agent memecah jadi tiket lokal |
+| _Dependency Audit_ | audit dependensi mingguan → ringkasan AI → notifikasi |
+
+YAML template ada di `web/src/lib/workflow-templates.ts` dan diuji (`parseWorkflow`) oleh
+`test/workflow-webhook.test.ts`. Nama workflow dibuat unik otomatis (`… 2`, `… 3`) bila slug
+sudah dipakai. Step notifikasi memakai `channel: default` — ganti ke channel yang terdaftar di
+Global Settings → Notifications.
 
 ## AI step (`action: chat.completion`)
 
@@ -236,10 +297,12 @@ steps:
 ## Tabel
 
 - `workflow_runs`: snapshot YAML, path, status (`running|success|failed|canceled|interrupted`),
-  trigger (`manual` | `cron` | `event:…`), error, timestamp.
+  trigger (`manual` | `cron` | `event:…` | `webhook`), error, timestamp.
 - `workflow_run_steps`: status per step, command, exit code, log, timestamp.
 - `workflow_schedules`: cron/timezone/enabled/events JSON, `next_run_at`, last run (sync dari YAML
   saat create/save).
+- `workflow_webhook_secrets`: secret token webhook per workflow (ciphertext `enc:v1:`), created/
+  rotated timestamp (DDL lazy di `src/db/workflow-webhooks.ts`).
 
 ## API
 
@@ -249,6 +312,9 @@ steps:
 | `GET`/`PUT`/`DELETE` | `/api/projects/:id/workflows/:slug` | Detail / simpan YAML / hapus |
 | `PATCH` | `/api/projects/:id/workflows/:slug/schedule` | `{ enabled }` toggle tanpa edit YAML |
 | `POST` | `/api/projects/:id/workflows/:slug/run` | Mulai run → `{ runId }` (202) |
+| `GET` | `/api/projects/:id/workflows/:slug/webhook` | URL webhook + status secret |
+| `POST` | `/api/projects/:id/workflows/:slug/webhook-secret` | Rotate secret → `{ token, webhook }` |
+| `POST` | `/api/hooks/workflows/:id/:slug` | Webhook masuk (auth token workflow) → `{ runId }` (202) |
 | `GET` | `/api/projects/:id/workflow-runs?workflow=&limit=` | Riwayat run |
 | `GET` | `/api/projects/:id/workflow-runs/:runId` | Detail run + steps/log |
 | `POST` | `/api/projects/:id/workflow-runs/:runId/cancel` | Batalkan run aktif |
@@ -256,8 +322,9 @@ steps:
 ## UI
 
 - Menu **Workflows** (activity bar) → `WorkflowPanel` di sidebar: daftar file, status run terakhir,
-  recent runs, tombol **Workflow baru**, dan **Dokumentasi** (ikon buku / link) yang membuka tab
-  **Workflow Docs** berisi panduan YAML lengkap di dalam aplikasi.
+  recent runs, tombol **Workflow baru** (membuka galeri template `WorkflowTemplateGallery`), dan
+  **Dokumentasi** (ikon buku / link) yang membuka tab **Workflow Docs** berisi panduan YAML lengkap
+  di dalam aplikasi.
 - Menu **Cron** → `CronPanel` + tab `Cron`: daftar jadwal, toggle enable, next/last run;
   **Dokumentasi** membuka wiki cron in-app (`wiki-cron.md`). Lihat [workflow-cron.md](workflow-cron.md).
 - Tab `WorkflowTab`:
@@ -265,18 +332,23 @@ steps:
   - Graph React Flow (node per step, edge dependency, warna status)
   - Run / Cancel, riwayat run (badge trigger cron/event), daftar step, log per step
   - Bar schedule: cron / on / next run + Switch enable
+  - Bar **Webhook** (hanya bila `trigger: webhook`): URL endpoint + **Copy URL** + **Rotate secret**
+    (token baru ditampilkan sekali)
 - Chat/aktivitas menyaring event `workflow.step.*` agar tidak membanjiri Activity feed.
 
 ## Kode
 
 - `src/server/workflow/parse.ts`, `store.ts`, `runner.ts`, `cron.ts`, `scheduler.ts`,
   `schedule-sync.ts`, `types.ts`
-- `src/server/routes/workflows.ts`
-- `web/src/components/WorkflowPanel.tsx`, `WorkflowTab.tsx`
-- `web/src/lib/workflow-status.ts`
+- `src/server/workflow/webhook.ts` (token/HMAC/nonce/rate-limit), `webhook-secrets.ts`
+- `src/db/workflow-webhooks.ts`, `src/secrets/workflow-webhook.ts`
+- `src/server/routes/workflows.ts`, `src/server/routes/workflow-hooks.ts`
+- `web/src/components/WorkflowPanel.tsx`, `WorkflowTab.tsx`, `WorkflowTemplateGallery.tsx`
+- `web/src/lib/workflow-status.ts`, `web/src/lib/workflow-templates.ts`
+- Test: `test/workflow.test.ts`, `test/workflow-webhook.test.ts`
 - Release checklist (PROD-9): `.workflows/release-checklist.yaml` + `src/server/workflow/release.ts` — lihat [release-checklist.md](release-checklist.md).
 
 ## Belum termasuk
 
-Queue/workers, sub-DAG, human approval, webhook HTTP masuk, container/SSH/SQL, retry backoff
-eksponensial, dan eksekusi otomatis oleh AI (chat tidak memanggil `run`).
+Queue/workers, sub-DAG, human approval, step `http`/`backup`/`workflow` (`NEXT-10`), container/SSH/SQL,
+retry backoff eksponensial, dan eksekusi otomatis oleh AI (chat tidak memanggil `run`).

@@ -77,6 +77,7 @@ import { CronTab } from "@/components/CronTab";
 import { TestsPanel } from "@/components/TestsPanel";
 import { WorkflowDocsTab } from "@/components/WorkflowDocsTab";
 import { WorkflowPanel } from "@/components/WorkflowPanel";
+import { WorkflowTemplateGallery } from "@/components/WorkflowTemplateGallery";
 import { RightRail } from "@/components/RightRail";
 import { TabWorkspace } from "@/components/TabWorkspace";
 import { WorkspacePanel } from "@/components/WorkspacePanel";
@@ -207,6 +208,8 @@ export default function App() {
   );
   const [workflowLoading, setWorkflowLoading] = useState(false);
   const [workflowError, setWorkflowError] = useState<string | undefined>();
+  // NEXT-11: galeri template saat klik "Workflow baru".
+  const [workflowGalleryOpen, setWorkflowGalleryOpen] = useState(false);
 
   const {
     tabs,
@@ -1576,7 +1579,7 @@ export default function App() {
                   loading={workflowLoading}
                   error={workflowError}
                   onRefresh={() => currentId && void loadWorkflows(currentId)}
-                  onCreate={() => void createWorkflow()}
+                  onCreate={() => setWorkflowGalleryOpen(true)}
                   onOpenDocs={openWorkflowDocs}
                   onSelect={openWorkflow}
                   onOpenRun={openWorkflow}
@@ -1709,6 +1712,19 @@ export default function App() {
         open={createTicketOpen}
         onOpenChange={setCreateTicketOpen}
         onCreated={() => currentId && loadTickets(currentId)}
+      />
+
+      <WorkflowTemplateGallery
+        projectId={currentId}
+        open={workflowGalleryOpen}
+        existingSlugs={workflows.map((workflow) => workflow.slug)}
+        onOpenChange={setWorkflowGalleryOpen}
+        onCreated={(slug, name) => {
+          if (!currentId) return;
+          loadWorkflows(currentId).catch(console.error);
+          openWorkflow(slug, name);
+        }}
+        onCreateBlank={() => void createWorkflow()}
       />
 
       <QuickOpen

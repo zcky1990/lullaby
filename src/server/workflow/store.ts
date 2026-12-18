@@ -11,6 +11,7 @@ import {
   syncWorkflowSchedule,
 } from "./schedule-sync.ts";
 import { WorkflowError, type WorkflowSummary } from "./types.ts";
+import { ensureWorkflowWebhookSecret, removeWorkflowWebhookSecret } from "./webhook-secrets.ts";
 
 export interface WorkflowProject {
   id: string;
@@ -96,6 +97,7 @@ export async function listWorkflows(project: WorkflowProject): Promise<WorkflowS
         source,
         updatedAt,
         stepCount: definition.steps.length,
+        trigger: definition.trigger,
         schedule: schedules.get(slug),
       });
     } catch (error) {
@@ -146,6 +148,9 @@ export async function createWorkflow(
   }
   const definition = parseWorkflow(content, clean);
   const schedule = await syncWorkflowSchedule(project.id, clean, definition);
+  if (definition.trigger === "webhook") {
+    await ensureWorkflowWebhookSecret(project.id, clean).catch(() => {});
+  }
   return {
     slug: clean,
     name: definition.name,
@@ -153,6 +158,7 @@ export async function createWorkflow(
     path: file,
     source,
     stepCount: definition.steps.length,
+    trigger: definition.trigger,
     schedule,
   };
 }
@@ -170,6 +176,9 @@ export async function saveWorkflow(
   const definition = parseWorkflow(yaml, clean);
   await Deno.writeTextFile(file, yaml);
   const schedule = await syncWorkflowSchedule(project.id, clean, definition);
+  if (definition.trigger === "webhook") {
+    await ensureWorkflowWebhookSecret(project.id, clean).catch(() => {});
+  }
   return {
     slug: clean,
     name: definition.name,
@@ -177,6 +186,7 @@ export async function saveWorkflow(
     path: file,
     source,
     stepCount: definition.steps.length,
+    trigger: definition.trigger,
     schedule,
   };
 }
@@ -188,6 +198,7 @@ export async function deleteWorkflow(project: WorkflowProject, slug: string): Pr
   if (!stat?.isFile) throw new WorkflowError("Workflow tidak ditemukan.");
   await Deno.remove(file);
   await removeWorkflowSchedule(project.id, slug);
+  await removeWorkflowWebhookSecret(project.id, slug).catch(() => {});
 }
 
 export { getScheduleInfo };

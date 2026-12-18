@@ -242,6 +242,19 @@ export interface WorkflowScheduleInfo {
   lastRunId?: string;
 }
 
+/** NEXT-11: `webhook` membuka `POST /api/hooks/workflows/:projectId/:slug`. */
+export type WorkflowTrigger = "manual" | "webhook";
+
+/** NEXT-11: URL webhook + status secret (token hanya tampil saat rotate). */
+export interface WorkflowWebhookInfo {
+  enabled: boolean;
+  path: string;
+  url: string;
+  configured: boolean;
+  createdAt?: string;
+  rotatedAt?: string;
+}
+
 export interface WorkflowSummary {
   slug: string;
   name: string;
@@ -250,6 +263,7 @@ export interface WorkflowSummary {
   source: "workspace" | "app";
   updatedAt?: string;
   stepCount: number;
+  trigger?: WorkflowTrigger;
   schedule?: WorkflowScheduleInfo;
   error?: string;
   lastRun?: WorkflowRunSummary;
@@ -321,6 +335,7 @@ export interface WorkflowDefinition {
   name: string;
   description?: string;
   type?: string;
+  trigger?: WorkflowTrigger;
   params: WorkflowParam[];
   env: Record<string, string>;
   workingDir?: string;
@@ -1289,6 +1304,16 @@ export const api = {
     request<{ schedule: WorkflowScheduleInfo }>(
       `/api/projects/${projectId}/workflows/${encodeURIComponent(slug)}/schedule`,
       jsonInit("PATCH", { enabled }),
+    ),
+  // NEXT-11: URL webhook + rotate secret (token hanya dikembalikan sekali).
+  getWorkflowWebhook: (projectId: string, slug: string) =>
+    request<{ webhook?: WorkflowWebhookInfo; error?: string; message?: string }>(
+      `/api/projects/${projectId}/workflows/${encodeURIComponent(slug)}/webhook`,
+    ),
+  rotateWorkflowWebhookSecret: (projectId: string, slug: string) =>
+    request<{ token: string; webhook: WorkflowWebhookInfo }>(
+      `/api/projects/${projectId}/workflows/${encodeURIComponent(slug)}/webhook-secret`,
+      jsonInit("POST", {}),
     ),
   listWorkflowRuns: (projectId: string, options?: { workflow?: string; limit?: number }) =>
     request<{ runs: WorkflowRunSummary[] }>(
