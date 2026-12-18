@@ -42,6 +42,11 @@ Satu mention gagal → seluruh kirim gagal dengan **HTTP 400 + pesan jelas**
 (`Context mention gagal di-resolve: @file src/hilang.ts: file tidak ditemukan di workspace.`), bukan
 error di tengah run. Mention duplikat hanya di-resolve sekali.
 
+Karena gagalnya sebelum run dimulai, composer **memulihkan draft** (teks + chip mention + `/skill`)
+dan entri user yang sempat tampil di transkrip dibatalkan — mention yang itemnya sudah tidak ada bisa
+langsung diperbaiki tanpa mengetik ulang. Ketikan baru yang sudah sempat dibuat user tidak ditimpa,
+dan chip digabung lewat `restoreMentions()` tanpa duplikat.
+
 ### Data sensitif
 
 - `@api` tidak pernah menuliskan kredensial: header/query bertanda `secret` atau bernama sensitif

@@ -392,3 +392,16 @@ export function addMention(list: ContextMention[], mention: ContextMention): Con
   }
   return [...list, mention];
 }
+
+/**
+ * Pulihkan chip mention setelah kirim ditolak server (mis. mention yang
+ * itemnya sudah tidak ada). Chip dari percobaan yang gagal digabung ke chip
+ * composer saat ini tanpa duplikat dan tanpa membuang chip yang sudah ada —
+ * jadi user tinggal memperbaiki mention-nya, tidak perlu mengetik ulang.
+ */
+export function restoreMentions(
+  current: ContextMention[],
+  failed: ContextMention[],
+): ContextMention[] {
+  return failed.reduce(addMention, current);
+}

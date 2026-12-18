@@ -53,7 +53,7 @@ import {
   type Role,
   type SkillInfo,
 } from "@/lib/api";
-import { formatApiError } from "@/lib/api-error";
+import { ApiError, formatApiError } from "@/lib/api-error";
 import {
   ADD_TO_CHAT_EVENT,
   type AddToChatDetail,
@@ -106,6 +106,7 @@ import {
   mentionChipLabel,
   mentionPrefixFor,
   replaceMentionToken,
+  restoreMentions,
   type ContextMention,
   type MentionKind,
   type MentionOption,
@@ -1326,6 +1327,14 @@ export function ChatSidebar({
       preview: item.type === "image" ? item.data : undefined,
       path: item.path,
     }));
+    /**
+     * NEXT-3: draft disimpan sebelum composer dibersihkan supaya bisa
+     * dipulihkan bila server menolak kirim (mis. `mention_resolve_failed`) —
+     * user tinggal memperbaiki mention-nya, tidak perlu mengetik ulang.
+     */
+    const failedDraftText = input;
+    const failedDraftMentions = mentions;
+    const failedDraftSkill = selectedSkill;
     setInput("");
     setAttachments([]);
     setMentions([]);
@@ -1343,6 +1352,7 @@ export function ChatSidebar({
         attachments: shown,
       },
     ];
+    const optimisticId = next[next.length - 1].id;
     setEntries(next);
     resetSteps();
     setSending(true);
@@ -1365,7 +1375,23 @@ export function ChatSidebar({
       }, { onStep: mergeStep, signal: controller.signal });
       handleResponse(response);
     } catch (e) {
-      if (!controller.signal.aborted) setError(formatApiError(e));
+      if (!controller.signal.aborted) {
+        setError(formatApiError(e));
+        /**
+         * NEXT-3: HTTP 400 = kirim ditolak sebelum run dimulai (mis.
+         * `mention_resolve_failed`, `invalid_input`, `no_provider`). Pesan
+         * user sudah masuk transkrip dan composer sudah kosong, jadi keduanya
+         * dikembalikan supaya mention yang invalid bisa langsung diperbaiki.
+         */
+        if (e instanceof ApiError && e.status === 400) {
+          setEntries((current) => current.filter((entry) => entry.id !== optimisticId));
+          setInput((current) => (current.trim() ? current : failedDraftText));
+          setMentions((current) => restoreMentions(current, failedDraftMentions));
+          if (failedDraftSkill) {
+            setSelectedSkill((current) => current ?? failedDraftSkill);
+          }
+        }
+      }
     } finally {
       if (streamAbortRef.current === controller) streamAbortRef.current = null;
       setSending(false);

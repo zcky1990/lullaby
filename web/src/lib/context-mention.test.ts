@@ -13,6 +13,7 @@ import {
   problemsOptions,
   rankByFuzzy,
   replaceMentionToken,
+  restoreMentions,
   ticketOptions,
   type ContextMention,
 } from "./context-mention";
@@ -207,5 +208,22 @@ describe("chip mention", () => {
     const once = addMention([], file);
     expect(addMention(once, { ...file, id: "2" })).toBe(once);
     expect(addMention(once, { ...file, id: "3", value: "src/b.ts" })).toHaveLength(2);
+  });
+
+  it("memulihkan chip setelah kirim gagal tanpa duplikat", () => {
+    const doc: ContextMention = {
+      id: "d1",
+      kind: "doc",
+      value: "docs/plan.md",
+      label: "Plan",
+      source: "local",
+    };
+    // composer sudah punya chip yang sama → tidak digandakan
+    expect(restoreMentions([file], [file, doc]).map(mentionChipLabel)).toEqual([
+      "@file src/a.ts",
+      "@doc docs/plan.md",
+    ]);
+    // composer sudah bersih → chip dari percobaan gagal muncul lagi
+    expect(restoreMentions([], [{ ...doc, id: "d2" }])).toEqual([{ ...doc, id: "d2" }]);
   });
 });
