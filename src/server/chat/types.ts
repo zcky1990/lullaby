@@ -4,6 +4,7 @@ import type { DiffHunk } from "../diff.ts";
 import type { SkillInfo } from "../skills.ts";
 import type { RunJournal } from "./journal.ts";
 import type { RunStream } from "./run-stream.ts";
+import type { ModelPrice, UsageTotals } from "./usage.ts";
 
 export interface McpToolBinding {
   server: McpServerInput;
@@ -55,10 +56,13 @@ export interface PendingHunk extends DiffHunk {
   decision: "pending" | "accepted" | "rejected";
 }
 
+/** `delete` = file dihapus (aksi `delete_file`), bukan sekadar dikosongkan. */
+export type ChangeAction = "create" | "update" | "delete";
+
 export interface PendingFileChange {
   callId: string;
   path: string;
-  action: "create" | "update";
+  action: ChangeAction;
   added: number;
   removed: number;
   hunks: PendingHunk[];
@@ -183,6 +187,25 @@ export interface Run {
   ticketKey?: string;
   /** true = pengguna menolak minimal satu hunk di tab Review. */
   reviewRejected?: boolean;
+  /** NEXT-4: akumulasi token + estimasi biaya sesi selama run ini. */
+  usage?: UsageTotals;
+  /** NEXT-4: token konteks pada panggilan model terakhir (prompt + completion). */
+  contextTokens?: number;
+  /** NEXT-4: limit context window model terpilih (`null` = tidak diketahui). */
+  contextLimit?: number | null;
+  /** NEXT-4: harga model terpilih (`null` = harga tidak diketahui). */
+  modelPrice?: ModelPrice | null;
+  /**
+   * NEXT-4: jumlah token saat auto-compaction terakhir terpicu. Dipakai
+   * `shouldAutoCompact` sebagai histeresis supaya ambang tidak memicu loop.
+   */
+  compactTriggeredTokens?: number | null;
+  /**
+   * NEXT-4: watermark compaction yang berlaku untuk sesi ini — `id` pesan
+   * terakhir yang boleh diringkas (semua pesan sebelum pesan user terakhir).
+   * Disimpan ke `chat_compactions.compacted_until` saat auto-compaction jalan.
+   */
+  compactionWatermark?: string | null;
   /** Automation pasca-review sudah dijalankan (idempotent per run). */
   automationDone?: boolean;
 }
@@ -190,7 +213,7 @@ export interface Run {
 export interface PendingChange {
   call: ToolCall;
   path: string;
-  action: "create" | "update";
+  action: ChangeAction;
   before: string;
   after: string;
   hunks: DiffHunk[];

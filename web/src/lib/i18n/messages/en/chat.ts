@@ -162,4 +162,12 @@ export const chat: MessageDict = {
   "chat.autoskill.skills": "Workspace skills ({count}): {list}",
   "chat.autoskill.none": "No new workspace skill detected (check the CLI output).",
   "chat.autoskill.failed": "Failed: {error}",
+  "chat.context.label": "Context window",
+  "chat.context.compact": "Compact session",
+  "chat.context.compacting": "Compacting…",
+  "chat.context.compacted": "{count} turn(s) summarized.",
+  "chat.context.nothing": "No old turn to summarize yet.",
+  "chat.context.failed": "Failed to compact the session.",
+  "chat.context.unknownPrice": "price unknown",
+  "chat.context.title": "Token usage & context window",
 };

@@ -163,4 +163,12 @@ export const chat: MessageDict = {
   "chat.autoskill.skills": "Skill workspace ({count}): {list}",
   "chat.autoskill.none": "Tidak ada skill workspace baru terdeteksi (cek output CLI).",
   "chat.autoskill.failed": "Gagal: {error}",
+  "chat.context.label": "Context window",
+  "chat.context.compact": "Ringkas sesi",
+  "chat.context.compacting": "Meringkas…",
+  "chat.context.compacted": "{count} turn diringkas jadi ringkasan.",
+  "chat.context.nothing": "Belum ada turn lama yang bisa diringkas.",
+  "chat.context.failed": "Gagal meringkas sesi.",
+  "chat.context.unknownPrice": "harga tidak diketahui",
+  "chat.context.title": "Pemakaian token & context window",
 };

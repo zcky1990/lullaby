@@ -374,4 +374,8 @@ export const settingsAdvanced: MessageDict = {
   "settings.integration.mode": "Mode",
   "settings.integration.mcpNotExecuted": "mcp (belum dieksekusi)",
   "settings.integration.testConnection": "Test Connection",
+  "settings.tools.autoCompactTitle": "Ringkas konteks otomatis (auto-compact)",
+  "settings.tools.autoCompactDescription":
+    "Saat keterisian context window melewati ambang, turn lama diringkas jadi ringkasan terstruktur. Terpicu sekali per ambang dan riwayat asli tetap tersimpan.",
+  "settings.tools.autoCompactPercent": "% context window",
 };

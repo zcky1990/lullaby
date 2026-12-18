@@ -1,13 +1,17 @@
 import type { LlmProviderRow } from "../../db/db.ts";
 import {
   appendChatMessage,
+  appendChatUsage,
   createChatSession,
   getChatRun,
   getChatSession,
   getLlmProvider,
   getProject,
+  insertChatCompaction,
+  latestChatCompaction,
   listChatMessages,
 } from "../../db/db.ts";
+import { lookupModelMeta } from "../../llm/model-meta.ts";
 import { collectCodeReviewContext, defaultCodeReviewUserMessage } from "../code-review.ts";
 import { loadEnabledSkills, projectSlug, readSkillBody, type SkillInfo } from "../skills.ts";
 import {
@@ -19,6 +23,14 @@ import {
 import { needsToolPermission as toolPermissionNeeded } from "./approval.ts";
 import { notifyAutomationAfterRun } from "../automation.ts";
 import { complete, type CompleteResult, safeParse, VARIANT_TEMPERATURE } from "./llm.ts";
+import { applyStoredCompaction, compactTurns, sliceAfterWatermark } from "./compact.ts";
+import {
+  addUsageTotals,
+  computeCostUsd,
+  emptyUsageTotals,
+  type LlmUsage,
+  shouldAutoCompact,
+} from "./usage.ts";
 import {
   approvalResponse,
   deferredReviewResponse,
@@ -372,7 +384,7 @@ async function executeToolBatch(
             if (!run.workspace) {
               result = "No workspace configured.";
             } else {
-              result = await applyWriteFile(run.workspace, call);
+              result = await applyWriteFile(run.workspace, call, prepared.change);
               await recordAppliedWrite(run, prepared.change, deferReview);
               if (deferReview) {
                 emitChatStep(run, {
@@ -446,11 +458,129 @@ async function executeToolBatch(
   return { kind: "done" };
 }
 
+/* -------------------------------------------------------------------------- *
+ * NEXT-4: pemakaian token, estimasi biaya, dan auto-compaction.
+ * -------------------------------------------------------------------------- */
+
+/**
+ * Watermark untuk auto-compaction: `id` pesan tepat sebelum pesan user terakhir
+ * (jadi pesan user terakhir + jawabannya tidak pernah ikut diringkas).
+ */
+async function compactionWatermarkFor(
+  sessionId: string,
+  currentWatermark: string | null,
+): Promise<string | null> {
+  try {
+    const all = await listChatMessages(sessionId);
+    const visible = sliceAfterWatermark(all, currentWatermark);
+    let lastUserIndex = -1;
+    for (let index = visible.length - 1; index >= 0; index--) {
+      if (visible[index].role === "user") {
+        lastUserIndex = index;
+        break;
+      }
+    }
+    if (lastUserIndex > 0) return visible[lastUserIndex - 1].id;
+    return currentWatermark;
+  } catch {
+    return currentWatermark;
+  }
+}
+
+/**
+ * Catat `usage` satu panggilan model: akumulasi di `run` (untuk indikator
+ * context window + keputusan auto-compact) dan simpan satu baris `chat_usage`
+ * (per pesan/panggilan) supaya bisa dilaporkan di `ReportsDialog`.
+ *
+ * `costUsd === null` berarti model tanpa metadata harga → kolom `cost_usd` NULL
+ * ("harga tidak diketahui"), bukan 0.
+ */
+async function recordModelUsage(run: Run, usage: LlmUsage | undefined): Promise<void> {
+  if (!usage) return;
+  const costUsd = computeCostUsd(usage, run.modelPrice ?? null);
+  run.usage = addUsageTotals(run.usage ?? emptyUsageTotals(), usage, costUsd);
+  run.contextTokens = usage.inputTokens + usage.outputTokens;
+  try {
+    await appendChatUsage({
+      sessionId: run.sessionId,
+      projectId: run.projectId,
+      providerId: run.provider.id,
+      model: run.provider.model,
+      inputTokens: usage.inputTokens,
+      outputTokens: usage.outputTokens,
+      cachedTokens: usage.cachedTokens,
+      costUsd,
+    });
+  } catch {
+    // Pencatatan usage tidak boleh menggagalkan chat.
+  }
+}
+
+/**
+ * Auto-compaction: dipicu **sekali per ambang** (lihat `shouldAutoCompact`).
+ * Turn lama diringkas menjadi ringkasan terstruktur; pesan terakhir user dan
+ * hasil tool sesudahnya tidak pernah dibuang. Ringkasan disimpan di
+ * `chat_compactions` (riwayat asli di `chat_messages` tidak dihapus).
+ */
+async function maybeAutoCompact(
+  run: Run,
+  settings: { autoCompact: boolean; autoCompactThreshold: number },
+): Promise<void> {
+  if (!settings.autoCompact) return;
+  const decision = shouldAutoCompact({
+    usedTokens: run.contextTokens ?? 0,
+    contextLimit: run.contextLimit ?? null,
+    thresholdRatio: settings.autoCompactThreshold,
+    lastTriggeredTokens: run.compactTriggeredTokens ?? null,
+  });
+  run.compactTriggeredTokens = decision.nextTriggeredTokens;
+  if (!decision.trigger) return;
+
+  const result = compactTurns(run.turns);
+  if (!result.changed) return;
+
+  run.turns = result.turns;
+  // Konteks yang dikirim ke model ikut menyusut; angka ini hanya estimasi lokal
+  // (nilai sebenarnya datang dari `usage` panggilan model berikutnya).
+  run.contextTokens = Math.max(
+    0,
+    (run.contextTokens ?? 0) - Math.max(0, result.tokensBefore - result.tokensAfter),
+  );
+  emitChatStep(run, {
+    id: `auto-compact-${crypto.randomUUID()}`,
+    kind: "thinking",
+    status: "done",
+    title: "Konteks diringkas otomatis (auto-compact)",
+    detail: `${result.messagesCompacted} turn lama → ringkasan · ${
+      decision.percent ?? 0
+    }% context window`,
+  });
+  try {
+    await insertChatCompaction({
+      sessionId: run.sessionId,
+      summary: result.text,
+      summaryJson: JSON.stringify(result.summary),
+      messagesCompacted: result.messagesCompacted,
+      tokensBefore: result.tokensBefore,
+      tokensAfter: result.tokensAfter,
+      trigger: "auto",
+      compactedUntil: run.compactionWatermark ?? null,
+    });
+  } catch {
+    // Gagal menyimpan catatan compaction tidak boleh menggagalkan run.
+  }
+}
+
 export async function advance(run: Run): Promise<ChatResponse> {
   try {
     if (isCancelled(run)) return cancelledResponse(run);
     const settings = await readChatToolsSettings();
     const disabledTools = new Set(settings.disabledTools);
+    // NEXT-4: metadata model (limit context window + harga) dari katalog aktif.
+    // Tidak pernah melempar: tanpa metadata → limit `null`, biaya "tidak diketahui".
+    const modelMeta = await lookupModelMeta(run.provider.model);
+    run.contextLimit = modelMeta.contextLimit;
+    run.modelPrice = modelMeta.cost;
     const mcp = await loadMcpChatTools();
     run.mcpTools = mcp.byName;
     // Kegagalan server MCP dulu hanya masuk log, jadi chat tampak "tidak punya
@@ -531,6 +661,9 @@ export async function advance(run: Run): Promise<ChatResponse> {
         });
         throw error;
       }
+      // NEXT-4: catat token/biaya panggilan ini (sebelum cek cancel supaya token
+      // yang sudah terpakai tetap tercatat).
+      await recordModelUsage(run, response.usage);
       if (isCancelled(run)) return cancelledResponse(run);
       emitChatStep(run, {
         id: thinkingId,
@@ -538,6 +671,7 @@ export async function advance(run: Run): Promise<ChatResponse> {
         status: "done",
         title: "Analisis selesai",
       });
+      await maybeAutoCompact(run, settings);
 
       if (finalStep || response.toolCalls.length === 0) {
         const message = response.text ||
@@ -581,6 +715,9 @@ export async function advance(run: Run): Promise<ChatResponse> {
           "list_api_collections",
           "get_api_collection",
           SPAWN_AGENT_TOOL_NAME,
+          "git_status",
+          "git_diff",
+          "git_log",
         ]);
         for (const call of response.toolCalls) {
           if (isCancelled(run)) return cancelledResponse(run);
@@ -724,10 +861,21 @@ export async function startChat(
   }
 
   const stored = await listChatMessages(session.id);
-  const merged = mergeSessionTranscript(stored, messages);
+  // NEXT-4: compaction manual/otomatis sebelumnya memangkas konteks — pesan
+  // sebelum watermark (id pesan terakhir yang diringkas) tidak dikirim ulang,
+  // diganti ringkasan terstruktur. Baris aslinya tetap ada di `chat_messages`
+  // sehingga riwayat lengkap tetap bisa di-expand di UI.
+  const compaction = await latestChatCompaction(session.id);
+  const visibleStored = sliceAfterWatermark(stored, compaction?.compacted_until ?? null);
+  const merged = mergeSessionTranscript(visibleStored, messages);
   for (const message of merged.append) {
     await appendChatMessage(session.id, message.role, message.content);
   }
+  // Watermark untuk auto-compaction: semua pesan sebelum pesan user terakhir.
+  const watermarkForRun = await compactionWatermarkFor(
+    session.id,
+    compaction?.compacted_until ?? null,
+  );
 
   const project = await getProject(projectId);
   const slug = projectSlug(project?.name ?? "", projectId);
@@ -767,32 +915,36 @@ export async function startChat(
     })),
   );
 
+  const baseTurns: ChatTurn[] = [
+    {
+      role: "system",
+      content: systemPrompt(
+        workspace,
+        effectiveMode,
+        skills,
+        rolePersona,
+        activeSkill,
+        prompts,
+        mcpCatalog.serverSummaries,
+        mcpCatalog.mode,
+      ) + SPAWN_AGENT_HINT,
+    },
+    ...resolved.map((message) => ({
+      role: message.role,
+      content: message.content,
+      attachments: message.attachments,
+    })),
+  ];
   const run: Run = {
     id: crypto.randomUUID(),
     provider,
     workspace,
     sessionId: session.id,
     temperature: VARIANT_TEMPERATURE[variant],
-    turns: [
-      {
-        role: "system",
-        content: systemPrompt(
-          workspace,
-          effectiveMode,
-          skills,
-          rolePersona,
-          activeSkill,
-          prompts,
-          mcpCatalog.serverSummaries,
-          mcpCatalog.mode,
-        ) + SPAWN_AGENT_HINT,
-      },
-      ...resolved.map((message) => ({
-        role: message.role,
-        content: message.content,
-        attachments: message.attachments,
-      })),
-    ],
+    turns: compaction?.summary ? applyStoredCompaction(baseTurns, compaction.summary) : baseTurns,
+    usage: emptyUsageTotals(),
+    compactTriggeredTokens: null,
+    compactionWatermark: watermarkForRun,
     pendingBatch: [],
     pendingChanges: new Map(),
     batchResults: new Map(),

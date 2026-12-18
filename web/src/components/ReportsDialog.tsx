@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Activity, BarChart3, Database } from "lucide-react";
+import { Activity, BarChart3, Database, Gauge } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -22,9 +22,16 @@ import {
   type TimelineEntry,
   todayIso,
 } from "@/lib/reports";
+import {
+  fetchUsageReport,
+  formatSessionCost,
+  formatTokens,
+  type UsageReport,
+  type UsageTotals,
+} from "@/lib/chat-usage";
 import { cn } from "@/lib/utils";
 
-type ReportsTab = "activity" | "daily" | "backup";
+type ReportsTab = "activity" | "daily" | "backup" | "usage";
 
 interface Props {
   open: boolean;
@@ -35,6 +42,7 @@ const TABS: Array<{ id: ReportsTab; labelKey: string; icon: typeof Activity }> =
   { id: "activity", labelKey: "reports.tab.activity", icon: Activity },
   { id: "daily", labelKey: "reports.tab.daily", icon: BarChart3 },
   { id: "backup", labelKey: "reports.tab.backup", icon: Database },
+  { id: "usage", labelKey: "reports.tab.usage", icon: Gauge },
 ];
 
 const FILTERS: Array<{ id: string; labelKey: string }> = [
@@ -70,6 +78,9 @@ export function ReportsDialog({ open, onOpenChange }: Props) {
   const [files, setFiles] = useState<BackupFileInfo[]>([]);
   const [backupDir, setBackupDir] = useState<string | null>(null);
   const [keep, setKeep] = useState(KEEP_DEFAULT);
+
+  // NEXT-4: ringkasan pemakaian token + estimasi biaya chat.
+  const [usage, setUsage] = useState<UsageReport | null>(null);
 
   const run = useCallback(async (task: () => Promise<void>) => {
     setBusy(true);
@@ -114,13 +125,22 @@ export function ReportsDialog({ open, onOpenChange }: Props) {
     [run],
   );
 
+  const loadUsage = useCallback(
+    () =>
+      run(async () => {
+        setUsage(await fetchUsageReport());
+      }),
+    [run],
+  );
+
   useEffect(() => {
     if (!open) return;
     setNotice(null);
     if (tab === "activity") void loadActivity(filter);
     else if (tab === "daily") void loadDaily(date);
+    else if (tab === "usage") void loadUsage();
     else void loadFiles();
-  }, [open, tab, filter, date, loadActivity, loadDaily, loadFiles]);
+  }, [open, tab, filter, date, loadActivity, loadDaily, loadFiles, loadUsage]);
 
   const rotate = () => {
     void run(async () => {
@@ -194,6 +214,10 @@ export function ReportsDialog({ open, onOpenChange }: Props) {
               onDate={setDate}
               onRefresh={() => void loadDaily(date)}
             />
+          ) : null}
+
+          {tab === "usage" ? (
+            <UsagePanel usage={usage} busy={busy} onRefresh={() => void loadUsage()} />
           ) : null}
 
           {tab === "backup" ? (
@@ -508,6 +532,102 @@ function BackupPanel({
           ))}
         </ul>
       )}
+    </div>
+  );
+}
+
+/**
+ * NEXT-4: ringkasan pemakaian token + estimasi biaya. Model tanpa metadata
+ * harga ditandai "harga tidak diketahui" (tidak pernah ditampilkan sebagai $0).
+ */
+function UsagePanel({
+  usage,
+  busy,
+  onRefresh,
+}: {
+  usage: UsageReport | null;
+  busy: boolean;
+  onRefresh: () => void;
+}) {
+  const { t } = useI18n();
+  const totals: UsageTotals | undefined = usage?.totals;
+  const cards: Array<{ labelKey: string; value: string }> = [
+    { labelKey: "reports.usage.calls", value: String(totals?.calls ?? 0) },
+    { labelKey: "reports.usage.inputTokens", value: formatTokens(totals?.inputTokens ?? 0) },
+    { labelKey: "reports.usage.outputTokens", value: formatTokens(totals?.outputTokens ?? 0) },
+    { labelKey: "reports.usage.cachedTokens", value: formatTokens(totals?.cachedTokens ?? 0) },
+    {
+      labelKey: "reports.usage.cost",
+      value: totals && totals.calls > 0 ? formatSessionCost(totals) : "—",
+    },
+  ];
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex items-center gap-2">
+        <p className="text-[11px] text-muted-foreground">{t("reports.usage.sessions")}</p>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          className="ml-auto h-6 px-2 text-[11px]"
+          disabled={busy}
+          onClick={onRefresh}
+        >
+          {t("reports.refresh")}
+        </Button>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+        {cards.map((card) => (
+          <div key={card.labelKey} className="rounded border px-2 py-1.5">
+            <div className="text-base leading-tight font-semibold tabular-nums">{card.value}</div>
+            <div className="text-[10px] text-muted-foreground">{t(card.labelKey)}</div>
+          </div>
+        ))}
+      </div>
+
+      {usage && usage.sessions.length === 0 ? (
+        <p className="py-4 text-center text-muted-foreground">{t("reports.usage.empty")}</p>
+      ) : null}
+
+      {usage && usage.sessions.length > 0 ? (
+        <table className="w-full text-left text-[11px]">
+          <thead className="text-muted-foreground">
+            <tr>
+              <th className="font-normal">{t("reports.usage.session")}</th>
+              <th className="font-normal">{t("reports.usage.project")}</th>
+              <th className="text-right font-normal">{t("reports.usage.calls")}</th>
+              <th className="text-right font-normal">{t("reports.usage.inputTokens")}</th>
+              <th className="text-right font-normal">{t("reports.usage.outputTokens")}</th>
+              <th className="text-right font-normal">{t("reports.usage.cost")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {usage.sessions.map((session) => (
+              <tr key={session.sessionId} className="border-t border-border/40">
+                <td className="max-w-48 truncate py-1" title={session.sessionTitle}>
+                  {session.sessionTitle}
+                </td>
+                <td className="max-w-32 truncate py-1 text-muted-foreground" title={session.projectName}>
+                  {session.projectName}
+                </td>
+                <td className="py-1 text-right tabular-nums">{session.calls}</td>
+                <td className="py-1 text-right tabular-nums">{formatTokens(session.inputTokens)}</td>
+                <td className="py-1 text-right tabular-nums">{formatTokens(session.outputTokens)}</td>
+                <td
+                  className={cn(
+                    "py-1 text-right tabular-nums",
+                    session.unknownPriceCalls > 0 && "italic text-muted-foreground",
+                  )}
+                >
+                  {formatSessionCost(session)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : null}
     </div>
   );
 }

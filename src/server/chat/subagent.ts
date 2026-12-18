@@ -92,9 +92,9 @@ export function parseSpawnAgentArgs(raw: unknown): SpawnAgentArgs | { error: str
 
 function toolSummary(call: ToolCall, result: string): string {
   const args = safeParse(call.arguments);
-  if (call.name === "write_file") {
+  if (call.name === "write_file" || call.name === "edit_file" || call.name === "delete_file") {
     const path = typeof args.path === "string" ? args.path : "?";
-    return `write_file(${path})`;
+    return `${call.name}(${path})`;
   }
   if (call.name === "read_file" || call.name === "list_files") {
     const path = typeof args.path === "string" ? args.path : ".";
@@ -429,6 +429,9 @@ export async function runSpawnAgent(
         "get_ticket",
         "list_api_collections",
         "get_api_collection",
+        "git_status",
+        "git_diff",
+        "git_log",
       ]);
 
       for (const call of response.toolCalls) {
@@ -482,7 +485,7 @@ export async function runSpawnAgent(
             } else {
               const prepared = await prepareWriteChange(parent, call);
               if (prepared.change) {
-                result = await applyWriteFile(parent.workspace, call);
+                result = await applyWriteFile(parent.workspace, call, prepared.change);
                 await recordAppliedWrite(parent, prepared.change, options.deferReview);
                 filesTouched.push(prepared.change.path);
                 if (options.deferReview) {

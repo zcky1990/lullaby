@@ -26,7 +26,7 @@ interface PersistedPendingChange {
   name: string;
   arguments: string;
   path: string;
-  action: "create" | "update";
+  action: "create" | "update" | "delete";
   before: string;
   after: string;
   hunks: DiffHunk[];
@@ -124,7 +124,7 @@ export function parsePendingChanges(json: string): Map<string, PendingChange> {
         arguments: typeof row.arguments === "string" ? row.arguments : "{}",
       },
       path: row.path,
-      action: row.action === "create" ? "create" : "update",
+      action: row.action === "create" ? "create" : row.action === "delete" ? "delete" : "update",
       before: row.before,
       after: row.after,
       hunks: row.hunks as DiffHunk[],
@@ -208,7 +208,7 @@ async function hydrateRow(row: ChatRunRow): Promise<Run | undefined> {
     const diff = diffLines(change.before, change.after);
     changes.push({
       path: change.path,
-      action: change.action,
+      action: change.action === "create" ? "create" : "update",
       diff: diff.diff,
       added: diff.added,
       removed: diff.removed,

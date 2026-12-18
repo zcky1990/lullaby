@@ -56,8 +56,12 @@ type SavePatch = {
   maxSteps?: number | null;
   writeReviewMode?: WriteReviewMode;
   reviewKeepHours?: number;
+  autoCompact?: boolean;
+  autoCompactThreshold?: number;
   chatBackgroundMode?: ChatBackgroundMode;
 };
+
+const DEFAULT_AUTO_COMPACT_THRESHOLD = 0.8;
 
 export function ChatToolsSettings() {
   const [autoApproveWrites, setAutoApproveWrites] = useState(false);
@@ -69,6 +73,10 @@ export function ChatToolsSettings() {
   const [reviewKeepHours, setReviewKeepHours] = useState(DEFAULT_REVIEW_KEEP_HOURS);
   const [reviewKeepDraft, setReviewKeepDraft] = useState(String(DEFAULT_REVIEW_KEEP_HOURS));
   const [chatBackgroundMode, setChatBackgroundMode] = useState<ChatBackgroundMode>("park");
+  const [autoCompact, setAutoCompact] = useState(true);
+  const [autoCompactThreshold, setAutoCompactThreshold] = useState(
+    DEFAULT_AUTO_COMPACT_THRESHOLD,
+  );
   const [tools, setTools] = useState<ChatToolCatalogEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -107,6 +115,8 @@ export function ChatToolsSettings() {
     setReviewKeepHours(keep);
     setReviewKeepDraft(String(keep));
     setChatBackgroundMode(res.chatBackgroundMode ?? "park");
+    setAutoCompact(res.autoCompact ?? true);
+    setAutoCompactThreshold(res.autoCompactThreshold ?? DEFAULT_AUTO_COMPACT_THRESHOLD);
     setTools(res.tools);
   };
 
@@ -121,6 +131,8 @@ export function ChatToolsSettings() {
         maxSteps: patch.maxSteps !== undefined ? patch.maxSteps : maxSteps,
         writeReviewMode: patch.writeReviewMode ?? writeReviewMode,
         reviewKeepHours: patch.reviewKeepHours ?? reviewKeepHours,
+        autoCompact: patch.autoCompact ?? autoCompact,
+        autoCompactThreshold: patch.autoCompactThreshold ?? autoCompactThreshold,
         chatBackgroundMode: patch.chatBackgroundMode ?? chatBackgroundMode,
       };
       const res = await api.saveChatToolsSettings(payload);
@@ -295,6 +307,47 @@ export function ChatToolsSettings() {
                 </>
               )
               : null}
+
+            {/* NEXT-4: auto-compaction konteks (ambang 50–95%, default 80%). */}
+            <div className="flex flex-col gap-2 rounded-md border p-4">
+              <div className="flex items-center gap-2">
+                <Label htmlFor="chat-auto-compact" className="text-xs font-medium">
+                  {t("settings.tools.autoCompactTitle")}
+                </Label>
+                <Switch
+                  id="chat-auto-compact"
+                  className="ml-auto"
+                  checked={autoCompact}
+                  disabled={busy}
+                  onCheckedChange={(checked) => void save({ autoCompact: checked })}
+                />
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {t("settings.tools.autoCompactDescription")}
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <Input
+                  id="chat-auto-compact-threshold"
+                  type="number"
+                  min={50}
+                  max={95}
+                  inputMode="numeric"
+                  className="h-8 w-24 text-xs"
+                  value={Math.round(autoCompactThreshold * 100)}
+                  disabled={busy || !autoCompact}
+                  onChange={(event) => {
+                    const percent = Number(event.target.value);
+                    if (!Number.isFinite(percent)) return;
+                    const ratio = Math.min(0.95, Math.max(0.5, Math.round(percent) / 100));
+                    setAutoCompactThreshold(ratio);
+                    void save({ autoCompactThreshold: ratio });
+                  }}
+                />
+                <span className="text-xs text-muted-foreground">
+                  {t("settings.tools.autoCompactPercent")}
+                </span>
+              </div>
+            </div>
 
             <div className="flex flex-col gap-2 rounded-md border p-4">
               <Label htmlFor="chat-max-steps" className="text-xs font-medium">

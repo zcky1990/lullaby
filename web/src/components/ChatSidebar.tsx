@@ -24,6 +24,7 @@ import {
   type ChatEntry,
   type DisplayAttachment,
 } from "@/components/chat/ChatMessageList";
+import { ContextUsageBar } from "@/components/chat/ContextUsageBar";
 import { SkillMentionMenu, type SkillOption } from "@/components/SkillMentionMenu";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -1700,6 +1701,13 @@ export function ChatSidebar({
               style={{ fontFamily: chatFontFamily, fontSize: `${chatFontSize}px` }}
             />
           </div>
+          {/* NEXT-4: indikator context window + tombol Compact session. */}
+          <ContextUsageBar
+            projectId={projectId}
+            sessionId={sessionId}
+            refreshKey={`${entries.length}-${sending ? "sending" : "idle"}`}
+            disabled={sending || !!pending}
+          />
           <div className="flex items-center gap-1 px-2 pb-2">
             <input
               ref={fileInputRef}

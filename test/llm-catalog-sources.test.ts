@@ -151,8 +151,11 @@ Deno.test("openrouter: daftar provider diturunkan dari prefix id model", () => {
   equal(sonnet.reasoning, true);
   equal(sonnet.contextLimit, 200000);
   equal(sonnet.outputLimit, 64000);
-  // Harga tidak disimpan (string per-token, tidak ditampilkan UI).
-  equal(sonnet.cost, null);
+  // NEXT-4: harga per token (string) dinormalkan ke USD per 1 juta token supaya
+  // estimasi biaya bisa dihitung; model tanpa `pricing` tetap `null`.
+  deepEqual(sonnet.cost, { input: 3, output: 15 });
+  const haiku = models.find((model) => model.id === "anthropic/claude-haiku-4.5")!;
+  equal(haiku.cost, null);
 
   const gpt = (catalog.models.openai ?? [])[0];
   equal(gpt.id, "openai/gpt-5");

@@ -69,6 +69,7 @@ import { handleBackupRequest } from "./src/server/routes/backup.ts";
 import { handleChatReviewRequest } from "./src/server/routes/chat-review.ts";
 import { handleChatRunRequest } from "./src/server/routes/chat-runs.ts";
 import { handleChatSessionRequest } from "./src/server/routes/chat-sessions.ts";
+import { handleChatUsageRequest } from "./src/server/routes/chat-usage.ts";
 import { handleDocStudioRequest } from "./src/server/routes/doc-studio.ts";
 import { handleGithubPrRequest } from "./src/server/routes/github-pr.ts";
 import { handleGitActionRequest } from "./src/server/routes/git-actions.ts";
@@ -495,6 +496,7 @@ const server = Deno.serve(
     return (await handleTrayWorkflowsRequest(req)) ??
       (await handleTrayChatsRequest(req)) ??
       (await handleChatSessionRequest(req)) ??
+      (await handleChatUsageRequest(req)) ??
       (await handleChatRunRequest(req)) ??
       (await handleChatReviewRequest(req)) ??
       (await handleDocStudioRequest(req)) ??

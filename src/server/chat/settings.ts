@@ -1,6 +1,7 @@
 import { getAppSetting, setAppSetting } from "../../db/db.ts";
 import { normalizeMaxSteps } from "./max-steps.ts";
 import { setPendingReviewTtlMs } from "./state.ts";
+import { DEFAULT_AUTO_COMPACT_THRESHOLD, normalizeAutoCompactThreshold } from "./usage.ts";
 
 const AUTO_APPROVE_WRITES_KEY = "auto_approve_writes";
 const CHAT_DISABLED_TOOLS_KEY = "chat_disabled_tools";
@@ -8,6 +9,9 @@ const CHAT_AUTO_APPROVE_TOOLS_KEY = "chat_auto_approve_tools";
 const CHAT_MAX_STEPS_KEY = "chat_max_steps";
 const CHAT_WRITE_REVIEW_MODE_KEY = "chat_write_review_mode";
 const CHAT_REVIEW_KEEP_HOURS_KEY = "chat_review_keep_hours";
+/** NEXT-4: auto-compaction saat konteks melewati ambang (default aktif, 80%). */
+const CHAT_AUTO_COMPACT_KEY = "chat_auto_compact";
+const CHAT_AUTO_COMPACT_THRESHOLD_KEY = "chat_auto_compact_threshold";
 
 export const DEFAULT_REVIEW_KEEP_HOURS = 24;
 export const MIN_REVIEW_KEEP_HOURS = 1;
@@ -28,6 +32,13 @@ export interface ChatToolsSettings {
   writeReviewMode: WriteReviewMode;
   /** How long deferred-review runs stay in memory (hours). Default 24. */
   reviewKeepHours: number;
+  /**
+   * NEXT-4: ringkas otomatis turn lama saat keterisian context window melewati
+   * `autoCompactThreshold` (sekali per ambang, tidak loop).
+   */
+  autoCompact: boolean;
+  /** Ambang fraksi 0–1 (default 0.8 = 80%). */
+  autoCompactThreshold: number;
 }
 
 function parseStringArray(raw: string | null): string[] {
@@ -71,6 +82,11 @@ export async function readChatToolsSettings(): Promise<ChatToolsSettings> {
     ? DEFAULT_REVIEW_KEEP_HOURS
     : normalizeReviewKeepHours(Number(rawKeep));
   setPendingReviewTtlMs(reviewKeepHoursToMs(reviewKeepHours));
+  const autoCompact = (await getAppSetting(CHAT_AUTO_COMPACT_KEY)) !== "false";
+  const rawThreshold = (await getAppSetting(CHAT_AUTO_COMPACT_THRESHOLD_KEY))?.trim() ?? "";
+  const autoCompactThreshold = rawThreshold === ""
+    ? DEFAULT_AUTO_COMPACT_THRESHOLD
+    : normalizeAutoCompactThreshold(Number(rawThreshold));
   return {
     autoApproveWrites,
     disabledTools,
@@ -78,6 +94,8 @@ export async function readChatToolsSettings(): Promise<ChatToolsSettings> {
     maxSteps,
     writeReviewMode,
     reviewKeepHours,
+    autoCompact,
+    autoCompactThreshold,
   };
 }
 
@@ -91,6 +109,8 @@ export async function addAutoApprovedTool(name: string): Promise<void> {
 export {
   AUTO_APPROVE_WRITES_KEY,
   CHAT_AUTO_APPROVE_TOOLS_KEY,
+  CHAT_AUTO_COMPACT_KEY,
+  CHAT_AUTO_COMPACT_THRESHOLD_KEY,
   CHAT_DISABLED_TOOLS_KEY,
   CHAT_MAX_STEPS_KEY,
   CHAT_REVIEW_KEEP_HOURS_KEY,

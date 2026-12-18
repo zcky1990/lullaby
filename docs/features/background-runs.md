@@ -441,7 +441,7 @@ Konfigurasi run ikut disimpan di `chat_runs` lewat `ensureColumn` (`provider_id`
   dkk — tidak pernah diulang otomatis: barisnya ditandai `needs_review`, hasilnya dilaporkan ke
   model dan ke UI (`ChatResponse.needsReview`
   - langkah `Butuh review: …` di stream), dan langkah itu harus dicek manual.
-- `write_file` hanya diulang bila **hash** isi file di disk masih sama dengan hash sebelum eksekusi
+- tool tulis file (`write_file`/`edit_file`/`delete_file`) (semua `WRITE_TOOLS`) hanya diulang bila **hash** isi file di disk masih sama dengan hash sebelum eksekusi
   (file belum tersentuh); kalau isi di disk sudah sama dengan hasil tulis, langkah di-skip supaya
   tidak menulis dua kali.
 

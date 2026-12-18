@@ -21,6 +21,7 @@ export const review: MessageDict = {
     "), but the following changes are already written to disk — Keep/Revert still works.",
   "review.tab.action.create": "new",
   "review.tab.action.update": "modified",
+  "review.tab.action.delete": "deleted",
   "review.tab.hunk": "Hunk {index}",
   "review.tab.decision": " · {decision}",
   "review.tab.decision.accepted": "accepted",

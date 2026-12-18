@@ -1,6 +1,7 @@
 import type { LlmProviderRow } from "../../db/db.ts";
 import { request } from "../../integrations/http.ts";
 import type { ChatAttachment, ChatTurn, ToolCall, ToolDef } from "./types.ts";
+import { type LlmUsage, normalizeUsage } from "./usage.ts";
 
 export interface CompleteOptions {
   workspace?: string | null;
@@ -13,6 +14,11 @@ export interface CompleteOptions {
 export interface CompleteResult {
   text: string;
   toolCalls: ToolCall[];
+  /**
+   * NEXT-4: pemakaian token dari provider (OpenAI-compatible maupun Anthropic).
+   * `undefined` bila provider tidak mengirim objek `usage`.
+   */
+  usage?: LlmUsage;
 }
 
 function asCompleteOptions(
@@ -85,7 +91,7 @@ async function completeOpenAi(
   temperature?: number,
   maxTokens?: number,
   signal?: AbortSignal,
-): Promise<{ text: string; toolCalls: ToolCall[] }> {
+): Promise<CompleteResult> {
   const base = (provider.base_url ?? "").replace(/\/+$/, "");
   if (!base) throw new Error("baseUrl provider LLM belum diisi.");
   const body: Record<string, unknown> = {
@@ -121,6 +127,7 @@ async function completeOpenAi(
         }>;
       };
     }>;
+    usage?: unknown;
   };
   const message = json.choices?.[0]?.message;
   const toolCalls = (message?.tool_calls ?? []).map((call, index) => ({
@@ -128,7 +135,10 @@ async function completeOpenAi(
     name: call.function?.name ?? "",
     arguments: call.function?.arguments ?? "{}",
   }));
-  return { text: message?.content ?? "", toolCalls };
+  // NEXT-4: `usage` (prompt/completion/cached tokens) ikut dikembalikan supaya
+  // bisa disimpan ke SQLite + dihitung estimasi biayanya.
+  const usage = json.usage ? normalizeUsage(json.usage, "openai") : undefined;
+  return { text: message?.content ?? "", toolCalls, ...(usage ? { usage } : {}) };
 }
 
 async function completeAnthropic(
@@ -138,7 +148,7 @@ async function completeAnthropic(
   temperature?: number,
   maxTokens?: number,
   signal?: AbortSignal,
-): Promise<{ text: string; toolCalls: ToolCall[] }> {
+): Promise<CompleteResult> {
   const base = (provider.base_url ?? "").replace(/\/+$/, "");
   if (!base) throw new Error("baseUrl provider LLM belum diisi.");
 
@@ -227,6 +237,7 @@ async function completeAnthropic(
   if (!res.ok) throw new Error(`LLM HTTP ${res.status}: ${res.text.slice(0, 300)}`);
   const json = JSON.parse(res.text || "{}") as {
     content?: Array<{ type?: string; text?: string; id?: string; name?: string; input?: unknown }>;
+    usage?: unknown;
   };
   let text = "";
   const toolCalls: ToolCall[] = [];
@@ -240,7 +251,10 @@ async function completeAnthropic(
       });
     }
   }
-  return { text, toolCalls };
+  // Anthropic: `input_tokens` + `cache_read_input_tokens` + `cache_creation_input_tokens`
+  // dinormalkan di `normalizeUsage` supaya konteks & biaya tetap utuh.
+  const usage = json.usage ? normalizeUsage(json.usage, "anthropic") : undefined;
+  return { text, toolCalls, ...(usage ? { usage } : {}) };
 }
 
 export function complete(

@@ -13,6 +13,7 @@ import {
   WorkflowSettingsInput,
 } from "../../config/schema.ts";
 import { ChatToolsSettingsPatchInput } from "../../config/schema_background_patch.ts";
+import { normalizeAutoCompactThreshold } from "../chat/usage.ts";
 import { PromptsSettingsPatchInput } from "../../config/schema_prompts_patch.ts";
 import { log } from "../../core/logger.ts";
 import { getAppSetting, getProject, setAppSetting } from "../../db/db.ts";
@@ -29,6 +30,8 @@ import {
 import {
   AUTO_APPROVE_WRITES_KEY,
   CHAT_AUTO_APPROVE_TOOLS_KEY,
+  CHAT_AUTO_COMPACT_KEY,
+  CHAT_AUTO_COMPACT_THRESHOLD_KEY,
   CHAT_DISABLED_TOOLS_KEY,
   CHAT_MAX_STEPS_KEY,
   CHAT_REVIEW_KEEP_HOURS_KEY,
@@ -210,6 +213,9 @@ export async function getChatToolsSettingsHandler(): Promise<Response> {
     maxSteps: settings.maxSteps,
     writeReviewMode: settings.writeReviewMode,
     reviewKeepHours: settings.reviewKeepHours,
+    // NEXT-4: auto-compaction konteks (ambang fraksi 0–1).
+    autoCompact: settings.autoCompact,
+    autoCompactThreshold: settings.autoCompactThreshold,
     keepRunningOnClose,
     // BG-2: mode efektif (`off` | `park` | `background`); dipakai UI Global Settings.
     chatBackgroundMode: chatBackgroundMode(),
@@ -248,6 +254,14 @@ export async function saveChatToolsSettingsHandler(req: Request): Promise<Respon
   await setAppSetting(CHAT_MAX_STEPS_KEY, maxSteps == null ? "" : String(maxSteps));
   await setAppSetting(CHAT_WRITE_REVIEW_MODE_KEY, writeReviewMode);
   await setAppSetting(CHAT_REVIEW_KEEP_HOURS_KEY, String(reviewKeepHours));
+  const autoCompact = parsed.data.autoCompact === undefined
+    ? current.autoCompact
+    : parsed.data.autoCompact;
+  const autoCompactThreshold = parsed.data.autoCompactThreshold === undefined
+    ? current.autoCompactThreshold
+    : normalizeAutoCompactThreshold(parsed.data.autoCompactThreshold);
+  await setAppSetting(CHAT_AUTO_COMPACT_KEY, autoCompact ? "true" : "false");
+  await setAppSetting(CHAT_AUTO_COMPACT_THRESHOLD_KEY, String(autoCompactThreshold));
   if (parsed.data.chatBackgroundMode !== undefined) {
     // BG-2: berlaku langsung (`window.ts` membaca cache modul ini). `off`
     // mematikan sakelar lama `keepRunningOnClose` supaya keduanya konsisten.
@@ -273,6 +287,8 @@ export async function saveChatToolsSettingsHandler(req: Request): Promise<Respon
     maxSteps,
     writeReviewMode,
     reviewKeepHours,
+    autoCompact,
+    autoCompactThreshold,
     chatBackgroundMode: chatBackgroundMode(),
   });
   return await getChatToolsSettingsHandler();

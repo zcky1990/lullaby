@@ -121,7 +121,7 @@ router inti, jadi `router.ts` tidak berubah). Auth `app_token`.
 reviewKeepHours, keepRunningOnClose, chatBackgroundMode }` (`null` `maxSteps` = unlimited).
 `writeReviewMode`:
 
-- `end` (default) — `write_file` langsung diterapkan; review dilakukan setelah run selesai
+- `end` (default) — tool tulis file (`write_file`/`edit_file`/`delete_file`) langsung diterapkan; review dilakukan setelah run selesai
   (respons `done` membawa `runId` + `pendingChanges` + `reviewDeferred: true`).
 - `before` — run berhenti dengan `status: "approval_required"` sampai hunk diputuskan.
 
@@ -261,7 +261,7 @@ Response chat: `done` | `approval_required` | `error` | `cancelled`.
 - `POST /api/projects/:id/chat/runs/:runId/resume` (BG-6) melanjutkan run berstatus `resumable` dari
   journal langkah (`chat_run_steps`): step yang sudah punya `tool_result` di-skip, tool non-idempoten
   (`write_terminal`, `create_ticket`, `sync_ticket`, `create_api_request` dll) ditandai
-  `needs_review`, dan `write_file` diulang hanya bila hash isi file di disk belum berubah. Jawabannya
+  `needs_review`, dan tool tulis file (`write_file`/`edit_file`/`delete_file`) diulang hanya bila hash isi file di disk belum berubah. Jawabannya
   `ChatResponse` yang sama dengan `POST /chat` (`done` | `approval_required` | `error` |
   `cancelled`); `404 run_not_found` bila run tidak ada, `409 run_already_running` bila run itu masih
   berjalan. Detail: `docs/features/background-runs.md`.

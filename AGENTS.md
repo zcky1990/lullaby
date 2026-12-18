@@ -213,17 +213,20 @@ local run means a green PR.
   review/revert everything at the end (no blocking, no per-tool permission prompt); off + `"before"`
   = pause and accept/reject hunks before writing. Deferred-review runs stay in memory for
   `chat_review_keep_hours` (1–168, default 24; Global Settings → Tools).
-  `src/server/chat/approval.ts` decides the per-call permission prompt and never prompts for
-  `write_file` or read-only tools. Chat agent steps default to unlimited (OpenCode-style); optional
-  `chat_max_steps` in Global Settings → Tools forces a text-only summary on the final step.
-  Chat/workflow agent also has document tools (`src/server/chat/document-tools.ts`: local +
-  Docmost/Notion/Confluence) and ticket tools (`ticket-tools.ts`: local + Jira
-  list/get/update/sync/transition); those mutations apply immediately (no Review). Chat tools can be
-  disabled via `chat_disabled_tools` (same Tools section). Chat only shows a notice and dispatches
-  events (`web/src/lib/review-events.ts`). Direct editor saves use
-  `PUT /api/projects/:id/files/content` (also `writeWorkspaceFile`, no approval; user is editing).
-  The Explorer Monaco editor is editable; tabs track a `dirty` flag and save via button or
-  `Cmd/Ctrl+S` (`web/src/lib/dirty-paths.ts` drives the bold file names in the Explorer).
+  `src/server/chat/approval.ts` decides the per-call permission prompt and never prompts for write
+  tools (`write_file`/`edit_file`/`delete_file`) or read-only tools. Chat file tools live in
+  `src/server/chat/file-tools.ts` (`find_files`, `search_files`, `edit_file`, `delete_file`) and
+  `src/server/chat/git-tools.ts` (read-only `git_status`/`git_diff`/`git_log`, also allowed in Plan
+  mode); tests: `test/agent-file-tools.test.ts`. Chat agent steps default to unlimited
+  (OpenCode-style); optional `chat_max_steps` in Global Settings → Tools forces a text-only summary
+  on the final step. Chat/workflow agent also has document tools
+  (`src/server/chat/document-tools.ts`: local + Docmost/Notion/Confluence) and ticket tools
+  (`ticket-tools.ts`: local + Jira list/get/update/sync/transition); those mutations apply
+  immediately (no Review). Chat tools can be disabled via `chat_disabled_tools` (same Tools
+  section). Chat only shows a notice and dispatches events (`web/src/lib/review-events.ts`). Direct
+  editor saves use `PUT /api/projects/:id/files/content` (also `writeWorkspaceFile`, no approval;
+  user is editing). The Explorer Monaco editor is editable; tabs track a `dirty` flag and save via
+  button or `Cmd/Ctrl+S` (`web/src/lib/dirty-paths.ts` drives the bold file names in the Explorer).
 - Persistence uses `node:sqlite` (`src/db/db.ts`); keep queries parameterized and add columns via
   `ensureColumn` migrations.
 

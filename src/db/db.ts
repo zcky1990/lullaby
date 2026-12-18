@@ -245,6 +245,32 @@ CREATE TABLE IF NOT EXISTS local_tickets (
   created_at  TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+CREATE TABLE IF NOT EXISTS chat_usage (
+  id            TEXT PRIMARY KEY,
+  session_id    TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
+  project_id    TEXT NOT NULL,
+  provider_id   TEXT,
+  model         TEXT,
+  input_tokens  INTEGER NOT NULL DEFAULT 0,
+  output_tokens INTEGER NOT NULL DEFAULT 0,
+  cached_tokens INTEGER NOT NULL DEFAULT 0,
+  cost_usd      REAL,
+  created_at    TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS chat_compactions (
+  id                 TEXT PRIMARY KEY,
+  session_id         TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
+  summary            TEXT NOT NULL,
+  summary_json       TEXT NOT NULL DEFAULT '{}',
+  messages_compacted INTEGER NOT NULL DEFAULT 0,
+  tokens_before      INTEGER NOT NULL DEFAULT 0,
+  tokens_after       INTEGER NOT NULL DEFAULT 0,
+  trigger            TEXT NOT NULL DEFAULT 'manual',
+  compacted_until    TEXT,
+  created_at         TEXT NOT NULL DEFAULT (datetime('now'))
+);
 `;
 
 const ENSURE_COLUMN_TABLES = new Set([
@@ -823,18 +849,20 @@ export async function listChatMessages(sessionId: string): Promise<ChatMessageRo
   );
 }
 
+/** Mengembalikan id pesan (dipakai sebagai watermark compaction NEXT-4). */
 export async function appendChatMessage(
   sessionId: string,
   role: string,
   content: string,
   changes: ChatChange[] = [],
-): Promise<void> {
+): Promise<string> {
   const db = await getDb();
+  const id = crypto.randomUUID();
   withTransaction(db, () => {
     db.prepare(
       "INSERT INTO chat_messages (id, session_id, role, content, changes) VALUES (?, ?, ?, ?, ?)",
     ).run(
-      crypto.randomUUID(),
+      id,
       sessionId,
       role,
       content,
@@ -842,12 +870,15 @@ export async function appendChatMessage(
     );
     db.prepare("UPDATE chat_sessions SET updated_at = datetime('now') WHERE id = ?").run(sessionId);
   });
+  return id;
 }
 
 export async function deleteChatSession(id: string): Promise<void> {
   const db = await getDb();
   withTransaction(db, () => {
     db.prepare("DELETE FROM chat_messages WHERE session_id = ?").run(id);
+    db.prepare("DELETE FROM chat_usage WHERE session_id = ?").run(id);
+    db.prepare("DELETE FROM chat_compactions WHERE session_id = ?").run(id);
     db.prepare("DELETE FROM chat_sessions WHERE id = ?").run(id);
   });
 }
@@ -1953,4 +1984,237 @@ export async function pruneChatRunSteps(keepHours: number): Promise<void> {
     "DELETE FROM chat_run_steps WHERE created_at < datetime('now', ?) " +
       "AND run_id NOT IN (SELECT id FROM chat_runs WHERE status IN ('running','resumable'))",
   ).run(modifier);
+}
+
+/* -------------------------------------------------------------------------- *
+ * NEXT-4: pemakaian token, estimasi biaya, dan compaction sesi panjang.
+ * -------------------------------------------------------------------------- */
+
+export interface ChatUsageRow {
+  id: string;
+  session_id: string;
+  project_id: string;
+  provider_id: string | null;
+  model: string | null;
+  input_tokens: number;
+  output_tokens: number;
+  cached_tokens: number;
+  /** NULL = harga model tidak diketahui (bukan 0). */
+  cost_usd: number | null;
+  created_at: string;
+}
+
+export interface ChatUsageInput {
+  sessionId: string;
+  projectId: string;
+  providerId?: string | null;
+  model?: string | null;
+  inputTokens: number;
+  outputTokens: number;
+  cachedTokens?: number;
+  /** `null` = harga model tidak diketahui. */
+  costUsd: number | null;
+}
+
+export interface ChatUsageTotalsRow {
+  calls: number;
+  inputTokens: number;
+  outputTokens: number;
+  cachedTokens: number;
+  costUsd: number;
+  /** Jumlah panggilan yang modelnya tanpa metadata harga. */
+  unknownPriceCalls: number;
+}
+
+function count(value: unknown): number {
+  const n = Number(value ?? 0);
+  return Number.isFinite(n) ? n : 0;
+}
+
+export async function appendChatUsage(input: ChatUsageInput): Promise<ChatUsageRow> {
+  const db = await getDb();
+  const id = crypto.randomUUID();
+  db.prepare(
+    "INSERT INTO chat_usage (id, session_id, project_id, provider_id, model, input_tokens, " +
+      "output_tokens, cached_tokens, cost_usd) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  ).run(
+    id,
+    input.sessionId,
+    input.projectId,
+    input.providerId ?? null,
+    input.model ?? null,
+    Math.max(0, Math.round(input.inputTokens)),
+    Math.max(0, Math.round(input.outputTokens)),
+    Math.max(0, Math.round(input.cachedTokens ?? 0)),
+    input.costUsd ?? null,
+  );
+  const row = db.prepare("SELECT * FROM chat_usage WHERE id = ?").get(id);
+  return row as unknown as ChatUsageRow;
+}
+
+export async function listChatUsage(
+  sessionId: string,
+  limit = 500,
+): Promise<ChatUsageRow[]> {
+  const db = await getDb();
+  return rows<ChatUsageRow>(
+    db
+      .prepare(
+        "SELECT * FROM chat_usage WHERE session_id = ? ORDER BY created_at DESC, rowid DESC " +
+          "LIMIT ?",
+      )
+      .all(sessionId, Math.max(1, Math.floor(limit))),
+  );
+}
+
+/** Agregasi murni baris `chat_usage` → total (dipakai sesi & laporan). */
+export function summarizeChatUsage(
+  list: Array<Pick<ChatUsageRow, "input_tokens" | "output_tokens" | "cached_tokens" | "cost_usd">>,
+): ChatUsageTotalsRow {
+  const totals: ChatUsageTotalsRow = {
+    calls: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    cachedTokens: 0,
+    costUsd: 0,
+    unknownPriceCalls: 0,
+  };
+  for (const row of list) {
+    totals.calls += 1;
+    totals.inputTokens += count(row.input_tokens);
+    totals.outputTokens += count(row.output_tokens);
+    totals.cachedTokens += count(row.cached_tokens);
+    if (row.cost_usd === null || row.cost_usd === undefined) {
+      totals.unknownPriceCalls += 1;
+      continue;
+    }
+    totals.costUsd += count(row.cost_usd);
+  }
+  totals.costUsd = Math.round(totals.costUsd * 1e8) / 1e8;
+  return totals;
+}
+
+export async function chatUsageTotals(sessionId: string): Promise<ChatUsageTotalsRow> {
+  return summarizeChatUsage(await listChatUsage(sessionId));
+}
+
+export interface ChatUsageSummaryRow extends ChatUsageTotalsRow {
+  sessionId: string;
+  sessionTitle: string;
+  projectId: string;
+  projectName: string;
+  lastUsedAt: string | null;
+}
+
+/** Ringkasan pemakaian per sesi (dipakai `GET /api/reports/usage`). */
+export async function listChatUsageSummary(limit = 50): Promise<ChatUsageSummaryRow[]> {
+  const db = await getDb();
+  const result = db
+    .prepare(
+      "SELECT u.session_id AS sessionId, COALESCE(s.title, 'Chat') AS sessionTitle, " +
+        "u.project_id AS projectId, COALESCE(p.name, '') AS projectName, " +
+        "COUNT(*) AS calls, SUM(u.input_tokens) AS inputTokens, " +
+        "SUM(u.output_tokens) AS outputTokens, SUM(u.cached_tokens) AS cachedTokens, " +
+        "SUM(CASE WHEN u.cost_usd IS NULL THEN 0 ELSE u.cost_usd END) AS costUsd, " +
+        "SUM(CASE WHEN u.cost_usd IS NULL THEN 1 ELSE 0 END) AS unknownPriceCalls, " +
+        "MAX(u.created_at) AS lastUsedAt " +
+        "FROM chat_usage u " +
+        "LEFT JOIN chat_sessions s ON s.id = u.session_id " +
+        "LEFT JOIN projects p ON p.id = u.project_id " +
+        "GROUP BY u.session_id " +
+        "ORDER BY MAX(u.created_at) DESC LIMIT ?",
+    )
+    .all(Math.max(1, Math.floor(limit)));
+  return rows<Record<string, unknown>>(result).map((row) => ({
+    sessionId: String(row.sessionId ?? ""),
+    sessionTitle: String(row.sessionTitle ?? "Chat"),
+    projectId: String(row.projectId ?? ""),
+    projectName: String(row.projectName ?? ""),
+    lastUsedAt: row.lastUsedAt ? String(row.lastUsedAt) : null,
+    calls: count(row.calls),
+    inputTokens: count(row.inputTokens),
+    outputTokens: count(row.outputTokens),
+    cachedTokens: count(row.cachedTokens),
+    costUsd: Math.round(count(row.costUsd) * 1e8) / 1e8,
+    unknownPriceCalls: count(row.unknownPriceCalls),
+  }));
+}
+
+export interface ChatCompactionRow {
+  id: string;
+  session_id: string;
+  summary: string;
+  summary_json: string;
+  messages_compacted: number;
+  tokens_before: number;
+  tokens_after: number;
+  /** `manual` (tombol Compact session) atau `auto` (ambang context window). */
+  trigger: string;
+  /** Watermark: `id` pesan terakhir yang dirangkum (bukan timestamp). */
+  compacted_until: string | null;
+  created_at: string;
+}
+
+export interface ChatCompactionInput {
+  sessionId: string;
+  summary: string;
+  summaryJson?: string;
+  messagesCompacted: number;
+  tokensBefore: number;
+  tokensAfter: number;
+  trigger: "manual" | "auto";
+  compactedUntil?: string | null;
+}
+
+export async function insertChatCompaction(
+  input: ChatCompactionInput,
+): Promise<ChatCompactionRow> {
+  const db = await getDb();
+  const id = crypto.randomUUID();
+  db.prepare(
+    "INSERT INTO chat_compactions (id, session_id, summary, summary_json, messages_compacted, " +
+      "tokens_before, tokens_after, trigger, compacted_until) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  ).run(
+    id,
+    input.sessionId,
+    input.summary,
+    input.summaryJson ?? "{}",
+    Math.max(0, Math.round(input.messagesCompacted)),
+    Math.max(0, Math.round(input.tokensBefore)),
+    Math.max(0, Math.round(input.tokensAfter)),
+    input.trigger === "auto" ? "auto" : "manual",
+    input.compactedUntil ?? null,
+  );
+  const row = db.prepare("SELECT * FROM chat_compactions WHERE id = ?").get(id);
+  return row as unknown as ChatCompactionRow;
+}
+
+/**
+ * Riwayat compaction sebuah sesi (terlama → terbaru). Baris asli di
+ * `chat_messages` tidak pernah dihapus, jadi riwayat lengkap tetap bisa
+ * di-expand di UI.
+ */
+export async function listChatCompactions(sessionId: string): Promise<ChatCompactionRow[]> {
+  const db = await getDb();
+  return rows<ChatCompactionRow>(
+    db
+      .prepare(
+        "SELECT * FROM chat_compactions WHERE session_id = ? ORDER BY created_at, rowid",
+      )
+      .all(sessionId),
+  );
+}
+
+/** Compaction terakhir (dipakai `startChat` untuk memangkas konteks). */
+export async function latestChatCompaction(
+  sessionId: string,
+): Promise<ChatCompactionRow | null> {
+  const db = await getDb();
+  const row = db
+    .prepare(
+      "SELECT * FROM chat_compactions WHERE session_id = ? ORDER BY created_at DESC, rowid DESC " +
+        "LIMIT 1",
+    )
+    .get(sessionId);
+  return (row as ChatCompactionRow | undefined) ?? null;
 }

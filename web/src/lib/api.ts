@@ -357,6 +357,10 @@ export interface ChatToolsSettingsResponse {
   writeReviewMode: WriteReviewMode;
   /** Hours to keep deferred-review runs (default 24). */
   reviewKeepHours: number;
+  /** NEXT-4: auto-compaction saat context window melewati ambang. */
+  autoCompact?: boolean;
+  /** NEXT-4: ambang fraksi 0–1 (default 0.8). */
+  autoCompactThreshold?: number;
   /** BG-2: mode efektif menutup window saat run chat berjalan. */
   chatBackgroundMode?: ChatBackgroundMode;
   /** Sakelar lama (master switch) yang dipakai server. */
@@ -1354,6 +1358,8 @@ export const api = {
     maxSteps?: number | null;
     writeReviewMode?: WriteReviewMode;
     reviewKeepHours?: number;
+    autoCompact?: boolean;
+    autoCompactThreshold?: number;
     chatBackgroundMode?: ChatBackgroundMode;
     keepRunningOnClose?: boolean;
   }) =>

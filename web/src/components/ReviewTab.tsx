@@ -15,6 +15,17 @@ import { dispatchChatResponse } from "@/lib/review-events";
 import { cn } from "@/lib/utils";
 
 /**
+ * Key i18n label aksi file. `delete` datang dari tool `delete_file` (NEXT-1);
+ * tipe `PendingFileChange.action` di `lib/api.ts` masih `create | update`, jadi
+ * aksinya dibandingkan sebagai string.
+ */
+function actionLabelKey(action: string): string {
+  if (action === "delete") return "review.tab.action.delete";
+  if (action === "create") return "review.tab.action.create";
+  return "review.tab.action.update";
+}
+
+/**
  * Tab Review. Datanya dibaca dari API (`GET /api/chat/review?runId=` →
  * tabel `chat_runs`), bukan dari state stream chat, sehingga tetap tersedia
  * setelah aplikasi restart/crash.
@@ -166,9 +177,7 @@ export function ReviewTab({
                 <span className="min-w-0 flex-1 truncate font-mono text-xs">{change.path}</span>
                 <span className="shrink-0 text-[11px] text-muted-foreground">
                   {`${
-                    change.action === "create"
-                      ? t("review.tab.action.create")
-                      : t("review.tab.action.update")
+                    t(actionLabelKey(change.action))
                   } · +${change.added} −${change.removed}`}
                 </span>
               </div>

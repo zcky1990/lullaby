@@ -20,5 +20,11 @@ export type ChatBackgroundModeInput = z.infer<typeof ChatBackgroundModeInput>;
  */
 export const ChatToolsSettingsPatchInput = ChatToolsSettingsInput.extend({
   chatBackgroundMode: ChatBackgroundModeInput.optional(),
+  /**
+   * NEXT-4: ringkas otomatis turn lama saat context window melewati ambang
+   * (`autoCompactThreshold`, fraksi 0.5–0.95, default 0.8).
+   */
+  autoCompact: z.boolean().optional(),
+  autoCompactThreshold: z.number().min(0.5).max(0.95).optional(),
 });
 export type ChatToolsSettingsPatchInput = z.infer<typeof ChatToolsSettingsPatchInput>;

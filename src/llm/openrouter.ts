@@ -32,8 +32,10 @@
  * }
  * ```
  *
- * Harga sengaja **tidak** disimpan (UI zero-config tidak menampilkannya dan
- * nilainya berupa string per-token yang membuat snapshot membengkak).
+ * `pricing` (USD **per token**, dikirim sebagai string) dinormalkan menjadi
+ * `cost: { input, output }` **per 1 juta token** — bentuk yang sama dengan
+ * models.dev — supaya `src/server/chat/usage.ts` bisa menghitung estimasi biaya
+ * (NEXT-4).
  */
 import type { CatalogModel, CatalogProvider, NormalizedCatalog } from "./models-dev.ts";
 
@@ -163,6 +165,29 @@ function isChatModel(architecture: Record<string, unknown>): boolean {
   return outputs.includes("text");
 }
 
+/** String/number harga per token → angka (menerima `"0.000003"` maupun `3e-6`). */
+function asPrice(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value !== "string" || !value.trim()) return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+/**
+ * `pricing.prompt` / `pricing.completion` OpenRouter (USD per token) →
+ * `{ input, output }` USD per 1 juta token. `null` bila keduanya tidak ada
+ * (harga tidak diketahui → biaya tidak diklaim 0).
+ */
+function normalizePricing(raw: unknown): CatalogModel["cost"] {
+  const pricing = asRecord(raw);
+  const prompt = asPrice(pricing.prompt);
+  const completion = asPrice(pricing.completion);
+  if (prompt === null && completion === null) return null;
+  const perMillion = (value: number | null) =>
+    value === null ? 0 : Math.round(value * 1_000_000 * 1e6) / 1e6;
+  return { input: perMillion(prompt), output: perMillion(completion) };
+}
+
 function normalizeModel(raw: unknown): CatalogModel | null {
   const entry = asRecord(raw);
   const id = asString(entry.id);
@@ -178,7 +203,7 @@ function normalizeModel(raw: unknown): CatalogModel | null {
     outputLimit: asNumber(topProvider.max_completion_tokens),
     toolCall: parameters.includes("tools"),
     reasoning: parameters.includes("reasoning") || parameters.includes("include_reasoning"),
-    cost: null,
+    cost: normalizePricing(entry.pricing),
   };
 }
 

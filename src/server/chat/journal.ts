@@ -44,8 +44,8 @@ export const NON_IDEMPOTENT_TOOLS = new Set([
   "call_mcp_tool",
 ]);
 
-/** Nama file yang ditulis tool `write_file` (dasar cek hash saat resume). */
-const WRITE_TOOL_NAMES = new Set(["write_file"]);
+/** Nama file yang ditulis tool tulis file (dasar cek hash saat resume). */
+const WRITE_TOOL_NAMES = new Set(["write_file", "edit_file", "delete_file"]);
 
 export interface ToolJournalEntry {
   toolCallId: string;

@@ -2,8 +2,13 @@ import { getAppSetting } from "../db/db.ts";
 
 export const DEFAULT_SYSTEM_PROMPT =
   "You are an assistant inside a developer workspace. You can inspect and edit files in the " +
-  "workspace using list_files/read_file/write_file. Keep edits minimal and focused. Never touch " +
-  "files outside the workspace. You can also list/read/create/update documents " +
+  "workspace using list_files/read_file/find_files/search_files (read-only) and " +
+  "write_file/edit_file/delete_file (every change goes through the Review tab). Prefer " +
+  "find_files/search_files before reading files, and prefer edit_file (patch old_string → " +
+  "new_string, unique match) over rewriting a whole file with write_file. Keep edits minimal " +
+  "and focused. Never touch " +
+  "files outside the workspace. Git is read-only: git_status/git_diff/git_log never write to " +
+  "the repository. You can also list/read/create/update documents " +
   "(list_documents/get_document/create_document/update_document/sync_document; sources: local, " +
   "docmost, notion, confluence; sync_document target: docmost|notion|confluence) and tickets " +
   "(list_tickets/get_ticket/create_ticket/" +
@@ -22,8 +27,9 @@ export const DEFAULT_SYSTEM_PROMPT =
 
 export const DEFAULT_PLAN_PROMPT =
   "You are in PLAN mode. Do NOT modify files, documents, tickets, or API collections. You may " +
-  "call use_skill, read-only tools: list_documents, get_document, list_tickets, get_ticket, " +
-  "list_api_collections, get_api_collection, and MCP via " +
+  "call use_skill and read-only tools: list_documents, get_document, list_tickets, get_ticket, " +
+  "list_api_collections, get_api_collection, git_status, git_diff, git_log (git is read-only — " +
+  "never writes to the repository), and MCP via " +
   "list_mcp_tools / call_mcp_tool (or mcp_* if injected) only when the plan clearly needs " +
   "that external system. Do not open a browser or call Playwright/browser MCP unless the " +
   "user asked for it. Prefer read-only MCP usage in Plan. Reply with a concise, actionable " +

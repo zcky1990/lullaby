@@ -134,7 +134,7 @@ chat_run_steps(
   (tidak ada baris yatim).
 - Aturan idempotency lengkap (skip step yang sudah punya result, tool non-idempoten
   `write_terminal`/`create_ticket`/`sync_ticket`/`create_api_request` dkk → `needs_review`,
-  `write_file` diulang hanya bila hash file di disk belum berubah):
+  tool tulis file (`write_file`/`edit_file`/`delete_file`) diulang hanya bila hash file di disk belum berubah):
   [features/background-runs.md](features/background-runs.md#resume-setelah-crash-bg-6).
 
 ### `local_tickets`

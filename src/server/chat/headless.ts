@@ -64,9 +64,9 @@ export interface HeadlessAgentResult {
 
 function toolSummary(call: ToolCall, result: string): string {
   const args = safeParse(call.arguments);
-  if (call.name === "write_file") {
+  if (call.name === "write_file" || call.name === "edit_file" || call.name === "delete_file") {
     const path = typeof args.path === "string" ? args.path : "?";
-    return `write_file(${path})`;
+    return `${call.name}(${path})`;
   }
   if (call.name === "read_file" || call.name === "list_files") {
     const path = typeof args.path === "string" ? args.path : ".";
@@ -218,6 +218,9 @@ export async function runHeadlessAgent(input: HeadlessAgentInput): Promise<Headl
         "get_ticket",
         "list_api_collections",
         "get_api_collection",
+        "git_status",
+        "git_diff",
+        "git_log",
       ]);
       for (const call of response.toolCalls) {
         let result: string;

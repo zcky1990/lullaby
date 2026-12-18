@@ -22,6 +22,7 @@ export const review: MessageDict = {
     "), tetapi perubahan berikut sudah tertulis di disk — Keep/Revert tetap bisa dilakukan.",
   "review.tab.action.create": "baru",
   "review.tab.action.update": "diubah",
+  "review.tab.action.delete": "dihapus",
   "review.tab.hunk": "Hunk {index}",
   "review.tab.decision": " · {decision}",
   "review.tab.decision.accepted": "accepted",

@@ -1,11 +1,6 @@
 import { LocalTicketInput } from "../../config/schema.ts";
 import { createLocalTicket, listLocalTickets } from "../../db/db.ts";
-import {
-  listDirectory,
-  readWorkspaceFile,
-  readWorkspaceFileRaw,
-  writeWorkspaceFile,
-} from "../../fs/workspace.ts";
+import { listDirectory, readWorkspaceFile, readWorkspaceFileRaw } from "../../fs/workspace.ts";
 import {
   analyzeTicketGraph,
   findTicketByRef,
@@ -22,6 +17,14 @@ import {
   syncDocumentTool,
   updateDocumentTool,
 } from "./document-tools.ts";
+import {
+  applyFileMutation,
+  type FileMutationPlan,
+  findFilesTool,
+  planFileMutation,
+  searchFilesTool,
+} from "./file-tools.ts";
+import { executeGitTool, GIT_TOOL_NAMES } from "./git-tools.ts";
 import { safeParse } from "./llm.ts";
 import {
   CALL_MCP_TOOL_NAME,
@@ -41,7 +44,7 @@ import {
   transitionTicketTool,
   updateTicketTool,
 } from "./ticket-tools.ts";
-import type { ChatAttachment, Run, ToolCall, ToolDef } from "./types.ts";
+import type { ChatAttachment, PendingChange, Run, ToolCall, ToolDef } from "./types.ts";
 
 export { isMcpChatTool };
 
@@ -67,6 +70,17 @@ export const CHAT_TOOL_CATALOG: ChatToolCatalogEntry[] = [
     requiresApproval: false,
   },
   {
+    name: "find_files",
+    description: 'Find workspace files by glob (e.g. "src/**/*.ts"), with a result limit.',
+    requiresApproval: false,
+  },
+  {
+    name: "search_files",
+    description:
+      "Search text/regex inside workspace files with an optional path filter and result limit.",
+    requiresApproval: false,
+  },
+  {
     name: "read_file",
     description: "Read a text file from the workspace.",
     requiresApproval: false,
@@ -75,6 +89,33 @@ export const CHAT_TOOL_CATALOG: ChatToolCatalogEntry[] = [
     name: "write_file",
     description: "Create or overwrite a text file in the workspace with the given content.",
     requiresApproval: true,
+  },
+  {
+    name: "edit_file",
+    description:
+      "Replace one occurrence of old_string with new_string inside a file (patch, needs a unique " +
+      "match; use replace_all for every occurrence).",
+    requiresApproval: true,
+  },
+  {
+    name: "delete_file",
+    description: "Delete a workspace file (shows up in the Review tab before it is applied).",
+    requiresApproval: true,
+  },
+  {
+    name: "git_status",
+    description: "Read-only git status of the workspace (branch, staged/unstaged/untracked).",
+    requiresApproval: false,
+  },
+  {
+    name: "git_diff",
+    description: "Read-only git diff (optional path and staged flag). Never writes to the repo.",
+    requiresApproval: false,
+  },
+  {
+    name: "git_log",
+    description: "Read-only git log (recent commits, optional limit). Never writes to the repo.",
+    requiresApproval: false,
   },
   {
     name: "list_documents",
@@ -191,6 +232,46 @@ const TOOL_DEFS: ToolDef[] = [
     },
   },
   {
+    name: "find_files",
+    description:
+      "Find workspace files matching a glob. Use it before reading files to avoid guessing " +
+      "paths. Glob supports `*`, `**`, `?`, and `{a,b}`; a pattern without `/` matches file " +
+      "names at any depth (so `*.ts` = `**/*.ts`).",
+    parameters: {
+      type: "object",
+      properties: {
+        glob: {
+          type: "string",
+          description: "Glob pattern relative to the workspace root (default `**/*`).",
+        },
+        limit: {
+          type: "number",
+          description: "Max results (1–1000, default 100).",
+        },
+      },
+    },
+  },
+  {
+    name: "search_files",
+    description:
+      "Search text inside workspace files. Returns path, line, column, and a preview per match. " +
+      "Prefer this over reading whole files when looking for a symbol or string.",
+    parameters: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "Text or regex to search for." },
+        regex: { type: "boolean", description: "Treat query as a regex (default false)." },
+        caseSensitive: { type: "boolean", description: "Case-sensitive search (default false)." },
+        path: {
+          type: "string",
+          description: "Optional relative file/folder to limit the search to.",
+        },
+        limit: { type: "number", description: "Max matches (1–200, default 40)." },
+      },
+      required: ["query"],
+    },
+  },
+  {
     name: "read_file",
     description: "Read a text file from the workspace.",
     parameters: {
@@ -209,6 +290,79 @@ const TOOL_DEFS: ToolDef[] = [
         content: { type: "string", description: "Full new file content." },
       },
       required: ["path", "content"],
+    },
+  },
+  {
+    name: "edit_file",
+    description:
+      "Patch an existing file by replacing `old_string` with `new_string` (literal text, not " +
+      "regex). `old_string` must match exactly once; add more context around it, or pass " +
+      "`replace_all: true` to replace every occurrence. Cheaper and safer than write_file for " +
+      "large files. The change is shown as hunks in the Review tab.",
+    parameters: {
+      type: "object",
+      properties: {
+        path: { type: "string", description: "Relative file path." },
+        old_string: {
+          type: "string",
+          description: "Exact existing text to replace (must be unique unless replace_all).",
+        },
+        new_string: { type: "string", description: "Replacement text (may be empty)." },
+        replace_all: {
+          type: "boolean",
+          description: "Replace every occurrence of old_string (default false).",
+        },
+      },
+      required: ["path", "old_string", "new_string"],
+    },
+  },
+  {
+    name: "delete_file",
+    description:
+      "Delete a file in the workspace. Requires the file to exist; the deletion shows up in the " +
+      "Review tab before it is applied.",
+    parameters: {
+      type: "object",
+      properties: { path: { type: "string", description: "Relative file path." } },
+      required: ["path"],
+    },
+  },
+];
+
+/**
+ * Tool baca Git (read-only: status/diff/log). Tersedia di mode Plan maupun Build
+ * selama workspace dikonfigurasi — tidak pernah menulis ke repository.
+ */
+const GIT_READ_TOOLS: ToolDef[] = [
+  {
+    name: "git_status",
+    description: "Read-only git status of the workspace: current branch, ahead/behind, and the " +
+      "staged/unstaged/untracked files. Never modifies the repository.",
+    parameters: { type: "object", properties: {} },
+  },
+  {
+    name: "git_diff",
+    description:
+      "Read-only `git diff` of the workspace (working tree by default, index with staged=true). " +
+      "Optionally limited to one path. Never modifies the repository.",
+    parameters: {
+      type: "object",
+      properties: {
+        path: { type: "string", description: "Optional relative path to limit the diff." },
+        staged: { type: "boolean", description: "Show the staged diff (`--cached`)." },
+      },
+    },
+  },
+  {
+    name: "git_log",
+    description:
+      "Read-only `git log` of the workspace: recent commits (hash, subject, author, date, refs). " +
+      "Never modifies the repository.",
+    parameters: {
+      type: "object",
+      properties: {
+        limit: { type: "number", description: "How many commits (1–100, default 20)." },
+      },
     },
   },
 ];
@@ -557,11 +711,15 @@ function pickTicketValue<T extends string>(
 /**
  * Tool yang ditulis ke disk dan direview via tab Review.
  *
+ * NEXT-1: `edit_file` (patch parsial) dan `delete_file` ikut di sini supaya
+ * keduanya muncul sebagai hunk di Review sebelum diterapkan — sama seperti
+ * `write_file`.
+ *
  * Catatan: `write_terminal` TIDAK termasuk di sini. Ia butuh approval per-call
  * (lihat `approval.ts`) dan tidak menghasilkan diff file, jadi tidak boleh masuk
  * alur `prepareWriteChange`.
  */
-export const WRITE_TOOLS = new Set(["write_file"]);
+export const WRITE_TOOLS = new Set(["write_file", "edit_file", "delete_file"]);
 
 const MAX_TOOL_RESULT = 60_000;
 
@@ -580,6 +738,8 @@ export function toolsFor(
   const tools: ToolDef[] = [];
   if (hasSkills) tools.push(USE_SKILL_TOOL);
   tools.push(...DOC_READ_TOOLS, ...TICKET_READ_TOOLS, ...API_READ_TOOLS);
+  // NEXT-1: tool git read-only aman di mode Plan (tidak pernah menulis repo).
+  if (workspace) tools.push(...GIT_READ_TOOLS);
   if (options.allowSpawnAgent) tools.push(SPAWN_AGENT_TOOL);
   if (mode === "plan") {
     return tools.filter((tool) => !disabledTools.has(tool.name));
@@ -589,13 +749,26 @@ export function toolsFor(
   return tools.filter((tool) => !disabledTools.has(tool.name));
 }
 
-export async function applyWriteFile(workspace: string, call: ToolCall): Promise<string> {
+export async function applyWriteFile(
+  workspace: string,
+  call: ToolCall,
+  prepared?: PendingChange,
+): Promise<string> {
+  // Perubahan yang sudah direncanakan `prepareWriteChange` dipakai apa adanya
+  // supaya isi file tidak dibaca/dihitung dua kali (dan hunk = yang ditulis).
+  if (prepared) {
+    return await applyFileMutation(workspace, {
+      tool: prepared.call.name as FileMutationPlan["tool"],
+      path: prepared.path,
+      action: prepared.action,
+      before: prepared.before,
+      after: prepared.after,
+    });
+  }
   const args = safeParse(call.arguments);
-  const path = typeof args.path === "string" ? args.path : "";
-  const content = String(args.content ?? "");
-  if (!path) return "Error: path wajib diisi.";
-  await writeWorkspaceFile(workspace, path, content);
-  return `Wrote ${path} (${content.length} chars).`;
+  const planned = await planFileMutation(workspace, call.name, args);
+  if ("error" in planned) return `Error: ${planned.error}`;
+  return await applyFileMutation(workspace, planned.plan);
 }
 
 export async function executeTool(run: Run, call: ToolCall): Promise<string> {
@@ -650,6 +823,10 @@ export async function executeTool(run: Run, call: ToolCall): Promise<string> {
     if (call.name === "list_terminals") return await listTerminalsTool(run.workspace);
     if (call.name === "read_terminal") return await readTerminalTool(run.workspace, args);
     return await writeTerminalTool(run.workspace, args);
+  }
+
+  if (GIT_TOOL_NAMES.has(call.name)) {
+    return await executeGitTool(run.workspace, call.name, args);
   }
 
   if (call.name === "create_ticket") {
@@ -740,10 +917,20 @@ export async function executeTool(run: Run, call: ToolCall): Promise<string> {
     const listing = await listDirectory(workspace, path);
     return JSON.stringify(listing.entries).slice(0, MAX_TOOL_RESULT);
   }
+  if (call.name === "find_files") {
+    return await findFilesTool(workspace, args);
+  }
+  if (call.name === "search_files") {
+    return await searchFilesTool(workspace, args);
+  }
   if (call.name === "read_file") {
     const file = await readWorkspaceFile(workspace, path);
     if (file.binary) return "(binary file, not shown)";
     return file.content.slice(0, MAX_TOOL_RESULT);
+  }
+  if (call.name === "edit_file" || call.name === "delete_file") {
+    // Mutasi file wajib lewat alur Review (`prepareWriteChange` → hunk → tulis).
+    return `Error: ${call.name} harus dijalankan lewat alur review, bukan executeTool langsung.`;
   }
   return `Unknown tool: ${call.name}`;
 }

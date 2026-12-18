@@ -103,6 +103,27 @@ export function describeToolCall(call: ToolCall): string {
       if (!prompt) return "Menjalankan subagent";
       return prompt.length > 60 ? `Subagent: ${prompt.slice(0, 60)}…` : `Subagent: ${prompt}`;
     }
+    case "find_files": {
+      const glob = typeof args.glob === "string" ? args.glob.trim() : "";
+      return glob ? `Mencari file ${glob}` : "Mencari file";
+    }
+    case "search_files": {
+      const query = typeof args.query === "string" ? args.query.trim() : "";
+      return query ? `Mencari teks "${query.slice(0, 40)}"` : "Mencari teks";
+    }
+    case "edit_file":
+      return path ? `Mengedit ${path}` : "Mengedit file";
+    case "delete_file":
+      return path ? `Menghapus ${path}` : "Menghapus file";
+    case "git_status":
+      return "Melihat status git";
+    case "git_diff": {
+      const staged = args.staged === true;
+      if (!path) return staged ? "Melihat diff git (staged)" : "Melihat diff git";
+      return `Melihat diff git ${path}${staged ? " (staged)" : ""}`;
+    }
+    case "git_log":
+      return "Melihat riwayat commit";
     default:
       return call.name.startsWith("mcp_") ? `Menjalankan tool MCP ${call.name}` : call.name;
   }

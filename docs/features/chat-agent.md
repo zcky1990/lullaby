@@ -27,7 +27,7 @@ hanya memakai pesan user terakhir sebagai delta.
 
 | Mode      | Tools                                                                       | Tujuan                                |
 | --------- | --------------------------------------------------------------------------- | ------------------------------------- |
-| **Plan**  | `use_skill`, `spawn_agent`, doc/ticket reads, MCP (`mcp_*`)                 | Rencana + baca konteks (tanpa mutate file/doc/ticket app) |
+| **Plan**  | `use_skill`, `spawn_agent`, doc/ticket reads, git read-only, MCP (`mcp_*`)   | Rencana + baca konteks (tanpa mutate file/doc/ticket app) |
 | **Build** | Plan tools + file tools + doc/ticket write/sync + MCP                       | Kerja di workspace + docs/tickets + MCP |
 
 Mode disimpan di localStorage (`rnd.chatMode:v1`).
@@ -35,13 +35,30 @@ Mode disimpan di localStorage (`rnd.chatMode:v1`).
 ## Tools
 
 - Path file relatif ke `workspace_path`; path di luar ditolak
+- **File (lama)**: `list_files`, `read_file`, `write_file` (tulis ulang seluruh isi file)
+- **File (NEXT-1 / `LOCAL-435FC7`, `src/server/chat/file-tools.ts`)**:
+  - `find_files(glob, limit?)` — daftar path dari indeks `listWorkspaceFiles`; glob mendukung `*`,
+    `**`, `?`, `{a,b}`, dan glob tanpa `/` mencocokkan nama file di kedalaman mana pun
+    (`*.ts` = `**/*.ts`). Default 100 hasil, maks 1000.
+  - `search_files(query, regex?, caseSensitive?, path?, limit?)` — cari teks/regex di isi file,
+    dengan filter `path` dan batas hasil (default 40, maks 200) supaya context tidak banjir.
+  - `edit_file(path, old_string, new_string, replace_all?)` — patch parsial literal (bukan regex).
+    Gagal dengan pesan jelas bila `old_string` tidak ditemukan atau tidak unik; penggantian semua
+    occurrence hanya lewat `replace_all: true` eksplisit.
+  - `delete_file(path)` — hapus file (file harus ada).
+  - `edit_file` dan `delete_file` masuk `WRITE_TOOLS`, jadi keduanya muncul sebagai hunk di tab
+    Review sebelum diterapkan (dan bisa di-revert seperti `write_file`).
+- **Git read-only (NEXT-1, `src/server/chat/git-tools.ts`)**: `git_status`, `git_diff(path?,
+  staged?)`, `git_log(limit?)`. Hanya `status`/`diff`/`log` — tidak pernah menulis index, working
+  tree, branch, atau remote — sehingga aman dipakai di mode **Plan** maupun Build. Path argumen
+  di-guard `resolveWithin`.
 - **Documents**: `list_documents` / `get_document` (`source`: local \| docmost \| notion \|
   confluence); `create_document` / `update_document` (local \| docmost); `sync_document` (local →
   Docmost). Notion/Confluence read-only seperti UI.
 - **Tickets**: `list_tickets` / `get_ticket`; `create_ticket` / `update_ticket` / `delete_ticket`
   (local); `sync_ticket` (local → Jira/ClickUp); `transition_ticket` (Jira/ClickUp status).
 - `create_ticket` selalu menulis ke SQLite lokal (bukan langsung ke board remote)
-- Mutasi doc/ticket langsung diterapkan (tidak lewat Review tab; Review hanya `write_file`)
+- Mutasi doc/ticket langsung diterapkan (tidak lewat Review tab; Review hanya tool file)
 - `use_skill` memuat body `SKILL.md` (progressive disclosure)
 - **`spawn_agent`** (chat interaktif): delegasi sub-tugas ke child agent depth 1
   (`src/server/chat/subagent.ts`). Args: `prompt` (wajib), opsional `mode`, `roleId`,
@@ -61,8 +78,8 @@ Mode disimpan di localStorage (`rnd.chatMode:v1`).
 
 ## Dua jalur write
 
-1. **Chat `write_file`** → pending hunk → tab **Review** → `POST /api/chat/change` atau
-   `/api/chat/change-all` → baru ditulis ke disk\
+1. **Chat `write_file` / `edit_file` / `delete_file`** → pending hunk → tab **Review** →
+   `POST /api/chat/change` atau `/api/chat/change-all` → baru ditulis/dihapus di disk\
    (kecuali Global Settings → Tools → **Auto-approve file writes** aktif: langsung ke disk)
 2. **Editor Monaco** → `PUT .../files/content` langsung (user mengedit sendiri)
 
@@ -74,15 +91,17 @@ Selain Review, chat punya mekanisme izin per tool (`run.pendingPermission`, tomb
 Always allow / No* di langkah chat). Kebijakannya terpusat di `src/server/chat/approval.ts`
 (`needsToolPermission`) dan **tidak** memblok perubahan file:
 
-- `write_file` tidak pernah meminta izin per panggilan; gating-nya sepenuhnya lewat
-  `auto_approve_writes` + `chat_write_review_mode` (lihat `docs/ui.md` → Review perubahan AI).
-- Tool read-only (`read_file`, `list_files`, `get_*`, `use_skill`) juga tidak meminta izin, jadi
+- `write_file`, `edit_file`, dan `delete_file` (semua `WRITE_TOOLS`) tidak pernah meminta izin per
+  panggilan; gating-nya sepenuhnya lewat `auto_approve_writes` + `chat_write_review_mode`
+  (lihat `docs/ui.md` → Review perubahan AI).
+- Tool read-only (`read_file`, `list_files`, `find_files`, `search_files`, `git_status`,
+  `git_diff`, `git_log`, `get_*`, `use_skill`) juga tidak meminta izin, jadi
   chat berjalan sampai selesai walaupun auto-approve mati.
 - Izin hanya diminta untuk tool yang di katalog (`CHAT_TOOL_CATALOG`) bertanda
   `requiresApproval: true` **dan** bukan write tool. Saat ini tidak ada, sehingga alur izin tetap
   tersedia untuk tool baru (mis. shell) tanpa mengubah engine.
 - `disabledTools`, `autoApproveTools` (dari *Always allow*), dan `run.allowedTools` tetap dihormati.
-- Tests: `test/approval.test.ts`.
+- Tests: `test/approval.test.ts`, `test/agent-file-tools.test.ts`.
 
 ## Global Tools settings
 

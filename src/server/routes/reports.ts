@@ -1,4 +1,10 @@
-import { listLocalTickets, listProjects, listWorkflowRuns, recentEvents } from "../../db/db.ts";
+import {
+  listChatUsageSummary,
+  listLocalTickets,
+  listProjects,
+  listWorkflowRuns,
+  recentEvents,
+} from "../../db/db.ts";
 import { isAuthorized, json } from "../http.ts";
 import {
   buildDailyReport,
@@ -25,6 +31,8 @@ import {
 
 const TIMELINE_PATH = "/api/reports/timeline";
 const DAILY_PATH = "/api/reports/daily";
+/** NEXT-4: ringkasan pemakaian token + estimasi biaya chat (per sesi). */
+const USAGE_PATH = "/api/reports/usage";
 
 /** `events` dipangkas ke 1000 baris (`pruneEvents(1000)`), jadi ini seluruh riwayat. */
 const EVENT_SCAN_LIMIT = 1000;
@@ -40,9 +48,12 @@ const RUN_SCAN_LIMIT = 200;
 export async function handleReportsRequest(req: Request): Promise<Response | null> {
   const url = new URL(req.url);
   const { pathname } = url;
-  if (pathname !== TIMELINE_PATH && pathname !== DAILY_PATH) return null;
+  if (pathname !== TIMELINE_PATH && pathname !== DAILY_PATH && pathname !== USAGE_PATH) {
+    return null;
+  }
   if (!isAuthorized(req)) return json({ error: "unauthorized" }, 401);
   if (req.method.toUpperCase() !== "GET") return json({ error: "method_not_allowed" }, 405);
+  if (pathname === USAGE_PATH) return await usageResponse(url);
   return pathname === TIMELINE_PATH ? await timelineResponse(url) : await dailyResponse(url);
 }
 
@@ -71,6 +82,40 @@ async function timelineResponse(url: URL): Promise<Response> {
   }));
 
   return json({ events, total, limit: clampTimelineLimit(query.limit) });
+}
+
+/**
+ * NEXT-4: pemakaian token + estimasi biaya seluruh sesi chat.
+ *
+ * `costUsd` adalah akumulasi sesi yang **harga modelnya diketahui**;
+ * `unknownPriceCalls` > 0 berarti ada panggilan yang modelnya tanpa metadata
+ * harga (UI menandainya "harga tidak diketahui", bukan $0).
+ */
+async function usageResponse(url: URL): Promise<Response> {
+  const rawLimit = Number(url.searchParams.get("limit") ?? "");
+  const limit = Number.isFinite(rawLimit) && rawLimit > 0
+    ? Math.min(500, Math.floor(rawLimit))
+    : 100;
+  const sessions = await listChatUsageSummary(limit);
+  const totals = sessions.reduce(
+    (acc, row) => ({
+      calls: acc.calls + row.calls,
+      inputTokens: acc.inputTokens + row.inputTokens,
+      outputTokens: acc.outputTokens + row.outputTokens,
+      cachedTokens: acc.cachedTokens + row.cachedTokens,
+      costUsd: Math.round((acc.costUsd + row.costUsd) * 1e8) / 1e8,
+      unknownPriceCalls: acc.unknownPriceCalls + row.unknownPriceCalls,
+    }),
+    {
+      calls: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      cachedTokens: 0,
+      costUsd: 0,
+      unknownPriceCalls: 0,
+    },
+  );
+  return json({ totals, sessions, currency: "USD" });
 }
 
 async function dailyResponse(url: URL): Promise<Response> {

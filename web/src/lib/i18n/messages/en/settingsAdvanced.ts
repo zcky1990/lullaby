@@ -373,4 +373,8 @@ export const settingsAdvanced: MessageDict = {
   "settings.integration.mode": "Mode",
   "settings.integration.mcpNotExecuted": "mcp (not executed yet)",
   "settings.integration.testConnection": "Test Connection",
+  "settings.tools.autoCompactTitle": "Auto-compact context",
+  "settings.tools.autoCompactDescription":
+    "When context window usage crosses the threshold, older turns are summarized into a structured summary. Fires once per threshold and the original history is kept.",
+  "settings.tools.autoCompactPercent": "% of context window",
 };

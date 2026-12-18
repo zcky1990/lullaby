@@ -106,7 +106,7 @@ Jenis tab: `workspace` | `ticket` | `workflow` | `workflow-docs` | `cron` | `cro
 
 - **File**: Monaco (lazy), dirty flag, simpan tombol / `Cmd|Ctrl+S` → `PUT .../files/content`
 - **Document**: Markdown preview + Edit (lokal/Docmost); Notion/Confluence read-only
-- **Review**: review perubahan `write_file` dari chat (accept/reject hunk, atau keep/revert bila
+- **Review**: review perubahan tool tulis file (`write_file`/`edit_file`/`delete_file`) dari chat (accept/reject hunk, atau keep/revert bila
   perubahan sudah diterapkan)
 - **Ticket**: Kanban board
 - **Git**: Changes + History
@@ -262,7 +262,7 @@ menampilkan collapsible **Perubahan file** — komponen `web/src/components/Chat
 
 ## Review perubahan AI
 
-Global Settings → Tools mengatur kapan `write_file` direview dan berapa lama antrean hunk disimpan
+Global Settings → Tools mengatur kapan tool tulis file (`write_file`/`edit_file`/`delete_file`) direview dan berapa lama antrean hunk disimpan
 (`src/server/chat/settings.ts`, `app_settings`):
 
 | `auto_approve_writes` | `chat_write_review_mode` | Perilaku                                                                                                             |
@@ -273,13 +273,13 @@ Global Settings → Tools mengatur kapan `write_file` direview dan berapa lama a
 
 `chat_review_keep_hours` (1–168, default **24**) mengatur TTL run dengan hunk belum di-settle.
 
-Mode `end` (deferred review) **tidak** memunculkan prompt izin per-tool: `write_file` dan tool
+Mode `end` (deferred review) **tidak** memunculkan prompt izin per-tool: tool tulis file (`write_file`/`edit_file`/`delete_file`) dan tool
 read-only dikecualikan oleh `src/server/chat/approval.ts` (`needsToolPermission`), jadi satu-satunya
 interaksi adalah kartu review di akhir.
 
 Mode `end` (deferred review):
 
-- Selama run, setiap `write_file` langsung diterapkan ke disk dan dicatat sebagai entri review
+- Selama run, setiap tool tulis file (`write_file`/`edit_file`/`delete_file`) langsung diterapkan ke disk dan dicatat sebagai entri review
   (`run.pendingChanges`, `applied: true`, semua hunk sudah `accepted`). Langkah chat menampilkan
   “Diterapkan: `<path>`”.
 - Saat run selesai, respons `done` membawa `runId`, `pendingChanges`, dan `reviewDeferred: true`.
@@ -295,7 +295,7 @@ Mode `end` (deferred review):
   File baru yang seluruhnya di-revert akan dihapus.
 - Revert hanya dijalankan bila isi file di disk masih sama dengan hasil tulisan AI; bila file sudah
   diubah manual setelahnya, revert dilewati dan alasannya dikirim sebagai pesan chat.
-- Beberapa `write_file` ke path yang sama digabung menjadi satu entri review (diff kumulatif dari
+- Beberapa penulisan ke path yang sama digabung menjadi satu entri review (diff kumulatif dari
   kondisi sebelum chat).
 - Bila masih ada entri yang belum direview, respons berikutnya juga bertanda `reviewDeferred`
   sehingga tab Review tetap sinkron. Setelah semua hunk diputuskan, run dihapus dan tab Review

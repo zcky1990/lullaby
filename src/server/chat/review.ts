@@ -1,13 +1,21 @@
 import type { ChatChange } from "../../db/db.ts";
 import { readWorkspaceFile, removeWorkspaceFile, writeWorkspaceFile } from "../../fs/workspace.ts";
 import { applyHunks, diffHunks, diffLines } from "../diff.ts";
+import { planFileMutation } from "./file-tools.ts";
 import { journalTurn } from "./journal.ts";
 import { safeParse } from "./llm.ts";
 import { hydrateChatRun, persistChatRun, persistChatRunSettled } from "./persist.ts";
 import { scheduleSkillLearn } from "./skill-learn.ts";
 import { notifyAutomationAfterRun } from "../automation.ts";
 import { deleteRun, getRun, pruneRuns, setRun } from "./state.ts";
-import type { ChatResponse, PendingChange, PendingFileChange, Run, ToolCall } from "./types.ts";
+import type {
+  ChangeAction,
+  ChatResponse,
+  PendingChange,
+  PendingFileChange,
+  Run,
+  ToolCall,
+} from "./types.ts";
 
 type AdvanceFn = (run: Run) => Promise<ChatResponse>;
 
@@ -17,32 +25,49 @@ export function setAdvance(fn: AdvanceFn): void {
   advanceFn = fn;
 }
 
+/**
+ * Siapkan perubahan file untuk direview (belum menulis apa pun ke disk).
+ *
+ * NEXT-1: `write_file` (tulis ulang), `edit_file` (patch parsial), dan
+ * `delete_file` sama-sama lewat sini supaya semuanya muncul sebagai hunk di tab
+ * Review. Penolakan `old_string` (tidak ada / tidak unik) dikembalikan sebagai
+ * pesan error yang bisa dibaca model.
+ */
 export async function prepareWriteChange(
   run: Run,
   call: ToolCall,
 ): Promise<{ change?: PendingChange; result: string }> {
   if (!run.workspace) return { result: "No workspace configured." };
   const args = safeParse(call.arguments);
-  const path = typeof args.path === "string" ? args.path : "";
-  const after = String(args.content ?? "");
+  const planned = await planFileMutation(run.workspace, call.name, args);
+  if ("error" in planned) return { result: `Error: ${planned.error}` };
 
-  let before = "";
-  let exists = false;
-  try {
-    const file = await readWorkspaceFile(run.workspace, path);
-    exists = true;
-    before = file.binary ? "" : file.content;
-  } catch {
-    exists = false;
-  }
-
+  const { path, action, before, after } = planned.plan;
   const result = diffHunks(before, after);
-  if (result.hunks.length === 0) return { result: "Tidak ada perubahan." };
+  if (result.hunks.length === 0) {
+    // `delete_file` pada file kosong tidak menghasilkan hunk; tetap sediakan satu
+    // hunk sintetis supaya penghapusan bisa di-review di tab Review.
+    if (action !== "delete") return { result: "Tidak ada perubahan." };
+    return {
+      change: {
+        call,
+        path,
+        action,
+        before,
+        after,
+        hunks: [{ oldStart: 0, oldLines: 0, newStart: 0, newLines: 0, lines: [] }],
+        added: 0,
+        removed: 0,
+        decisions: new Map(),
+      },
+      result: "",
+    };
+  }
   return {
     change: {
       call,
       path,
-      action: exists ? "update" : "create",
+      action,
       before,
       after,
       hunks: result.hunks,
@@ -80,10 +105,10 @@ export function approvalResponse(run: Run): ChatResponse {
     changes: run.changes,
     createdTickets: run.createdTickets,
     pendingChanges: changes,
-    pending: changes.map((change) => ({
-      id: change.callId,
-      tool: "write_file",
-      summary: `write_file(${change.path})`,
+    pending: [...run.pendingChanges.values()].map((change) => ({
+      id: change.call.id,
+      tool: change.call.name,
+      summary: `${change.call.name}(${change.path})`,
     })),
   };
 }
@@ -91,7 +116,7 @@ export function approvalResponse(run: Run): ChatResponse {
 function updateChangeEntry(
   run: Run,
   path: string,
-  action: "create" | "update",
+  action: ChangeAction,
   before: string,
   content: string,
 ): void {
@@ -103,7 +128,9 @@ function updateChangeEntry(
   }
   const entry: ChatChange = {
     path,
-    action,
+    // Ringkasan chat hanya mengenal `create`/`update`; file yang dihapus tampil
+    // sebagai perubahan dengan seluruh barisnya bertanda `-`.
+    action: action === "create" ? "create" : "update",
     diff: diff.diff,
     added: diff.added,
     removed: diff.removed,
@@ -163,6 +190,12 @@ export function deferredReviewResponse(run: Run, message: string): ChatResponse 
   };
 }
 
+/** Baris akhir target: ikut `after` saat diterapkan, ikut `before` saat semua hunk ditolak. */
+function trailingNewline(change: PendingChange, accepted: Set<number>): boolean {
+  if (accepted.size === 0) return change.before.endsWith("\n");
+  return change.after.endsWith("\n");
+}
+
 async function settleAppliedChange(run: Run, change: PendingChange): Promise<string> {
   if (!run.workspace) return "No workspace configured.";
   const accepted = new Set(
@@ -172,7 +205,7 @@ async function settleAppliedChange(run: Run, change: PendingChange): Promise<str
     change.before,
     change.hunks,
     accepted,
-    change.after.endsWith("\n"),
+    trailingNewline(change, accepted),
   );
   if (content === change.after) return "";
 
@@ -182,15 +215,20 @@ async function settleAppliedChange(run: Run, change: PendingChange): Promise<str
   } catch {
     current = null;
   }
-  if (current !== change.after) {
+  // `delete_file`: kondisi setelah diterapkan = file tidak ada (`null`).
+  const expected: string | null = change.action === "delete" ? null : change.after;
+  if (current !== expected) {
     return `Revert ${change.path} dilewati: file sudah berubah setelah perubahan AI.`;
   }
 
   try {
-    if (change.action === "create" && content.length === 0) {
-      await removeWorkspaceFile(run.workspace, change.path);
+    if (content.length === 0 && change.action !== "update") {
+      // File baru yang ditolak seluruhnya, atau file hapus yang tetap dihapus.
+      await removeWorkspaceFile(run.workspace, change.path).catch(() => {});
       updateChangeEntry(run, change.path, change.action, change.before, content);
-      return `Revert ${change.path}: file baru dihapus.`;
+      return change.action === "delete"
+        ? `Revert ${change.path}: file tetap terhapus.`
+        : `Revert ${change.path}: file baru dihapus.`;
     }
     await writeWorkspaceFile(run.workspace, change.path, content);
     updateChangeEntry(run, change.path, change.action, change.before, content);
@@ -231,13 +269,18 @@ async function settle(run: Run): Promise<ChatResponse> {
           change.before,
           change.hunks,
           accepted,
-          change.after.endsWith("\n"),
+          trailingNewline(change, accepted),
         );
-        await writeWorkspaceFile(run.workspace, change.path, content);
+        if (content.length === 0 && change.action !== "update") {
+          // Semua isi dihapus → file benar-benar dihapus, bukan dikosongkan.
+          await removeWorkspaceFile(run.workspace, change.path).catch(() => {});
+        } else {
+          await writeWorkspaceFile(run.workspace, change.path, content);
+        }
         const diff = diffLines(change.before, content);
         const applied: ChatChange = {
           path: change.path,
-          action: change.action,
+          action: change.action === "create" ? "create" : "update",
           diff: diff.diff,
           added: diff.added,
           removed: diff.removed,
@@ -245,7 +288,8 @@ async function settle(run: Run): Promise<ChatResponse> {
         const index = run.changes.findIndex((item) => item.path === change.path);
         if (index >= 0) run.changes[index] = applied;
         else run.changes.push(applied);
-        result = `Wrote ${change.path} (${accepted.size}/${change.hunks.length} hunks, ` +
+        const label = change.action === "delete" ? "Deleted" : "Wrote";
+        result = `${label} ${change.path} (${accepted.size}/${change.hunks.length} hunks, ` +
           `+${diff.added}/-${diff.removed})`;
       } catch (error) {
         result = `Error: ${(error as Error).message}`;
