@@ -176,6 +176,56 @@ export const SINGLETONS: SingletonDef[] = [
       },
     ],
   },
+  {
+    kind: "gitlab",
+    label: "GitLab (Code)",
+    fields: [
+      {
+        key: "baseUrl",
+        label: "Base URL",
+        placeholder: "https://gitlab.com (atau GitLab self-hosted)",
+      },
+      {
+        key: "projectId",
+        label: "Project ID / path",
+        placeholder: "12345 atau group/project",
+      },
+      { key: "defaultBranch", label: "Default Branch", placeholder: "main" },
+      {
+        key: "token",
+        label: "Token",
+        placeholder: "glpat-… (scope api)",
+        type: "password",
+        secret: true,
+      },
+    ],
+  },
+  {
+    kind: "bitbucket",
+    label: "Bitbucket (Code)",
+    fields: [
+      {
+        key: "baseUrl",
+        label: "Base URL",
+        placeholder: "https://api.bitbucket.org/2.0",
+      },
+      { key: "workspace", label: "Workspace", placeholder: "acme" },
+      { key: "repo", label: "Repo slug", placeholder: "storefront" },
+      { key: "defaultBranch", label: "Default Branch", placeholder: "main" },
+      {
+        key: "username",
+        label: "Username (app password, opsional)",
+        placeholder: "akun Atlassian — kosongkan untuk access token",
+      },
+      {
+        key: "token",
+        label: "Access token / app password",
+        placeholder: "ATBB… atau app password",
+        type: "password",
+        secret: true,
+      },
+    ],
+  },
 ];
 
 export const PROVIDER_FIELDS: FieldDef[] = [

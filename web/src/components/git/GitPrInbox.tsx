@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { dispatchAutoBuild } from "@/lib/auto-build-events";
 import { requestChatOpen } from "@/lib/chat-drag";
+import { type CodeHostProvider, codeHostLabel } from "@/lib/code-host";
 import {
   checkoutGithubPullRequest,
   fetchGithubFailedChecks,
@@ -54,14 +55,17 @@ export interface GitPrInboxProps {
   projectId: string | null;
   /** Branch aktif workspace (penanda PR milik branch ini). */
   currentBranch?: string;
+  /** NEXT-8: provider aktif (label "Buka di GitHub/GitLab/Bitbucket"). */
+  provider?: CodeHostProvider | null;
   /** Dipanggil setelah checkout branch PR supaya status git dimuat ulang. */
   onCheckedOut?: () => void | Promise<void>;
 }
 
 const MERGE_METHODS: GithubMergeMethod[] = ["merge", "squash", "rebase"];
 
-export function GitPrInbox({ projectId, currentBranch, onCheckedOut }: GitPrInboxProps) {
+export function GitPrInbox({ projectId, currentBranch, provider, onCheckedOut }: GitPrInboxProps) {
   const { t } = useI18n();
+  const hostLabel = codeHostLabel(provider);
   const [pullRequests, setPullRequests] = useState<GithubPullRequestRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | undefined>();
@@ -339,7 +343,7 @@ export function GitPrInbox({ projectId, currentBranch, onCheckedOut }: GitPrInbo
                             className="inline-flex items-center gap-1 text-[11px] text-primary underline"
                           >
                             <ExternalLink className="size-3" />
-                            {t("git.pr.inbox.openOnGithub")}
+                            {t("git.pr.inbox.openOnHost", { host: hostLabel })}
                           </a>
                         )
                         : null}

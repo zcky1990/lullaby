@@ -130,15 +130,28 @@ export const git: MessageDict = {
   "git.pr.close": "Close",
   "git.pr.created": "Pull request #{number} created.",
   "git.pr.ticketUpdated": "PR link saved to ticket {key}.",
-  "git.pr.disabledHint": "Pick a project that already has a GitHub integration.",
+  "git.pr.disabledHint":
+    "Pick a project that already has a code hosting integration (GitHub/GitLab/Bitbucket).",
+  // NEXT-8: GitLab merge request & Bitbucket PR support
+  "git.pr.buttonMr": "Create MR",
+  "git.pr.dialogTitleMr": "Create Merge Request",
+  "git.pr.dialogDescriptionGitlab":
+    "Opens a merge request on GitLab with the project's GitLab integration (the token needs the `api` scope).",
+  "git.pr.dialogDescriptionBitbucket":
+    "Opens a pull request on Bitbucket with the project's Bitbucket integration (access token or app password).",
+  "git.pr.submitMr": "Create MR",
+  "git.pr.creatingMr": "Creating MR…",
+  "git.pr.createdMr": "Merge request !{number} created.",
   // NEXT-7: PR Inbox (Pull Requests sub-tab) — PR list, comments, merge, CI auto-fix
   "git.pr.inbox.tab": "Pull Requests",
+  "git.pr.inbox.tabMr": "Merge Requests",
   "git.pr.inbox.loading": "Loading pull requests…",
   "git.pr.inbox.loadingDetail": "Loading comments & checks…",
   "git.pr.inbox.empty": "No open pull requests.",
   "git.pr.inbox.count": "{count} open PRs",
   "git.pr.inbox.selectHint": "Select a pull request to see the details.",
   "git.pr.inbox.openOnGithub": "Open on GitHub",
+  "git.pr.inbox.openOnHost": "Open on {host}",
   "git.pr.inbox.draft": "draft",
   "git.pr.inbox.current": "current branch",
   "git.pr.inbox.ci.passed": "CI passed",

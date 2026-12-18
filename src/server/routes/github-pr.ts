@@ -1,7 +1,6 @@
 import { z } from "zod";
-import { GithubConfig } from "../../config/schema.ts";
+import { CodeHostProvider } from "../../config/schema.ts";
 import {
-  getIntegration,
   getLlmProvider,
   getLocalTicket,
   getProject,
@@ -9,39 +8,44 @@ import {
   type ProjectRow,
   updateLocalTicket,
 } from "../../db/db.ts";
-import {
-  createPullRequest,
-  getPullRequest,
-  getPullRequestChecksReport,
-  type GithubFailure,
-  type GithubMergeMethod,
-  listPullRequestComments,
-  listPullRequests,
-  listPullRequestsWithChecks,
-  mergePullRequest,
-} from "../../integrations/github.ts";
+import type {
+  CodeHostFailure,
+  CodeHostIntegration,
+  CodeHostMergeMethod,
+} from "../../integrations/code-host.ts";
 import {
   checkGitRepository,
   checkoutBranch,
   fetchRemote,
   getStatus,
 } from "../../integrations/git.ts";
+import {
+  activeCodeHostProvider,
+  listCodeHostProviders,
+  resolveCodeHost,
+  writeCodeHostProvider,
+} from "../code-host.ts";
 import { collectCodeReviewContext } from "../code-review.ts";
 import { complete } from "../chat/llm.ts";
 import type { ChatTurn } from "../chat/types.ts";
 import { isAuthorized, json, maskConfigSecrets, readJson, record } from "../http.ts";
 
 /**
- * PROD-4 (LOCAL-82B8E0) — alur pull request GitHub.
+ * PROD-4 (LOCAL-82B8E0) — alur pull request; NEXT-8 (`LOCAL-5E7F94`)
+ * digeneralisasi ke `CodeHostIntegration` (GitHub / GitLab / Bitbucket).
  *
  * ```
- * POST /api/projects/:id/github/pull-request
+ * POST /api/projects/:id/github/pull-request     (?provider=gitlab|bitbucket)
  *      body { title?, body?, head?, base?, draft?, generate?, providerId?, ticketId? }
  * GET  /api/projects/:id/github/pull-request?number=12      → detail + checks
  * GET  /api/projects/:id/github/pull-request?head=branch     → daftar PR (open)
+ * GET  /api/projects/:id/code-host                           → provider aktif + status
+ * POST /api/projects/:id/code-host  body { provider }        → pilih provider aktif
  * ```
  *
- * - Token diambil dari integrasi GitHub project (`getIntegration(id, "github")`).
+ * - Token diambil dari integrasi code hosting project (default: provider yang
+ *   dipilih di Project Settings, fallback GitHub → GitLab → Bitbucket).
+ * - Provider yang sama melayani semua operasi; `PR`/`MR` mengikuti provider.
  * - `head` default = branch aktif workspace, `base` default = `defaultBranch`
  *   integrasi (`main`).
  * - `generate: true` → judul/body dibuat LLM dari `git diff` (satu kali
@@ -53,7 +57,10 @@ import { isAuthorized, json, maskConfigSecrets, readJson, record } from "../http
  * Dipasang di `main.ts` sebelum router inti, jadi `router.ts` tidak berubah.
  * Mengembalikan `null` bila path bukan milik modul ini.
  */
-const PR_PATTERN = /^\/api\/projects\/([^/]+)\/github\/pull-request$/;
+const PR_PATTERN = /^\/api\/projects\/([^/]+)\/(?:github|code-host)\/pull-request$/;
+/** NEXT-8: pemilih provider code hosting (Project Settings → Code). */
+const CODE_HOST_PATTERN = /^\/api\/projects\/([^/]+)\/code-host$/;
+const CodeHostProviderInput = z.object({ provider: CodeHostProvider });
 
 /**
  * NEXT-7 (`LOCAL-95E5B8`) — PR Inbox: daftar PR, merge, checkout, komentar
@@ -67,7 +74,7 @@ const PR_PATTERN = /^\/api\/projects\/([^/]+)\/github\/pull-request$/;
  * GET  /api/projects/:id/github/pulls/12/checks
  * ```
  */
-const PR_INBOX_PATTERN = /^\/api\/projects\/([^/]+)\/github\/pulls(?:|\/(\d+)\/([a-z]+))$/;
+const PR_INBOX_PATTERN = /^\/api\/projects\/([^/]+)\/(?:github|code-host)\/pulls(?:|\/(\d+)\/([a-z]+))$/;
 const PR_INBOX_ACTIONS = new Set(["merge", "checkout", "comments", "checks"]);
 
 const MAX_DIFF_CHARS = 12_000;
@@ -117,57 +124,36 @@ const PR_SYSTEM_PROMPT = [
   "Body berupa markdown ringkas: ringkasan perubahan, lalu poin-poin utama.",
 ].join(" ");
 
-interface GithubContext {
+interface PrContext {
   project: ProjectRow;
-  cfg: GithubConfig;
+  provider: CodeHostProvider;
+  integration: CodeHostIntegration;
   /** Konfigurasi mentah (dengan secret) — hanya untuk `maskConfigSecrets`. */
   rawConfig: Record<string, unknown>;
 }
 
-/** "org/repo" → { org, repo }. Dipakai sebagai fallback dari `project.github_repo`. */
-function splitRepo(value: string | null | undefined): { org?: string; repo?: string } {
-  const raw = (value ?? "").trim().replace(/\.git$/, "");
-  const [org, repo, ...rest] = raw.split("/");
-  if (!org || !repo || rest.length > 0) return {};
-  return { org, repo };
-}
-
-async function resolveContext(projectId: string): Promise<GithubContext | Response> {
+async function resolveContext(
+  projectId: string,
+  providerOverride?: string | null,
+): Promise<PrContext | Response> {
   const project = await getProject(projectId);
   if (!project) return json({ error: "project_not_found" }, 404);
 
-  const row = await getIntegration(projectId, "github");
-  if (!row) return json({ error: "Integrasi GitHub project belum diatur." }, 400);
+  const resolved = await resolveCodeHost(projectId, {
+    provider: providerOverride,
+    githubRepo: project.github_repo,
+  });
+  if (!resolved.ok) return json({ error: resolved.error }, 400);
 
-  let rawConfig: Record<string, unknown> = {};
-  try {
-    const parsed = JSON.parse(row.config) as unknown;
-    if (parsed && typeof parsed === "object") rawConfig = parsed as Record<string, unknown>;
-  } catch {
-    rawConfig = {};
-  }
-
-  const parsed = GithubConfig.safeParse(rawConfig);
-  if (!parsed.success) {
-    return json({ error: "invalid_github_config", issues: parsed.error.issues }, 400);
-  }
-
-  const cfg: GithubConfig = { ...parsed.data };
-  const fromProject = splitRepo(project.github_repo);
-  if (!cfg.org && fromProject.org) cfg.org = fromProject.org;
-  if (!cfg.repo && fromProject.repo) cfg.repo = fromProject.repo;
-
-  if (!cfg.token?.trim()) {
-    return json({ error: "Token GitHub belum diisi (butuh scope `repo`)." }, 400);
-  }
-  if (!cfg.org || !cfg.repo) {
-    return json({ error: "Org/repo GitHub belum diisi di integrasi project." }, 400);
-  }
-
-  return { project, cfg, rawConfig };
+  return {
+    project,
+    provider: resolved.value.provider,
+    integration: resolved.value.integration,
+    rawConfig: resolved.value.rawConfig,
+  };
 }
 
-function upstreamFailure(failure: GithubFailure): Response {
+function upstreamFailure(failure: CodeHostFailure): Response {
   return json(
     {
       error: failure.error,
@@ -176,6 +162,11 @@ function upstreamFailure(failure: GithubFailure): Response {
     },
     502,
   );
+}
+
+/** Nama event timeline: `github.pull_request_created`, `gitlab.…`, dst. */
+function hostEvent(provider: CodeHostProvider, action: string): string {
+  return `${provider}.${action}`;
 }
 
 /** Branch aktif workspace project ("" bila bukan repo git / gagal). */
@@ -283,22 +274,27 @@ async function handlePrInbox(req: Request, url: URL): Promise<Response | null> {
   const numberRaw = match[2];
   const action = match[3] ?? "";
   if (action && !PR_INBOX_ACTIONS.has(action)) return null;
+  const providerOverride = url.searchParams.get("provider");
 
   if (!numberRaw) {
     if (method !== "GET") return json({ error: "method_not_allowed" }, 405);
-    const ctx = await resolveContext(projectId);
+    const ctx = await resolveContext(projectId, providerOverride);
     if (ctx instanceof Response) return ctx;
     const state = url.searchParams.get("state");
     const limitRaw = Number(url.searchParams.get("limit") ?? 10);
     try {
-      const list = await listPullRequestsWithChecks(ctx.cfg, {
+      const list = await ctx.integration.listPullRequestsWithChecks({
         state: state === "closed" || state === "all" ? state : "open",
         limit: Number.isFinite(limitRaw) ? limitRaw : 10,
         checks: url.searchParams.get("checks") !== "0",
         head: url.searchParams.get("head") ?? undefined,
       });
       if (!list.ok) return upstreamFailure(list);
-      return json({ ok: true, pullRequests: list.data });
+      return json({
+        ok: true,
+        provider: ctx.provider,
+        pullRequests: list.data,
+      });
     } catch (error) {
       return json({ error: (error as Error).message }, 400);
     }
@@ -311,12 +307,12 @@ async function handlePrInbox(req: Request, url: URL): Promise<Response | null> {
 
   if (action === "comments") {
     if (method !== "GET") return json({ error: "method_not_allowed" }, 405);
-    const ctx = await resolveContext(projectId);
+    const ctx = await resolveContext(projectId, providerOverride);
     if (ctx instanceof Response) return ctx;
     try {
-      const comments = await listPullRequestComments(ctx.cfg, number);
+      const comments = await ctx.integration.listPullRequestComments(number);
       if (!comments.ok) return upstreamFailure(comments);
-      return json({ ok: true, comments: comments.data });
+      return json({ ok: true, provider: ctx.provider, comments: comments.data });
     } catch (error) {
       return json({ error: (error as Error).message }, 400);
     }
@@ -324,19 +320,19 @@ async function handlePrInbox(req: Request, url: URL): Promise<Response | null> {
 
   if (action === "checks") {
     if (method !== "GET") return json({ error: "method_not_allowed" }, 405);
-    const ctx = await resolveContext(projectId);
+    const ctx = await resolveContext(projectId, providerOverride);
     if (ctx instanceof Response) return ctx;
     try {
-      const report = await getPullRequestChecksReport(ctx.cfg, number);
+      const report = await ctx.integration.getPullRequestChecksReport(number);
       if (!report.ok) return upstreamFailure(report);
-      return json({ ok: true, ...report.data });
+      return json({ ok: true, provider: ctx.provider, ...report.data });
     } catch (error) {
       return json({ error: (error as Error).message }, 400);
     }
   }
 
   if (method !== "POST") return json({ error: "method_not_allowed" }, 405);
-  const ctx = await resolveContext(projectId);
+  const ctx = await resolveContext(projectId, providerOverride);
   if (ctx instanceof Response) return ctx;
 
   if (action === "merge") {
@@ -345,8 +341,8 @@ async function handlePrInbox(req: Request, url: URL): Promise<Response | null> {
       return json({ error: "invalid_input", issues: parsed.error.issues }, 400);
     }
     try {
-      const merged = await mergePullRequest(ctx.cfg, number, {
-        method: parsed.data.method as GithubMergeMethod | undefined,
+      const merged = await ctx.integration.mergePullRequest(number, {
+        method: parsed.data.method as CodeHostMergeMethod | undefined,
         commitTitle: parsed.data.commitTitle,
         commitMessage: parsed.data.commitMessage,
         sha: parsed.data.sha,
@@ -354,33 +350,74 @@ async function handlePrInbox(req: Request, url: URL): Promise<Response | null> {
       if (!merged.ok) return upstreamFailure(merged);
       await record("github.pr_merged", {
         projectId,
+        provider: ctx.provider,
         number,
         method: parsed.data.method ?? "merge",
         merged: merged.data.merged,
       });
-      return json({ ok: true, merge: merged.data });
+      return json({ ok: true, provider: ctx.provider, merge: merged.data });
     } catch (error) {
       return json({ error: (error as Error).message }, 400);
     }
   }
 
-  // action === "checkout": butuh branch head PR dari detail GitHub.
+  // action === "checkout": butuh branch head PR dari detail provider.
   try {
-    const detail = await getPullRequest(ctx.cfg, number, { checks: false });
+    const detail = await ctx.integration.getPullRequest(number, { checks: false });
     if (!detail.ok) return upstreamFailure(detail);
     const branch = detail.data.head.trim();
     if (!branch) return json({ error: "Branch head PR tidak diketahui." }, 400);
     const result = await checkoutPullRequestBranch(ctx.project, branch);
     if (!result.ok) return json({ error: result.error }, 400);
-    await record("github.pr_checked_out", { projectId, number, branch });
+    await record("github.pr_checked_out", {
+      projectId,
+      provider: ctx.provider,
+      number,
+      branch,
+    });
     return json({ ok: true, branch: result.branch, output: result.output });
   } catch (error) {
     return json({ error: (error as Error).message }, 400);
   }
 }
 
+/**
+ * NEXT-8: `GET /api/projects/:id/code-host` → provider aktif + status ketiga
+ * provider; `POST` body `{ provider }` → simpan pilihan provider project.
+ */
+async function handleCodeHostProvider(req: Request, url: URL): Promise<Response | null> {
+  const match = CODE_HOST_PATTERN.exec(url.pathname);
+  if (!match) return null;
+
+  const method = req.method.toUpperCase();
+  if (method !== "GET" && method !== "POST") {
+    return json({ error: "method_not_allowed" }, 405);
+  }
+  if (!isAuthorized(req)) return json({ error: "unauthorized" }, 401);
+
+  const projectId = decodeURIComponent(match[1]);
+  const project = await getProject(projectId);
+  if (!project) return json({ error: "project_not_found" }, 404);
+
+  if (method === "POST") {
+    const parsed = CodeHostProviderInput.safeParse(await readJson(req));
+    if (!parsed.success) {
+      return json({ error: "invalid_input", issues: parsed.error.issues }, 400);
+    }
+    await writeCodeHostProvider(projectId, parsed.data.provider);
+  }
+
+  const [providers, active] = await Promise.all([
+    listCodeHostProviders(projectId, project.github_repo),
+    activeCodeHostProvider(projectId),
+  ]);
+  return json({ ok: true, active, providers });
+}
+
 export async function handleGithubPrRequest(req: Request): Promise<Response | null> {
   const url = new URL(req.url);
+  const provider = await handleCodeHostProvider(req, url);
+  if (provider) return provider;
   const inbox = await handlePrInbox(req, url);
   if (inbox) return inbox;
   const match = PR_PATTERN.exec(url.pathname);
@@ -393,11 +430,12 @@ export async function handleGithubPrRequest(req: Request): Promise<Response | nu
   if (!isAuthorized(req)) return json({ error: "unauthorized" }, 401);
 
   const projectId = decodeURIComponent(match[1]);
-  const ctx = await resolveContext(projectId);
+  const ctx = await resolveContext(projectId, url.searchParams.get("provider"));
   if (ctx instanceof Response) return ctx;
 
   const includeSecrets = url.searchParams.get("secrets") === "1";
   const extra = includeSecrets ? { integration: maskConfigSecrets(ctx.rawConfig) } : {};
+  const providerInfo = { provider: ctx.provider, requestKind: ctx.integration.requestKind };
 
   try {
     if (method === "GET") {
@@ -407,15 +445,15 @@ export async function handleGithubPrRequest(req: Request): Promise<Response | nu
         if (!Number.isInteger(number) || number <= 0) {
           return json({ error: "number tidak valid." }, 400);
         }
-        const detail = await getPullRequest(ctx.cfg, number);
+        const detail = await ctx.integration.getPullRequest(number);
         if (!detail.ok) return upstreamFailure(detail);
-        return json({ ok: true, pullRequest: detail.data, ...extra });
+        return json({ ok: true, pullRequest: detail.data, ...providerInfo, ...extra });
       }
-      const list = await listPullRequests(ctx.cfg, {
+      const list = await ctx.integration.listPullRequests({
         head: url.searchParams.get("head") ?? undefined,
       });
       if (!list.ok) return upstreamFailure(list);
-      return json({ ok: true, pullRequests: list.data, ...extra });
+      return json({ ok: true, pullRequests: list.data, ...providerInfo, ...extra });
     }
 
     const parsed = CreatePullRequestRouteInput.safeParse(await readJson(req));
@@ -425,7 +463,7 @@ export async function handleGithubPrRequest(req: Request): Promise<Response | nu
     const input = parsed.data;
 
     const head = input.head?.trim() || await currentBranch(ctx.project);
-    const base = input.base?.trim() || ctx.cfg.defaultBranch || "main";
+    const base = input.base?.trim() || ctx.integration.defaultBranch() || "main";
     if (!head) {
       return json({ error: "Branch head tidak diketahui — isi `head` manual." }, 400);
     }
@@ -444,9 +482,9 @@ export async function handleGithubPrRequest(req: Request): Promise<Response | nu
         generated = true;
       }
     }
-    if (!title) title = `PR ${head} → ${base}`;
+    if (!title) title = `${ctx.integration.requestKind} ${head} → ${base}`;
 
-    const created = await createPullRequest(ctx.cfg, {
+    const created = await ctx.integration.createPullRequest({
       title,
       body,
       head,
@@ -456,8 +494,9 @@ export async function handleGithubPrRequest(req: Request): Promise<Response | nu
     if (!created.ok) return upstreamFailure(created);
 
     const pr = created.data;
-    await record("github.pull_request_created", {
+    await record(hostEvent(ctx.provider, "pull_request_created"), {
       projectId,
+      provider: ctx.provider,
       number: pr.number,
       url: pr.url,
       head,
@@ -474,6 +513,7 @@ export async function handleGithubPrRequest(req: Request): Promise<Response | nu
       pullRequest: pr,
       pr_url: pr.url,
       generated,
+      ...providerInfo,
       ...(ticket ? { ticket } : {}),
       ...extra,
     });

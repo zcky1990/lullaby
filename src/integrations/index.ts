@@ -1,19 +1,23 @@
 import { z } from "zod";
 import { getLlmProvider } from "../db/db.ts";
 import {
+  BitbucketConfig,
   ClickUpConfig,
   ConfluenceConfig,
   DocmostConfig,
   GithubConfig,
+  GitlabConfig,
   type IntegrationInput,
   JiraConfig,
   LinearConfig,
   NotionConfig,
 } from "../config/schema.ts";
+import { testBitbucket } from "./bitbucket.ts";
 import { testClickUp } from "./clickup.ts";
 import { testConfluence } from "./confluence.ts";
 import { testDocmost } from "./docmost.ts";
 import { testGithub } from "./github.ts";
+import { testGitlab } from "./gitlab.ts";
 import { request, type TestResult, truncate } from "./http.ts";
 import { testJira } from "./jira.ts";
 import { testLinear } from "./linear.ts";
@@ -133,6 +137,16 @@ export async function testIntegration(input: IntegrationInput): Promise<TestResu
       const parsed = GithubConfig.safeParse(input.config);
       if (!parsed.success) return invalid(parsed.error);
       return await testGithub(parsed.data);
+    }
+    case "gitlab": {
+      const parsed = GitlabConfig.safeParse(input.config);
+      if (!parsed.success) return invalid(parsed.error);
+      return await testGitlab(parsed.data);
+    }
+    case "bitbucket": {
+      const parsed = BitbucketConfig.safeParse(input.config);
+      if (!parsed.success) return invalid(parsed.error);
+      return await testBitbucket(parsed.data);
     }
     case "llm": {
       const parsed = LlmConfig.safeParse(input.config);

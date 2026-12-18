@@ -55,6 +55,7 @@ import {
   type GitStatus,
 } from "@/lib/api";
 import { buildHunkPatch, parseUnifiedDiff } from "@/lib/git-hunks";
+import { useCodeHost } from "@/hooks/useCodeHost";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
@@ -101,6 +102,8 @@ export function GitTab({
   onCommit,
 }: GitTabProps) {
   const { t } = useI18n();
+  // NEXT-8: provider code hosting aktif (GitHub/GitLab/Bitbucket) untuk label PR/MR.
+  const codeHost = useCodeHost(projectId);
   const [view, setView] = useState<View>("changes");
   const [message, setMessage] = useState("");
   const [selected, setSelected] = useState<{ path: string; staged: boolean } | null>(null);
@@ -462,6 +465,7 @@ export function GitTab({
           projectId={projectId}
           branch={status?.branch}
           disabled={busy}
+          provider={codeHost.provider}
         />
         <span className="mx-1 h-4 w-px bg-border" />
         <ToolbarButton
@@ -538,7 +542,9 @@ export function GitTab({
             data-icon="inline-start"
           >
             <GitPullRequest />
-            {t("git.pr.inbox.tab")}
+            {codeHost.provider === "gitlab"
+              ? t("git.pr.inbox.tabMr")
+              : t("git.pr.inbox.tab")}
           </Button>
         </div>
         <Button
@@ -704,6 +710,7 @@ export function GitTab({
         <GitPrInbox
           projectId={projectId}
           currentBranch={status?.branch}
+          provider={codeHost.provider}
           onCheckedOut={onRefresh}
         />
       ) : (

@@ -300,7 +300,7 @@ export const settingsAdvanced: MessageDict = {
     "After a successful Build and an accepted Review, the ticket moves from In Progress to Test — or straight to Done when the ticket has no test step (label no-test / description mentions \"tanpa test\"). Cancelled runs, pending reviews, and rejected reviews are skipped. Every move is logged to the timeline as ticket.transitioned.",
   "settings.automation.autoOpenPr": "Open a PR after Review",
   "settings.automation.autoOpenPrDescription":
-    "After Review is accepted, create a pull request for the active branch (needs the GitHub integration) and write the PR URL into the ticket description.",
+    "After Review is accepted, create a pull request/merge request for the active branch (needs a code hosting integration: GitHub/GitLab/Bitbucket) and write the PR URL into the ticket description.",
 
   // TerminalSettings
   "settings.terminal.title": "Terminal",
@@ -370,6 +370,11 @@ export const settingsAdvanced: MessageDict = {
   "settings.project.cloning": "Cloning…",
   "settings.project.clone": "Clone",
   "settings.project.cloneDone": "Clone finished into {path}",
+
+  // NEXT-8: active code hosting provider picker (Project Settings → Code)
+  "settings.codeHost.providerLabel": "Active code hosting provider",
+  "settings.codeHost.description":
+    "Used by the Create PR/MR button in the Git tab, the PR Inbox, and the open-PR-after-Review automation. Fallback: GitHub → GitLab → Bitbucket.",
 
   // IntegrationForm
   "settings.integration.savedPlaceholder": "Saved — fill in to replace",

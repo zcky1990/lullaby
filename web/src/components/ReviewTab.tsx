@@ -3,6 +3,7 @@ import { CircleAlert, FileCode2, RefreshCw } from "lucide-react";
 import { GitPrButton } from "@/components/git/GitPrButton";
 import { WorktreePanel } from "@/components/WorktreePanel";
 import { Button } from "@/components/ui/button";
+import { useCodeHost } from "@/hooks/useCodeHost";
 import { readActiveProjectId } from "@/lib/active-project";
 import { Spinner } from "@/components/ui/spinner";
 import { api, type PendingFileChange } from "@/lib/api";
@@ -65,6 +66,8 @@ export function ReviewTab({
 
   // PROD-4: tombol Buat PR butuh projectId — dari run review atau project aktif.
   const projectId = review?.projectId ?? readActiveProjectId();
+  // NEXT-8: provider code hosting aktif (label PR vs MR).
+  const codeHost = useCodeHost(projectId);
   const items: ReviewFileChange[] = review === undefined
     ? (changes ?? [])
     : review?.pendingChanges ?? [];
@@ -153,7 +156,7 @@ export function ReviewTab({
           {applied
             ? (
               // PROD-4: perubahan chat Build sudah diterima → buka PR.
-              <GitPrButton projectId={projectId} disabled={busy} />
+              <GitPrButton projectId={projectId} disabled={busy} provider={codeHost.provider} />
             )
             : null}
         </div>

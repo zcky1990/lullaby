@@ -11,6 +11,8 @@ export const IntegrationKind = z.enum([
   "clickup",
   "linear",
   "github",
+  "gitlab",
+  "bitbucket",
 ]);
 export const SingletonKind = z.enum([
   "docmost",
@@ -20,9 +22,15 @@ export const SingletonKind = z.enum([
   "clickup",
   "linear",
   "github",
+  "gitlab",
+  "bitbucket",
 ]);
 export type SingletonKind = z.infer<typeof SingletonKind>;
 export type IntegrationKind = z.infer<typeof IntegrationKind>;
+
+/** NEXT-8 (LOCAL-5E7F94): code hosting yang didukung (`CodeHostIntegration`). */
+export const CodeHostProvider = z.enum(["github", "gitlab", "bitbucket"]);
+export type CodeHostProvider = z.infer<typeof CodeHostProvider>;
 
 export const TicketProvider = z.enum(["jira", "clickup", "linear"]);
 export type TicketProvider = z.infer<typeof TicketProvider>;
@@ -612,6 +620,36 @@ export const GithubConfig = z.object({
   defaultBranch: z.string().trim().default("main"),
 });
 
+/**
+ * NEXT-8: GitLab (gitlab.com atau self-hosted). `projectId` menerima id numerik
+ * (`12345`) maupun path (`group/project`) — keduanya di-`encodeURIComponent`
+ * menjadi `:id` pada `/api/v4/projects/:id/...`.
+ */
+export const GitlabConfig = z.object({
+  baseUrl: httpUrl.default("https://gitlab.com"),
+  token: z.string().trim().optional(),
+  projectId: optionalText,
+  defaultBranch: z.string().trim().default("main"),
+});
+
+/**
+ * NEXT-8: Bitbucket Cloud REST 2.0. Auth memakai access token (`Bearer`) atau
+ * app password (`username` + `token` → Basic).
+ */
+export const BitbucketConfig = z.object({
+  baseUrl: z
+    .string()
+    .trim()
+    .url()
+    .refine(httpOnly, { message: "URL harus http(s)" })
+    .default("https://api.bitbucket.org/2.0"),
+  token: z.string().trim().optional(),
+  username: optionalText,
+  workspace: optionalText,
+  repo: optionalText,
+  defaultBranch: z.string().trim().default("main"),
+});
+
 export const NotionConfig = z.object({
   apiToken: z.string().trim().optional(),
   parentPageId: optionalText,
@@ -628,6 +666,8 @@ export type DocmostConfig = z.infer<typeof DocmostConfig>;
 export type JiraConfig = z.infer<typeof JiraConfig>;
 export type ClickUpConfig = z.infer<typeof ClickUpConfig>;
 export type GithubConfig = z.infer<typeof GithubConfig>;
+export type GitlabConfig = z.infer<typeof GitlabConfig>;
+export type BitbucketConfig = z.infer<typeof BitbucketConfig>;
 export type NotionConfig = z.infer<typeof NotionConfig>;
 export type ConfluenceConfig = z.infer<typeof ConfluenceConfig>;
 
@@ -656,6 +696,10 @@ export function parseIntegrationConfig(kind: IntegrationKind, config: Record<str
       return LinearConfig.safeParse(config);
     case "github":
       return GithubConfig.safeParse(config);
+    case "gitlab":
+      return GitlabConfig.safeParse(config);
+    case "bitbucket":
+      return BitbucketConfig.safeParse(config);
     case "llm":
       return { success: true as const, data: config };
   }

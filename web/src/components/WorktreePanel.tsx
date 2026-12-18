@@ -4,6 +4,7 @@ import { GitPrButton } from "@/components/git/GitPrButton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { useCodeHost } from "@/hooks/useCodeHost";
 import {
   type AgentWorktree,
   type AgentWorktreeDiff,
@@ -24,6 +25,8 @@ import { cn } from "@/lib/utils";
  */
 export function WorktreePanel({ projectId }: { projectId: string | null }) {
   const { t } = useI18n();
+  // NEXT-8: provider code hosting aktif (label PR vs MR).
+  const codeHost = useCodeHost(projectId);
   const [worktrees, setWorktrees] = useState<AgentWorktree[]>([]);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -221,6 +224,7 @@ export function WorktreePanel({ projectId }: { projectId: string | null }) {
                 base={worktree.baseBranch}
                 disabled={busy !== null || !worktree.branch}
                 compact
+                provider={codeHost.provider}
               />
               <Button
                 size="sm"

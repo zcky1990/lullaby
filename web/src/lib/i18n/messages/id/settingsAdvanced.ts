@@ -301,7 +301,7 @@ export const settingsAdvanced: MessageDict = {
     "Setelah Build berhasil dan Review diterima, tiket dipindahkan dari In Progress ke Test — atau langsung ke Done bila tiket tidak punya langkah test (label no-test / deskripsi menyebut \"tanpa test\"). Run yang dibatalkan, review yang masih menunggu, dan review yang ditolak akan dilewati. Setiap perpindahan dicatat di timeline sebagai ticket.transitioned.",
   "settings.automation.autoOpenPr": "Buka PR setelah Review",
   "settings.automation.autoOpenPrDescription":
-    "Setelah Review diterima, buat pull request untuk branch aktif (butuh integrasi GitHub) dan tulis URL PR-nya ke deskripsi tiket.",
+    "Setelah Review diterima, buat pull request/merge request untuk branch aktif (butuh integrasi code hosting: GitHub/GitLab/Bitbucket) dan tulis URL PR-nya ke deskripsi tiket.",
 
   // TerminalSettings
   "settings.terminal.title": "Terminal",
@@ -371,6 +371,11 @@ export const settingsAdvanced: MessageDict = {
   "settings.project.cloning": "Cloning…",
   "settings.project.clone": "Clone",
   "settings.project.cloneDone": "Clone selesai ke {path}",
+
+  // NEXT-8: pemilih provider code hosting (Project Settings → Code)
+  "settings.codeHost.providerLabel": "Provider code hosting aktif",
+  "settings.codeHost.description":
+    "Dipakai tombol Buat PR/MR di tab Git, PR Inbox, dan Automation buka PR setelah Review. Fallback: GitHub → GitLab → Bitbucket.",
 
   // IntegrationForm
   "settings.integration.savedPlaceholder": "Tersimpan — isi untuk mengganti",

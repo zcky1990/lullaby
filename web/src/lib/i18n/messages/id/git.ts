@@ -130,15 +130,28 @@ export const git: MessageDict = {
   "git.pr.close": "Tutup",
   "git.pr.created": "Pull request #{number} dibuat.",
   "git.pr.ticketUpdated": "Tautan PR disimpan ke tiket {key}.",
-  "git.pr.disabledHint": "Pilih project yang sudah punya integrasi GitHub.",
+  "git.pr.disabledHint":
+    "Pilih project yang sudah punya integrasi code hosting (GitHub/GitLab/Bitbucket).",
+  // NEXT-8: dukungan GitLab Merge Request & Bitbucket PR
+  "git.pr.buttonMr": "Buat MR",
+  "git.pr.dialogTitleMr": "Buat Merge Request",
+  "git.pr.dialogDescriptionGitlab":
+    "Membuat merge request di GitLab memakai integrasi GitLab project (token butuh scope `api`).",
+  "git.pr.dialogDescriptionBitbucket":
+    "Membuat pull request di Bitbucket memakai integrasi Bitbucket project (access token atau app password).",
+  "git.pr.submitMr": "Buat MR",
+  "git.pr.creatingMr": "Membuat MR…",
+  "git.pr.createdMr": "Merge request !{number} dibuat.",
   // NEXT-7: PR Inbox (sub-tab Pull Requests) — daftar PR, komentar, merge, auto-fix CI
   "git.pr.inbox.tab": "Pull Requests",
+  "git.pr.inbox.tabMr": "Merge Requests",
   "git.pr.inbox.loading": "Memuat pull request…",
   "git.pr.inbox.loadingDetail": "Memuat komentar & check…",
   "git.pr.inbox.empty": "Tidak ada pull request terbuka.",
   "git.pr.inbox.count": "{count} PR terbuka",
   "git.pr.inbox.selectHint": "Pilih pull request untuk melihat detail.",
   "git.pr.inbox.openOnGithub": "Buka di GitHub",
+  "git.pr.inbox.openOnHost": "Buka di {host}",
   "git.pr.inbox.draft": "draft",
   "git.pr.inbox.current": "branch aktif",
   "git.pr.inbox.ci.passed": "CI passed",

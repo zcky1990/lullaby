@@ -17,7 +17,7 @@
  * Guard: run dibatalkan / masih ada `pendingChanges` / review ditolak / status
  * tiket sudah bukan In Progress → tidak ada transisi (idempotent).
  */
-import { ClickUpConfig, GithubConfig, JiraConfig, LinearConfig } from "../config/schema.ts";
+import { ClickUpConfig, JiraConfig, LinearConfig } from "../config/schema.ts";
 import { log } from "../core/logger.ts";
 import {
   getAppSetting,
@@ -30,7 +30,6 @@ import {
 } from "../db/db.ts";
 import { transitionTicket as transitionClickUpTicket } from "../integrations/clickup.ts";
 import { checkGitRepository, getStatus } from "../integrations/git.ts";
-import { createPullRequest } from "../integrations/github.ts";
 import { transitionTicket as transitionJiraTicket } from "../integrations/jira.ts";
 import { transitionTicket as transitionLinearTicket } from "../integrations/linear.ts";
 import {
@@ -41,6 +40,7 @@ import {
   ticketKeyOf,
 } from "../tickets/status.ts";
 import type { Run } from "./chat/types.ts";
+import { resolveCodeHost } from "./code-host.ts";
 import { record } from "./http.ts";
 
 export const AUTO_BUILD_ON_IN_PROGRESS_KEY = "auto_build_on_in_progress";
@@ -224,8 +224,9 @@ function pullRequestDraft(key: string, ticket: LocalTicketRow | null) {
 }
 
 /**
- * Buat PR untuk branch aktif workspace (PROD-4). Mengembalikan URL PR atau
- * `null` bila integrasi GitHub / workspace / branch belum siap.
+ * Buat PR/MR untuk branch aktif workspace (PROD-4; NEXT-8 mengikuti provider
+ * code hosting project). Mengembalikan URL PR atau `null` bila integrasi code
+ * hosting / workspace / branch belum siap.
  */
 async function openPullRequest(
   projectId: string,
@@ -237,15 +238,12 @@ async function openPullRequest(
   const workspace = project?.workspace_path?.trim();
   if (!project || !workspace) return null;
 
-  const row = await getIntegration(projectId, "github");
-  const cfg = row ? parseIntegrationConfig<GithubConfig>(row.config, GithubConfig) : null;
-  if (!cfg) return null;
-
-  // `project.github_repo` ("org/repo") mengisi org/repo yang kosong di integrasi.
-  const [org, repo] = (project.github_repo ?? "").trim().replace(/\.git$/, "").split("/");
-  if (!cfg.org && org) cfg.org = org;
-  if (!cfg.repo && repo) cfg.repo = repo;
-  if (!cfg.token?.trim() || !cfg.org || !cfg.repo) return null;
+  const resolved = await resolveCodeHost(projectId, { githubRepo: project.github_repo });
+  if (!resolved.ok) {
+    log.debug("automation: code host not ready", { key, error: resolved.error });
+    return null;
+  }
+  const { provider, integration } = resolved.value;
 
   const check = await checkGitRepository(workspace);
   if (!check.ok) return null;
@@ -257,17 +255,18 @@ async function openPullRequest(
       head = "";
     }
   }
-  const base = cfg.defaultBranch || "main";
+  const base = integration.defaultBranch() || "main";
   if (!head || head === base) return null;
 
   const draft = pullRequestDraft(key, ticket);
-  const created = await createPullRequest(cfg, { ...draft, head, base });
+  const created = await integration.createPullRequest({ ...draft, head, base });
   if (!created.ok) {
-    log.debug("automation: create PR failed", { key, error: created.error });
+    log.debug("automation: create PR failed", { key, provider, error: created.error });
     return null;
   }
-  await record("github.pull_request_created", {
+  await record(`${provider}.pull_request_created`, {
     projectId,
+    provider,
     number: created.data.number,
     url: created.data.url,
     head,

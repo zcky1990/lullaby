@@ -1,4 +1,5 @@
 import type { GithubConfig } from "../config/schema.ts";
+import type { CodeHostIntegration } from "./code-host.ts";
 import { request, type TestResult, truncate } from "./http.ts";
 
 /**
@@ -731,4 +732,38 @@ export async function testGithub(cfg: GithubConfig): Promise<TestResult> {
       latencyMs: elapsed(),
     };
   }
+}
+
+/**
+ * NEXT-8: GitHub sebagai `CodeHostIntegration`.
+ *
+ * Adapter tipis di atas fungsi-fungsi di atas — tidak ada perilaku yang
+ * berubah, jadi route PR Inbox dan automation GitHub tetap sama persis.
+ */
+export function createGithubCodeHost(cfg: GithubConfig): CodeHostIntegration {
+  const configError = (): string | null => {
+    if (!cfg.token?.trim()) return "Token GitHub belum diisi (butuh scope `repo`).";
+    if (!cfg.org?.trim() || !cfg.repo?.trim()) {
+      return "Org/repo GitHub belum diisi di integrasi project.";
+    }
+    return null;
+  };
+
+  return {
+    provider: "github",
+    label: "GitHub",
+    requestKind: "PR",
+    isReady: () => configError() === null,
+    configError,
+    defaultBranch: () => cfg.defaultBranch || "main",
+    createPullRequest: (input) => createPullRequest(cfg, input),
+    getPullRequest: (number, options) => getPullRequest(cfg, number, options),
+    listPullRequests: (options) => listPullRequests(cfg, options ?? {}),
+    listPullRequestsWithChecks: (options) =>
+      listPullRequestsWithChecks(cfg, options ?? {}),
+    mergePullRequest: (number, input) => mergePullRequest(cfg, number, input ?? {}),
+    listPullRequestComments: (number) => listPullRequestComments(cfg, number),
+    getPullRequestChecksReport: (number) => getPullRequestChecksReport(cfg, number),
+    testConnection: () => testGithub(cfg),
+  };
 }

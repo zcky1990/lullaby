@@ -18,17 +18,19 @@ import {
   createGithubPullRequest,
   type CreatePullRequestResult,
 } from "@/lib/github-pr-api";
+import type { CodeHostProvider } from "@/lib/code-host";
 import { useI18n } from "@/lib/i18n";
 
 /**
- * Tombol **Buat PR** + dialognya (PROD-4 · LOCAL-82B8E0).
+ * Tombol **Buat PR** + dialognya (PROD-4 · LOCAL-82B8E0; NEXT-8 mengikuti
+ * provider code hosting aktif project: GitHub / GitLab / Bitbucket).
  *
  * Dipakai dua tempat:
  * - toolbar tab Git (`components/git/GitTab.tsx`), `branch` = branch aktif;
  * - tab Review setelah semua perubahan chat Build diterima
  *   (`components/ReviewTab.tsx`).
  *
- * Token GitHub tetap di server (integrasi project), jadi dialog ini hanya
+ * Token code hosting tetap di server (integrasi project), jadi dialog ini hanya
  * mengirim judul/body/head/base. `generate` meminta server membuat judul +
  * body dari `git diff` lewat satu kali `chat/completions`.
  */
@@ -36,11 +38,13 @@ export interface GitPrButtonProps {
   projectId: string | null;
   /** Branch head default (branch aktif workspace). */
   branch?: string;
-  /** Branch base default; kosong = `defaultBranch` integrasi GitHub. */
+  /** Branch base default; kosong = `defaultBranch` integrasi. */
   base?: string;
   disabled?: boolean;
   /** Tampilkan label teks (toolbar) atau hanya ikon. */
   compact?: boolean;
+  /** NEXT-8: provider aktif — GitLab memakai istilah MR. */
+  provider?: CodeHostProvider | null;
 }
 
 export function GitPrButton({
@@ -49,8 +53,10 @@ export function GitPrButton({
   base,
   disabled,
   compact,
+  provider,
 }: GitPrButtonProps) {
   const { t } = useI18n();
+  const isMergeRequest = provider === "gitlab";
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
@@ -92,7 +98,13 @@ export function GitPrButton({
     }
   };
 
-  const label = t("git.pr.button");
+  const label = isMergeRequest ? t("git.pr.buttonMr") : t("git.pr.button");
+  const dialogTitle = isMergeRequest ? t("git.pr.dialogTitleMr") : t("git.pr.dialogTitle");
+  const dialogDescription = provider === "gitlab"
+    ? t("git.pr.dialogDescriptionGitlab")
+    : provider === "bitbucket"
+    ? t("git.pr.dialogDescriptionBitbucket")
+    : t("git.pr.dialogDescription");
 
   return (
     <>
@@ -112,15 +124,17 @@ export function GitPrButton({
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{t("git.pr.dialogTitle")}</DialogTitle>
-            <DialogDescription>{t("git.pr.dialogDescription")}</DialogDescription>
+            <DialogTitle>{dialogTitle}</DialogTitle>
+            <DialogDescription>{dialogDescription}</DialogDescription>
           </DialogHeader>
 
           {result
             ? (
               <div className="grid gap-2 text-xs">
                 <p className="font-medium">
-                  {t("git.pr.created", { number: result.pullRequest.number })}
+                  {isMergeRequest
+                    ? t("git.pr.createdMr", { number: result.pullRequest.number })
+                    : t("git.pr.created", { number: result.pullRequest.number })}
                 </p>
                 <a
                   href={result.pr_url}
@@ -219,9 +233,11 @@ export function GitPrButton({
                       ? (
                         <>
                           <Spinner />
-                          {t("git.pr.creating")}
+                          {isMergeRequest ? t("git.pr.creatingMr") : t("git.pr.creating")}
                         </>
                       )
+                      : isMergeRequest
+                      ? t("git.pr.submitMr")
                       : t("git.pr.submit")}
                   </Button>
                 </>

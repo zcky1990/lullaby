@@ -38,6 +38,12 @@ const ProjectContextSettings = lazy(() =>
     default: module.ProjectContextSettings,
   }))
 );
+// NEXT-8: pemilih provider code hosting (GitHub/GitLab/Bitbucket).
+const CodeHostSettings = lazy(() =>
+  import("@/components/CodeHostSettings").then((module) => ({
+    default: module.CodeHostSettings,
+  }))
+);
 
 interface Props {
   detail: ProjectDetail;
@@ -94,10 +100,11 @@ const INTEGRATION_SECTIONS: IntegrationSectionDef[] = [
   {
     id: "code",
     titleKey: "settings.project.sectionCode",
-    kinds: ["github"],
+    kinds: ["github", "gitlab", "bitbucket"],
     options: [
       { label: "GitHub", kind: "github" },
-      { label: "GitLab", kind: null },
+      { label: "GitLab", kind: "gitlab" },
+      { label: "Bitbucket", kind: "bitbucket" },
     ],
   },
 ];
@@ -245,6 +252,14 @@ export function SettingsView({
                 >
                   {showForms ? (
                     <div className="flex flex-col gap-6">
+                      {def.id === "code"
+                        ? (
+                          <CodeHostSettings
+                            projectId={project.id}
+                            configuredKinds={visibleKinds}
+                          />
+                        )
+                        : null}
                       {visibleKinds.map((kind) => {
                         const definition = SINGLETONS.find((item) => item.kind === kind);
                         if (!definition) return null;
