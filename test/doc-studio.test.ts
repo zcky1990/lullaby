@@ -1,12 +1,15 @@
 import { equal, ok } from "node:assert/strict";
 import {
   DocStudioConfigInput,
+  DocStudioDraftInput,
   DocStudioFinalizeInput,
   DocStudioTurnInput,
 } from "../src/config/schema_doc_studio.ts";
+import { extractStreamDelta, readSseEvents } from "../src/server/chat/llm-stream.ts";
 import {
   buildDocStudioFinalizePrompt,
   buildDocStudioSystemPrompt,
+  createReadySentinelFilter,
   DOC_STUDIO_READY_SENTINEL,
   stripMarkdownFence,
   stripReadySentinel,
@@ -18,6 +21,11 @@ import {
   listDocTemplates,
   resolveDocTemplate,
 } from "../src/server/docstudio/templates.ts";
+import {
+  DOC_STUDIO_TOOL_NAMES,
+  executeDocStudioTool,
+  isDocStudioReadTool,
+} from "../src/server/docstudio/workspace-tools.ts";
 import { handleDocStudioRequest, matchDocStudioRoute } from "../src/server/routes/doc-studio.ts";
 
 const PRD = BUILTIN_DOC_TEMPLATES.find((template) => template.id === "prd")!;
@@ -225,6 +233,7 @@ Deno.test("docstudio route: tanpa token → 401", async () => {
     "/api/settings/doc-studio",
     "/api/projects/p1/doc-studio/drafts",
     "/api/projects/p1/doc-studio/drafts/d1/turns",
+    "/api/projects/p1/doc-studio/drafts/d1/turns/stream",
     "/api/projects/p1/doc-studio/drafts/d1/finalize",
     "/api/projects/p1/doc-studio/drafts/d1",
   ];
@@ -232,4 +241,133 @@ Deno.test("docstudio route: tanpa token → 401", async () => {
     const res = await handleDocStudioRequest(new Request(`http://127.0.0.1:1${path}`));
     equal(res?.status, 401, path);
   }
+});
+
+/** NEXT-18: endpoint streaming interview dipetakan ke kind `turns` + flag stream. */
+Deno.test("docstudio route: turns/stream = turns dengan stream true", () => {
+  const stream = matchDocStudioRoute(
+    "/api/projects/p1/doc-studio/drafts/d1/turns/stream",
+    "POST",
+  );
+  equal(stream?.kind, "turns");
+  equal(stream?.kind === "turns" ? stream.stream : null, true);
+  equal(stream?.kind === "turns" ? stream.draftId : null, "d1");
+
+  const plain = matchDocStudioRoute("/api/projects/p1/doc-studio/drafts/d1/turns", "POST");
+  equal(plain?.kind === "turns" ? plain.stream : null, false);
+});
+
+Deno.test("docstudio stream: event SSE diparse walau terpotong antar chunk", () => {
+  const first = readSseEvents('data: {"choices":[{"delta":{"content":"Ha"}}]}\n\ndata: {"choi');
+  equal(first.events.length, 1);
+  equal(extractStreamDelta("openai", first.events[0]).delta, "Ha");
+
+  const second = readSseEvents(`${first.rest}ces":[{"delta":{"content":"lo"}}]}\n\n`);
+  equal(second.events.length, 1);
+  equal(extractStreamDelta("openai", second.events[0]).delta, "lo");
+
+  const done = extractStreamDelta("openai", "[DONE]");
+  equal(done.done, true);
+  equal(done.delta, "");
+});
+
+Deno.test("docstudio stream: delta Anthropic + message_stop", () => {
+  const delta = extractStreamDelta(
+    "anthropic",
+    JSON.stringify({ type: "content_block_delta", delta: { type: "text_delta", text: "Halo" } }),
+  );
+  equal(delta.delta, "Halo");
+  equal(delta.done, false);
+  equal(extractStreamDelta("anthropic", JSON.stringify({ type: "message_stop" })).done, true);
+  // event non-teks (ping/metadata) tidak menghasilkan delta
+  equal(extractStreamDelta("anthropic", JSON.stringify({ type: "ping" })).delta, "");
+  equal(extractStreamDelta("openai", "bukan json").delta, "");
+});
+
+/** Sentinel `[[READY]]` tidak boleh bocor walau terbelah di tengah stream. */
+Deno.test("docstudio stream: sentinel disaring dari delta streaming", () => {
+  const out: string[] = [];
+  const filter = createReadySentinelFilter((delta) => out.push(delta));
+  filter.push("Semua sudah jelas. [[REA");
+  filter.push("DY]]");
+  filter.flush();
+  equal(out.join(""), "Semua sudah jelas. ");
+
+  const plain: string[] = [];
+  const passthrough = createReadySentinelFilter((delta) => plain.push(delta));
+  passthrough.push("Siapa pengguna utamanya?");
+  passthrough.flush();
+  equal(plain.join(""), "Siapa pengguna utamanya?");
+
+  const brackets: string[] = [];
+  const literal = createReadySentinelFilter((delta) => brackets.push(delta));
+  literal.push("nilai [[1]] dan [[READY-BUKAN]]");
+  literal.flush();
+  equal(brackets.join(""), "nilai [[1]] dan [[READY-BUKAN]]");
+});
+
+Deno.test("docstudio stream: prompt menyebut tool read-only saat konteks repo aktif", () => {
+  const interview = buildDocStudioSystemPrompt({ template: PRD, repoContext: true });
+  ok(interview.includes("Workspace access is ENABLED"));
+  ok(interview.includes("list_files, read_file, search_files"));
+  equal(
+    buildDocStudioSystemPrompt({ template: PRD }).includes("Workspace access is ENABLED"),
+    false,
+  );
+
+  const finalize = buildDocStudioFinalizePrompt({ template: PRD, repoContext: true });
+  ok(finalize.includes("quote real file paths"));
+  ok(finalize.includes("read-only"));
+});
+
+/** Guard read-only: hanya tiga tool baca yang boleh dijalankan Doc Studio. */
+Deno.test("docstudio tool: allowlist read-only menolak tool tulis", async () => {
+  equal(DOC_STUDIO_TOOL_NAMES.join(","), "list_files,read_file,search_files");
+  ok(isDocStudioReadTool("list_files"));
+  ok(isDocStudioReadTool("read_file"));
+  ok(isDocStudioReadTool("search_files"));
+  const deniedTools = ["write_file", "edit_file", "delete_file", "write_terminal"];
+  for (const name of deniedTools) {
+    equal(isDocStudioReadTool(name), false, name);
+    const result = await executeDocStudioTool("/tmp/docstudio-guard", name, {
+      path: "a.txt",
+      content: "x",
+    });
+    ok(result.startsWith("Error:"), name);
+    ok(result.includes("tidak diizinkan"), name);
+  }
+  equal(isDocStudioReadTool("call_mcp_tool"), false);
+});
+
+Deno.test("docstudio tool: membaca workspace nyata dan tidak menulis apa pun", async () => {
+  const dir = await Deno.makeTempDir({ prefix: "docstudio-tool-" });
+  try {
+    await Deno.writeTextFile(`${dir}/app.ts`, "export const answer = 42;\n");
+
+    const read = await executeDocStudioTool(dir, "read_file", { path: "app.ts" });
+    ok(read.includes("answer = 42"));
+
+    const found = await executeDocStudioTool(dir, "search_files", { query: "answer" });
+    ok(found.includes("app.ts"));
+
+    const listed = await executeDocStudioTool(dir, "list_files", {});
+    ok(listed.includes("app.ts"));
+
+    const denied = await executeDocStudioTool(dir, "write_file", {
+      path: "app.ts",
+      content: "hacked",
+    });
+    ok(denied.includes("tidak diizinkan"));
+    equal(await Deno.readTextFile(`${dir}/app.ts`), "export const answer = 42;\n");
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
+Deno.test("docstudio schema: opsi konteks repo (useWorkspace) opsional di semua payload", () => {
+  equal(DocStudioDraftInput.safeParse({ typeId: "rfc", useWorkspace: true }).success, true);
+  equal(DocStudioTurnInput.safeParse({ message: "halo", useWorkspace: true }).success, true);
+  equal(DocStudioFinalizeInput.safeParse({ useWorkspace: false }).success, true);
+  // field tak dikenal tetap ditolak (schema strict)
+  equal(DocStudioTurnInput.safeParse({ message: "halo", workspacePath: "/x" }).success, false);
 });

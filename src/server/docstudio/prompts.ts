@@ -49,21 +49,44 @@ function languageRule(language: DocStudioLanguage | undefined): string {
   }
 }
 
+/**
+ * NEXT-18: aturan tambahan saat opsi "Izinkan baca kode workspace" aktif.
+ * Tool yang tersedia read-only (`list_files`, `read_file`, `search_files`).
+ */
+function repoContextRule(phase: "interview" | "finalize"): string {
+  if (phase === "interview") {
+    return [
+      "Workspace access is ENABLED (read-only tools: list_files, read_file, search_files).",
+      "Use them when a question depends on real code, and cite concrete file paths in your",
+      "questions. Never claim to have written or changed a file.",
+    ].join(" ");
+  }
+  return [
+    "Workspace access is ENABLED (read-only tools: list_files, read_file, search_files).",
+    "Inspect the real code before writing and quote real file paths (and symbol names) in the",
+    "sections that describe existing behaviour. Never invent paths; if a fact is still missing,",
+    "write `_TBD_`. Never claim to have written or changed a file.",
+  ].join(" ");
+}
+
 export interface DocStudioPromptOptions {
   template: DocTemplate;
   persona?: string | null;
   /** Override dari Global Settings → Doc Studio untuk tipe ini. */
   override?: string | null;
   language?: DocStudioLanguage;
+  /** NEXT-18: model boleh membaca kode workspace (read-only). */
+  repoContext?: boolean;
 }
 
 /** Persona role di-*prepend*, aturan bawaan di tengah, override di akhir. */
 export function buildDocStudioSystemPrompt(options: DocStudioPromptOptions): string {
-  const { template, persona, override, language } = options;
+  const { template, persona, override, language, repoContext } = options;
   const parts = [
     (persona ?? "").trim(),
     (override ?? "").trim() || DEFAULT_DOC_STUDIO_PROMPT,
     languageRule(language),
+    repoContext ? repoContextRule("interview") : "",
     `Document type: ${template.label} — ${template.description}`,
     `Interview topics (cover all):\n${template.interviewTopics.map((t) => `- ${t}`).join("\n")}`,
     `Final outline:\n${template.outline.map((section) => `## ${section}`).join("\n")}`,
@@ -72,11 +95,12 @@ export function buildDocStudioSystemPrompt(options: DocStudioPromptOptions): str
 }
 
 export function buildDocStudioFinalizePrompt(options: DocStudioPromptOptions): string {
-  const { template, persona, override, language } = options;
+  const { template, persona, override, language, repoContext } = options;
   const parts = [
     (persona ?? "").trim(),
     DEFAULT_FINALIZE_PROMPT,
     languageRule(language),
+    repoContext ? repoContextRule("finalize") : "",
     `Document type: ${template.label} — ${template.description}`,
     `Required outline (use these as ## headings, in this order):\n${
       template.outline.map((section) => `## ${section}`).join("\n")
@@ -93,6 +117,49 @@ export function stripReadySentinel(text: string): { text: string; ready: boolean
   return {
     text: text.split(DOC_STUDIO_READY_SENTINEL).join("").trim(),
     ready,
+  };
+}
+
+export interface ReadySentinelFilter {
+  /** Terima potongan baru; teks yang aman langsung diteruskan ke `emit`. */
+  push(chunk: string): void;
+  /** Panggil di akhir stream untuk mengeluarkan sisa buffer. */
+  flush(): void;
+}
+
+/**
+ * NEXT-18: filter sentinel untuk balasan streaming.
+ *
+ * Sentinel `[[READY]]` tidak boleh muncul di UI, tetapi potongan stream bisa
+ * terbelah di tengah sentinel (`[[REA` + `DY]]`). Karena itu ekor teks yang
+ * masih mungkin awal sentinel ditahan dulu sampai potongan berikutnya datang.
+ */
+export function createReadySentinelFilter(emit: (delta: string) => void): ReadySentinelFilter {
+  let pending = "";
+  const drain = (final: boolean) => {
+    pending = pending.split(DOC_STUDIO_READY_SENTINEL).join("");
+    let keep = 0;
+    if (!final) {
+      const maxTail = Math.min(pending.length, DOC_STUDIO_READY_SENTINEL.length - 1);
+      for (let length = maxTail; length > 0; length--) {
+        if (DOC_STUDIO_READY_SENTINEL.startsWith(pending.slice(-length))) {
+          keep = length;
+          break;
+        }
+      }
+    }
+    const out = pending.slice(0, pending.length - keep);
+    pending = pending.slice(pending.length - keep);
+    if (out) emit(out);
+  };
+  return {
+    push(chunk: string) {
+      pending += chunk;
+      drain(false);
+    },
+    flush() {
+      drain(true);
+    },
   };
 }
 

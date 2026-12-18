@@ -1,5 +1,6 @@
 import type { LlmProviderRow } from "../../db/db.ts";
 import { request } from "../../integrations/http.ts";
+import { extractStreamDelta, type LlmStreamKind, readSseEvents } from "./llm-stream.ts";
 import type { ChatAttachment, ChatTurn, ToolCall, ToolDef } from "./types.ts";
 import { type LlmUsage, normalizeUsage } from "./usage.ts";
 
@@ -84,6 +85,31 @@ function openAiMessages(turns: ChatTurn[]) {
   });
 }
 
+function openAiPayload(
+  provider: LlmProviderRow,
+  turns: ChatTurn[],
+  tools: ToolDef[],
+  temperature?: number,
+  maxTokens?: number,
+  stream = false,
+): Record<string, unknown> {
+  const body: Record<string, unknown> = {
+    model: provider.model ?? "",
+    messages: openAiMessages(turns),
+  };
+  if (temperature !== undefined) body.temperature = temperature;
+  if (maxTokens !== undefined) body.max_tokens = maxTokens;
+  if (stream) body.stream = true;
+  if (tools.length) {
+    body.tools = tools.map((tool) => ({
+      type: "function",
+      function: { name: tool.name, description: tool.description, parameters: tool.parameters },
+    }));
+    body.tool_choice = "auto";
+  }
+  return body;
+}
+
 async function completeOpenAi(
   provider: LlmProviderRow,
   turns: ChatTurn[],
@@ -94,19 +120,7 @@ async function completeOpenAi(
 ): Promise<CompleteResult> {
   const base = (provider.base_url ?? "").replace(/\/+$/, "");
   if (!base) throw new Error("baseUrl provider LLM belum diisi.");
-  const body: Record<string, unknown> = {
-    model: provider.model ?? "",
-    messages: openAiMessages(turns),
-  };
-  if (temperature !== undefined) body.temperature = temperature;
-  if (maxTokens !== undefined) body.max_tokens = maxTokens;
-  if (tools.length) {
-    body.tools = tools.map((tool) => ({
-      type: "function",
-      function: { name: tool.name, description: tool.description, parameters: tool.parameters },
-    }));
-    body.tool_choice = "auto";
-  }
+  const body = openAiPayload(provider, turns, tools, temperature, maxTokens);
   const res = await request(`${base}/chat/completions`, {
     method: "POST",
     headers: {
@@ -141,17 +155,14 @@ async function completeOpenAi(
   return { text: message?.content ?? "", toolCalls, ...(usage ? { usage } : {}) };
 }
 
-async function completeAnthropic(
+function anthropicPayload(
   provider: LlmProviderRow,
   turns: ChatTurn[],
   tools: ToolDef[],
   temperature?: number,
   maxTokens?: number,
-  signal?: AbortSignal,
-): Promise<CompleteResult> {
-  const base = (provider.base_url ?? "").replace(/\/+$/, "");
-  if (!base) throw new Error("baseUrl provider LLM belum diisi.");
-
+  stream = false,
+): Record<string, unknown> {
   const system = turns
     .filter((turn) => turn.role === "system")
     .map((turn) => turn.content)
@@ -216,6 +227,7 @@ async function completeAnthropic(
     messages,
   };
   if (temperature !== undefined) body.temperature = temperature;
+  if (stream) body.stream = true;
   if (tools.length) {
     body.tools = tools.map((tool) => ({
       name: tool.name,
@@ -223,6 +235,20 @@ async function completeAnthropic(
       input_schema: tool.parameters,
     }));
   }
+  return body;
+}
+
+async function completeAnthropic(
+  provider: LlmProviderRow,
+  turns: ChatTurn[],
+  tools: ToolDef[],
+  temperature?: number,
+  maxTokens?: number,
+  signal?: AbortSignal,
+): Promise<CompleteResult> {
+  const base = (provider.base_url ?? "").replace(/\/+$/, "");
+  if (!base) throw new Error("baseUrl provider LLM belum diisi.");
+  const body = anthropicPayload(provider, turns, tools, temperature, maxTokens);
 
   const res = await request(`${base}/messages`, {
     method: "POST",
@@ -280,3 +306,112 @@ export const VARIANT_TEMPERATURE: Record<string, number | undefined> = {
   medium: 0.5,
   high: 0.9,
 };
+
+export interface StreamCompleteOptions {
+  temperature?: number;
+  maxTokens?: number;
+  signal?: AbortSignal;
+  /** Dipanggil untuk setiap potongan teks (token) yang masuk. */
+  onDelta?: (delta: string) => void;
+}
+
+const STREAM_TIMEOUT_MS = 300_000;
+
+/**
+ * NEXT-18: completion streaming (tanpa tool call).
+ *
+ * Dipakai interview Doc Studio supaya balasan model besar muncul bertahap dan
+ * bisa dibatalkan (`options.signal` → fetch dibatalkan). `text` hasil akhir
+ * sama dengan `complete()`; provider tanpa dukungan SSE akan gagal dengan
+ * pesan HTTP yang jelas (ditangani sebagai error biasa oleh pemanggil).
+ */
+export async function completeStream(
+  provider: LlmProviderRow,
+  turns: ChatTurn[],
+  options: StreamCompleteOptions = {},
+): Promise<CompleteResult> {
+  const type = (provider.provider || "openai").toLowerCase();
+  if (type === "cursor") {
+    throw new Error("Cursor SDK provider telah dihapus. Gunakan provider OpenAI/Anthropic.");
+  }
+  const kind: LlmStreamKind = type === "anthropic" ? "anthropic" : "openai";
+  const base = (provider.base_url ?? "").replace(/\/+$/, "");
+  if (!base) throw new Error("baseUrl provider LLM belum diisi.");
+
+  const url = kind === "anthropic" ? `${base}/messages` : `${base}/chat/completions`;
+  let headers: Record<string, string>;
+  let body: Record<string, unknown>;
+  if (kind === "anthropic") {
+    headers = {
+      "content-type": "application/json",
+      "x-api-key": provider.api_key ?? "",
+      "anthropic-version": "2023-06-01",
+    };
+    body = anthropicPayload(provider, turns, [], options.temperature, options.maxTokens, true);
+  } else {
+    headers = {
+      "content-type": "application/json",
+      Authorization: `Bearer ${provider.api_key ?? ""}`,
+    };
+    body = openAiPayload(provider, turns, [], options.temperature, options.maxTokens, true);
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), STREAM_TIMEOUT_MS);
+  const external = options.signal;
+  const onAbort = () => controller.abort();
+  if (external) {
+    if (external.aborted) controller.abort();
+    else external.addEventListener("abort", onAbort, { once: true });
+  }
+  try {
+    const res = await fetch(url, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      const detail = await res.text().catch(() => "");
+      throw new Error(`LLM HTTP ${res.status}: ${detail.slice(0, 300)}`);
+    }
+    if (!res.body) throw new Error("Provider tidak mengirim stream SSE.");
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let text = "";
+    let done = false;
+    while (!done) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      buffer += decoder.decode(chunk.value, { stream: true });
+      const parsed = readSseEvents(buffer);
+      buffer = parsed.rest;
+      for (const event of parsed.events) {
+        const extracted = extractStreamDelta(kind, event);
+        if (extracted.delta) {
+          text += extracted.delta;
+          options.onDelta?.(extracted.delta);
+        }
+        if (extracted.done) {
+          done = true;
+          break;
+        }
+      }
+    }
+    if (buffer.trim()) {
+      for (const event of readSseEvents(`${buffer}\n\n`).events) {
+        const extracted = extractStreamDelta(kind, event);
+        if (extracted.delta) {
+          text += extracted.delta;
+          options.onDelta?.(extracted.delta);
+        }
+      }
+    }
+    return { text, toolCalls: [] };
+  } finally {
+    clearTimeout(timer);
+    external?.removeEventListener("abort", onAbort);
+  }
+}

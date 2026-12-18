@@ -19,6 +19,27 @@ disimpan sebagai file `.md` di *document workspace* project, sehingga langsung m
 6. Draft interview tersimpan (`doc_drafts`), jadi bisa dilanjutkan setelah aplikasi restart
    atau setelah pindah menu.
 
+### NEXT-18: streaming, konteks repo, dan direct-to-epic
+
+- **Streaming interview** — jawaban dikirim lewat SSE
+  (`POST /api/projects/:id/doc-studio/drafts/:draftId/turns/stream`): event `delta`
+  (`{ delta }`, token bertahap; sentinel `[[READY]]` disaring di server supaya tidak bocor),
+  lalu `done` (`{ draft, reply, ready }`) atau `error`. Tombol **Hentikan** membatalkan fetch →
+  stream ditutup dan transkrip draft tidak berubah. Endpoint non-stream (`.../turns`) tetap ada
+  untuk klien lama.
+- **Izinkan baca kode workspace** — checkbox di panel interview (tampil untuk tipe `rfc`,
+  `tech-spec`, `adr`, `rca`, `runbook` bila project punya `workspace_path`). Nilainya dikirim
+  sebagai `useWorkspace: true` pada `POST /drafts`, `/turns`(+`/stream`), dan `/finalize`.
+  Model hanya boleh memakai tiga tool **read-only** (`list_files`, `read_file`, `search_files`)
+  lewat allowlist `src/server/docstudio/workspace-tools.ts`; nama tool lain (termasuk
+  `write_file`/`edit_file`/`delete_file`) selalu ditolak. Prompt interview/finalize ditambah
+  aturan untuk mengutip path file nyata.
+- **Direct-to-epic** — setelah dokumen tersimpan, panel menampilkan dua aksi: **Buka di Tab
+  Document** dan **Breakdown ke Epic & Tiket**. Breakdown mengambil isi dokumen final
+  (`GET /api/projects/:id/local-documents/content`) lalu memanggil PROD-8
+  `POST /api/projects/:id/ticket-breakdown` (`src/tickets/breakdown.ts`, satu batch
+  epic/story/task + dependency).
+
 ## Tipe dokumen bawaan
 
 | Id | Label | Outline (ringkas) |
@@ -65,8 +86,9 @@ Prompt finalize selalu memakai aturan bawaan + outline tipe + override tipe (bil
 | POST | `/api/projects/:id/doc-studio/drafts` | Mulai interview `{ typeId, roleId? }` |
 | GET | `/api/projects/:id/doc-studio/drafts` | Daftar draft (untuk resume) |
 | GET | `/api/projects/:id/doc-studio/drafts/:draftId` | Detail draft + transkrip |
-| POST | `/api/projects/:id/doc-studio/drafts/:draftId/turns` | Kirim jawaban `{ message }` |
-| POST | `/api/projects/:id/doc-studio/drafts/:draftId/finalize` | Tulis dokumen `{ title? }` → `document.path` |
+| POST | `/api/projects/:id/doc-studio/drafts/:draftId/turns` | Kirim jawaban `{ message, useWorkspace? }` |
+| POST | `/api/projects/:id/doc-studio/drafts/:draftId/turns/stream` | Sama, tetapi SSE (`delta` → `done`/`error`) |
+| POST | `/api/projects/:id/doc-studio/drafts/:draftId/finalize` | Tulis dokumen `{ title?, useWorkspace? }` → `document.path` |
 | DELETE | `/api/projects/:id/doc-studio/drafts/:draftId` | Hapus draft |
 
 Semua endpoint butuh token aplikasi (cookie/header yang sama dengan API lain).
@@ -93,15 +115,22 @@ interview selalu gagal dengan `405 method_not_allowed`.
 
 ## Batasan
 
-- Interview **non-streaming**: satu panggilan LLM per giliran (tanpa tool), jadi latensi terasa
-  pada model lambat. Transkrip dikirim maksimal 24 giliran terakhir (masing-masing ≤8.000 karakter).
+- Pertanyaan pembuka (`POST /drafts`) masih **non-streaming**; hanya giliran jawaban yang
+  di-stream (`turns/stream`). Transkrip dikirim maksimal 24 giliran terakhir (masing-masing
+  ≤8.000 karakter).
+- Tool workspace hanya **read-only** dan dibatasi 3 putaran per panggilan
+  (`MAX_TOOL_ROUNDS` di `src/server/docstudio/engine.ts`). Run yang dibatalkan tidak menyimpan
+  transkrip setengah jadi.
 - Model kadang tidak mengikuti sentinel `[[READY]]`; karena itu tombol **Buat dokumen** selalu
   bisa dipakai manual setelah ada jawaban user.
 - Dokumen dengan section yang datanya tidak ada tetap ditulis dengan `_TBD_` (tidak dikarang).
 - Panel dirender dari `ActivityBar` (bukan `App.tsx`) supaya tidak menyentuh shell besar; karena
-  itu tombol "buka dokumen" langsung di panel baru aktif bila `App.tsx` memberi prop
-  `onSelectLocalDocument`. Tanpa itu, file baru tetap muncul di menu Document setelah panel
-  ditutup/dibuka.
+  itu tombol **Buka di Tab Document** hanya aktif bila `App.tsx` memberi prop
+  `onSelectLocalDocument` (tanpa itu tombolnya disabled + tooltip). File baru tetap muncul di
+  menu Document setelah panel ditutup/dibuka.
+- Vitest `web/src/lib/doc-studio.test.ts` menguji helper murni (`supportsRepoContext`, parser SSE
+  `lib/doc-studio-stream.ts`); Deno `test/doc-studio.test.ts` menguji parser SSE LLM, filter
+  sentinel, guard tool read-only, dan prompt konteks repo.
 
 ## Terkait
 

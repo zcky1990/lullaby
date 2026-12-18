@@ -52,10 +52,15 @@ export const DocStudioConfigInput = z
   .strict();
 export type DocStudioConfigInput = z.infer<typeof DocStudioConfigInput>;
 
+/**
+ * NEXT-18: `useWorkspace` = opsi "Izinkan baca kode workspace". Read-only
+ * (`list_files`, `read_file`, `search_files`) supaya dokumen mengutip file nyata.
+ */
 export const DocStudioDraftInput = z
   .object({
     typeId: z.string().trim().min(1).max(64),
     roleId: z.string().trim().max(80).nullable().optional(),
+    useWorkspace: z.boolean().optional(),
   })
   .strict();
 export type DocStudioDraftInput = z.infer<typeof DocStudioDraftInput>;
@@ -63,6 +68,7 @@ export type DocStudioDraftInput = z.infer<typeof DocStudioDraftInput>;
 export const DocStudioTurnInput = z
   .object({
     message: z.string().trim().min(1).max(8_000),
+    useWorkspace: z.boolean().optional(),
   })
   .strict();
 export type DocStudioTurnInput = z.infer<typeof DocStudioTurnInput>;
@@ -70,6 +76,7 @@ export type DocStudioTurnInput = z.infer<typeof DocStudioTurnInput>;
 export const DocStudioFinalizeInput = z
   .object({
     title: z.string().trim().min(1).max(200).optional(),
+    useWorkspace: z.boolean().optional(),
   })
   .strict();
 export type DocStudioFinalizeInput = z.infer<typeof DocStudioFinalizeInput>;

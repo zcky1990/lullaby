@@ -34,6 +34,24 @@ export function transcriptLength(transcript: DocStudioTurn[]): number {
 }
 
 /**
+ * NEXT-18: tipe dokumen yang paling terbantu opsi "Izinkan baca kode workspace".
+ * Tipe lain (PRD/BRD/Postmortem) tetap boleh, tapi opsi ini tidak ditawarkan.
+ */
+export const DOC_STUDIO_REPO_CONTEXT_TYPES = [
+  "rfc",
+  "tech-spec",
+  "adr",
+  "rca",
+  "runbook",
+] as const;
+
+export function supportsRepoContext(typeId: string | null | undefined): boolean {
+  const id = (typeId ?? "").trim().toLowerCase();
+  if (!id) return false;
+  return (DOC_STUDIO_REPO_CONTEXT_TYPES as readonly string[]).includes(id);
+}
+
+/**
  * Kode error API Doc Studio → key i18n.
  *
  * Kode mentah (`llm_not_configured`, …) tidak informatif bagi user, jadi panel

@@ -4,8 +4,10 @@ import {
   canFinalize,
   compactText,
   docStudioErrorKey,
+  supportsRepoContext,
   transcriptLength,
 } from "@/lib/doc-studio";
+import { deltaFromSse, errorFromSse, readDocStudioSse } from "@/lib/doc-studio-stream";
 
 describe("doc-studio helper", () => {
   it("appendTurn menambah giliran tanpa duplikat berurutan", () => {
@@ -64,5 +66,47 @@ describe("doc-studio helper", () => {
     // Kode tak dikenal dibiarkan tampil apa adanya supaya bug baru tidak tersembunyi.
     expect(docStudioErrorKey("method_not_allowed")).toBeNull();
     expect(docStudioErrorKey("   ")).toBeNull();
+  });
+
+  it("supportsRepoContext hanya untuk tipe dokumen teknis", () => {
+    expect(supportsRepoContext("rfc")).toBe(true);
+    expect(supportsRepoContext("Tech-Spec")).toBe(true);
+    expect(supportsRepoContext("adr")).toBe(true);
+    expect(supportsRepoContext("rca")).toBe(true);
+    expect(supportsRepoContext("runbook")).toBe(true);
+    expect(supportsRepoContext("prd")).toBe(false);
+    expect(supportsRepoContext("brd")).toBe(false);
+    expect(supportsRepoContext(null)).toBe(false);
+    expect(supportsRepoContext("")).toBe(false);
+  });
+});
+
+describe("doc-studio stream SSE", () => {
+  it("mengumpulkan event delta yang terpotong antar chunk", () => {
+    const first = readDocStudioSse('event: delta\ndata: {"delta":"Ha"}\n\nevent: delta\ndata: {"del');
+    expect(first.messages).toHaveLength(1);
+    expect(deltaFromSse(first.messages[0])).toBe("Ha");
+
+    const second = readDocStudioSse(`${first.rest}ta":"lo"}\n\n`);
+    expect(second.messages).toHaveLength(1);
+    expect(deltaFromSse(second.messages[0])).toBe("lo");
+    expect(second.rest).toBe("");
+  });
+
+  it("event done & error tidak dianggap delta", () => {
+    const { messages } = readDocStudioSse(
+      'event: done\ndata: {"reply":"ok","ready":true}\n\nevent: error\ndata: {"error":"boom"}\n\n',
+    );
+    expect(messages).toHaveLength(2);
+    expect(deltaFromSse(messages[0])).toBeNull();
+    expect(deltaFromSse(messages[1])).toBeNull();
+    expect(errorFromSse(messages[0])).toBeNull();
+    expect(errorFromSse(messages[1])).toBe("boom");
+  });
+
+  it("CRLF dinormalkan dan blok tanpa data diabaikan", () => {
+    const { messages } = readDocStudioSse('event: delta\r\ndata: {"delta":"x"}\r\n\r\n: ping\n\n');
+    expect(messages).toHaveLength(1);
+    expect(deltaFromSse(messages[0])).toBe("x");
   });
 });

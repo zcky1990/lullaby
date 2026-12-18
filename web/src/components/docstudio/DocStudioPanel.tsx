@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ScrollText, Send, Sparkles, Trash2, Wand2 } from "lucide-react";
+import {
+  ArrowLeft,
+  GitBranch,
+  ScrollText,
+  Send,
+  Sparkles,
+  Square,
+  Trash2,
+  Wand2,
+} from "lucide-react";
 import { PanelHeader } from "@/components/PanelHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -7,7 +16,12 @@ import { Spinner } from "@/components/ui/spinner";
 import { api } from "@/lib/api";
 import { readActiveProjectId } from "@/lib/active-project";
 import { useI18n } from "@/lib/i18n";
-import { canFinalize, compactText, docStudioErrorKey } from "@/lib/doc-studio";
+import {
+  canFinalize,
+  compactText,
+  docStudioErrorKey,
+  supportsRepoContext,
+} from "@/lib/doc-studio";
 import { docStudioApi, type DocStudioDraft, type DocTemplate } from "@/lib/doc-studio-api";
 import { cn } from "@/lib/utils";
 
@@ -25,7 +39,7 @@ export interface DocStudioPanelProps {
   onSelectLocalDocument?: (path: string, title: string) => void;
 }
 
-type Busy = "start" | "turn" | "finalize" | "load" | null;
+type Busy = "start" | "turn" | "finalize" | "load" | "breakdown" | null;
 
 function errorCode(error: unknown): string {
   return (error as Error)?.message ?? String(error);
@@ -34,6 +48,10 @@ function errorCode(error: unknown): string {
 /**
  * Menu Doc Studio: pilih tipe dokumen → interview AI → generate → simpan ke
  * document workspace project (muncul di menu Document).
+ *
+ * NEXT-18: jawaban interview di-stream (token bertahap + tombol Hentikan),
+ * opsi "Izinkan baca kode workspace" (read-only), dan setelah dokumen tersimpan
+ * ada aksi "Buka di Tab Document" + "Breakdown ke Epic & Tiket".
  */
 export function DocStudioPanel({
   projectId,
@@ -43,14 +61,20 @@ export function DocStudioPanel({
   const { t } = useI18n();
   const [activeId, setActiveId] = useState<string | null>(projectId ?? null);
   const [workspaceReady, setWorkspaceReady] = useState(documentWorkspaceReady ?? true);
+  const [hasCodeWorkspace, setHasCodeWorkspace] = useState(false);
+  const [useWorkspace, setUseWorkspace] = useState(false);
   const [templates, setTemplates] = useState<DocTemplate[]>([]);
   const [roleNames, setRoleNames] = useState<Record<string, string>>({});
   const [drafts, setDrafts] = useState<DocStudioDraft[]>([]);
   const [draft, setDraft] = useState<DocStudioDraft | null>(null);
   const [answer, setAnswer] = useState("");
+  const [streamText, setStreamText] = useState("");
+  const [pendingUser, setPendingUser] = useState("");
+  const [breakdownKeys, setBreakdownKeys] = useState<string[] | null>(null);
   const [busy, setBusy] = useState<Busy>("load");
   const [error, setError] = useState<string | null>(null);
   const transcriptRef = useRef<HTMLDivElement | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
   /** Kode error API yang dikenal diterjemahkan ke pesan + langkah perbaikan. */
   const describe = useCallback(
@@ -66,23 +90,29 @@ export function DocStudioPanel({
     const id = projectId ?? readActiveProjectId();
     setActiveId(id);
     if (!id) return;
-    if (documentWorkspaceReady !== undefined) {
-      setWorkspaceReady(documentWorkspaceReady);
-      return;
-    }
+    if (documentWorkspaceReady !== undefined) setWorkspaceReady(documentWorkspaceReady);
     let cancelled = false;
     api
       .projectDetail(id)
       .then((detail) => {
-        if (!cancelled) setWorkspaceReady(Boolean(detail.project.document_path));
+        if (cancelled) return;
+        if (documentWorkspaceReady === undefined) {
+          setWorkspaceReady(Boolean(detail.project.document_path));
+        }
+        setHasCodeWorkspace(Boolean(detail.project.workspace_path));
       })
       .catch(() => {
-        if (!cancelled) setWorkspaceReady(false);
+        if (cancelled) return;
+        if (documentWorkspaceReady === undefined) setWorkspaceReady(false);
+        setHasCodeWorkspace(false);
       });
     return () => {
       cancelled = true;
     };
   }, [projectId, documentWorkspaceReady]);
+
+  // Stream yang masih berjalan dibatalkan saat panel ditutup.
+  useEffect(() => () => abortRef.current?.abort(), []);
 
   const load = useCallback(async () => {
     if (!activeId) {
@@ -121,7 +151,7 @@ export function DocStudioPanel({
   useEffect(() => {
     const node = transcriptRef.current;
     if (node) node.scrollTop = node.scrollHeight;
-  }, [draft?.transcript.length, busy]);
+  }, [draft?.transcript.length, busy, streamText.length]);
 
   const activeTemplate = useMemo(
     () => (draft ? templates.find((item) => item.id === draft.typeId) ?? null : null),
@@ -132,8 +162,12 @@ export function DocStudioPanel({
     if (!activeId) return;
     setBusy("start");
     setError(null);
+    setBreakdownKeys(null);
     try {
-      const res = await docStudioApi.createDraft(activeId, { typeId: template.id });
+      const res = await docStudioApi.createDraft(activeId, {
+        typeId: template.id,
+        ...(useWorkspace ? { useWorkspace: true } : {}),
+      });
       setDraft(res.draft);
       setDrafts((current) => [res.draft, ...current.filter((item) => item.id !== res.draft.id)]);
     } catch (err) {
@@ -147,6 +181,7 @@ export function DocStudioPanel({
     if (!activeId) return;
     setBusy("load");
     setError(null);
+    setBreakdownKeys(null);
     try {
       const res = await docStudioApi.getDraft(activeId, target.id);
       setDraft(res.draft);
@@ -160,29 +195,58 @@ export function DocStudioPanel({
   const send = async () => {
     const message = answer.trim();
     if (!activeId || !draft || !message) return;
+    const controller = new AbortController();
+    abortRef.current = controller;
     setBusy("turn");
     setError(null);
     setAnswer("");
+    setPendingUser(message);
+    setStreamText("");
     try {
-      const res = await docStudioApi.sendTurn(activeId, draft.id, message);
+      const res = await docStudioApi.sendTurnStream(
+        activeId,
+        draft.id,
+        { message, ...(useWorkspace ? { useWorkspace: true } : {}) },
+        {
+          signal: controller.signal,
+          onDelta: (delta) => setStreamText((current) => current + delta),
+        },
+      );
       setDraft(res.draft);
       setDrafts((current) =>
         current.map((item) => (item.id === res.draft.id ? res.draft : item))
       );
     } catch (err) {
+      // Dibatalkan user: draft di server tidak berubah, jawaban dikembalikan ke
+      // kotak input supaya bisa dikirim ulang tanpa mengetik lagi.
       setAnswer(message);
-      setError(t("docStudio.turnError", { message: describe(err) }));
+      if (!controller.signal.aborted) {
+        setError(t("docStudio.turnError", { message: describe(err) }));
+      }
     } finally {
+      setStreamText("");
+      setPendingUser("");
+      abortRef.current = null;
       setBusy(null);
     }
+  };
+
+  const stop = () => {
+    abortRef.current?.abort();
   };
 
   const finalize = async () => {
     if (!activeId || !draft) return;
     setBusy("finalize");
     setError(null);
+    setBreakdownKeys(null);
     try {
-      const res = await docStudioApi.finalize(activeId, draft.id);
+      const res = await docStudioApi.finalize(
+        activeId,
+        draft.id,
+        undefined,
+        useWorkspace ? { useWorkspace: true } : {},
+      );
       setDraft(res.draft);
       setDrafts((current) =>
         current.map((item) => (item.id === res.draft.id ? res.draft : item))
@@ -190,6 +254,29 @@ export function DocStudioPanel({
       onSelectLocalDocument?.(res.document.path, res.document.title);
     } catch (err) {
       setError(t("docStudio.finalizeError", { message: describe(err) }));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  /**
+   * NEXT-18: dokumen final → epic + tiket (PROD-8 `breakdown.ts` lewat
+   * `POST /api/projects/:id/ticket-breakdown`).
+   */
+  const breakdown = async () => {
+    if (!activeId || !draft?.documentPath) return;
+    setBusy("breakdown");
+    setError(null);
+    setBreakdownKeys(null);
+    try {
+      const { document } = await api.getLocalDocument(activeId, draft.documentPath);
+      const res = await api.breakdownTickets(activeId, {
+        title: document.title,
+        content: document.content,
+      });
+      setBreakdownKeys(res.tickets.map((ticket) => ticket.key));
+    } catch (err) {
+      setError(t("docStudio.breakdownError", { message: describe(err) }));
     } finally {
       setBusy(null);
     }
@@ -313,6 +400,9 @@ export function DocStudioPanel({
                   setDraft(null);
                   setAnswer("");
                   setError(null);
+                  setBreakdownKeys(null);
+                  setStreamText("");
+                  setPendingUser("");
                 }}
               >
                 <ArrowLeft className="size-4" />
@@ -348,7 +438,17 @@ export function DocStudioPanel({
                   {compactText(turn.content)}
                 </div>
               ))}
-              {busy === "turn" ? (
+              {pendingUser ? (
+                <div className="ml-auto max-w-[92%] rounded-lg bg-primary px-2 py-1.5 text-[11px] whitespace-pre-wrap text-primary-foreground">
+                  {compactText(pendingUser)}
+                </div>
+              ) : null}
+              {streamText ? (
+                <div className="max-w-[92%] rounded-lg bg-background/80 px-2 py-1.5 text-[11px] whitespace-pre-wrap text-foreground">
+                  {compactText(streamText)}
+                </div>
+              ) : null}
+              {busy === "turn" && !streamText ? (
                 <p className="text-[11px] text-muted-foreground">{t("docStudio.sending")}</p>
               ) : null}
             </div>
@@ -365,22 +465,71 @@ export function DocStudioPanel({
                 <p className="px-1 text-[10px] text-muted-foreground">
                   {t("docStudio.savedAt", { path: draft.documentPath })}
                 </p>
-                {onSelectLocalDocument ? (
+                <div className="flex flex-col gap-1">
                   <Button
                     size="sm"
                     variant="outline"
                     data-icon="inline-start"
-                    onClick={() => onSelectLocalDocument(draft.documentPath!, draft.title)}
+                    disabled={!onSelectLocalDocument}
+                    title={onSelectLocalDocument ? undefined : t("docStudio.openTabUnavailable")}
+                    onClick={() => onSelectLocalDocument?.(draft.documentPath!, draft.title)}
                   >
                     <ScrollText />
-                    {t("docStudio.openDocument", { title: draft.title })}
+                    {t("docStudio.openInDocumentTab")}
                   </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    data-icon="inline-start"
+                    disabled={busy !== null}
+                    onClick={() => void breakdown()}
+                  >
+                    {busy === "breakdown" ? <Spinner /> : <GitBranch />}
+                    {busy === "breakdown" ? t("docStudio.breakingDown") : t("docStudio.breakdown")}
+                  </Button>
+                </div>
+                {breakdownKeys ? (
+                  <p className="px-1 text-[10px] text-primary">
+                    {breakdownKeys.length
+                      ? t("docStudio.breakdownDone", {
+                        count: breakdownKeys.length,
+                        keys: breakdownKeys.join(", "),
+                      })
+                      : t("docStudio.breakdownEmpty")}
+                  </p>
                 ) : null}
               </>
             ) : null}
 
             {draft.status !== "saved" ? (
               <>
+                {activeTemplate && supportsRepoContext(activeTemplate.id) ? (
+                  <label
+                    className={cn(
+                      "flex items-start gap-2 rounded-md border px-2 py-1.5 text-[11px]",
+                      hasCodeWorkspace ? "cursor-pointer" : "opacity-60",
+                    )}
+                    title={hasCodeWorkspace
+                      ? t("docStudio.repoContextHint")
+                      : t("docStudio.repoContextUnavailable")}
+                  >
+                    <input
+                      type="checkbox"
+                      className="mt-0.5"
+                      checked={useWorkspace && hasCodeWorkspace}
+                      disabled={!hasCodeWorkspace || busy !== null}
+                      onChange={(event) => setUseWorkspace(event.target.checked)}
+                    />
+                    <span className="flex min-w-0 flex-col">
+                      <span className="font-medium">{t("docStudio.repoContext")}</span>
+                      <span className="text-[10px] text-muted-foreground">
+                        {hasCodeWorkspace
+                          ? t("docStudio.repoContextHint")
+                          : t("docStudio.repoContextUnavailable")}
+                      </span>
+                    </span>
+                  </label>
+                ) : null}
                 <textarea
                   value={answer}
                   onChange={(event) => setAnswer(event.target.value)}
@@ -396,15 +545,27 @@ export function DocStudioPanel({
                   className="w-full resize-none rounded-md border bg-background px-2 py-1.5 text-xs outline-none focus-visible:ring-1 focus-visible:ring-ring"
                 />
                 <div className="flex items-center gap-1">
-                  <Button
-                    size="sm"
-                    data-icon="inline-start"
-                    disabled={!answer.trim() || busy !== null}
-                    onClick={() => void send()}
-                  >
-                    {busy === "turn" ? <Spinner /> : <Send />}
-                    {t("docStudio.send")}
-                  </Button>
+                  {busy === "turn" ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      data-icon="inline-start"
+                      onClick={() => stop()}
+                    >
+                      <Square />
+                      {t("docStudio.stop")}
+                    </Button>
+                  ) : (
+                    <Button
+                      size="sm"
+                      data-icon="inline-start"
+                      disabled={!answer.trim() || busy !== null}
+                      onClick={() => void send()}
+                    >
+                      <Send />
+                      {t("docStudio.send")}
+                    </Button>
+                  )}
                   <Button
                     size="sm"
                     variant="outline"

@@ -13,8 +13,13 @@
  * - `GET    /api/projects/:id/doc-studio/drafts`
  * - `GET    /api/projects/:id/doc-studio/drafts/:draftId`
  * - `POST   /api/projects/:id/doc-studio/drafts/:draftId/turns`
+ * - `POST   /api/projects/:id/doc-studio/drafts/:draftId/turns/stream` (NEXT-18, SSE)
  * - `POST   /api/projects/:id/doc-studio/drafts/:draftId/finalize`
  * - `DELETE /api/projects/:id/doc-studio/drafts/:draftId`
+ *
+ * NEXT-18: semua endpoint draft/turn/finalize menerima `useWorkspace: true`
+ * ("Izinkan baca kode workspace") — model hanya boleh memakai tool read-only
+ * (`list_files`, `read_file`, `search_files`).
  */
 import {
   DocStudioConfigInput,
@@ -46,6 +51,7 @@ import {
   type DocStudioContext,
   docStudioFinalize,
   docStudioInterview,
+  docStudioInterviewStream,
   type DocStudioTurn,
 } from "../docstudio/engine.ts";
 import { DEFAULT_DOC_STUDIO_PROMPT } from "../docstudio/prompts.ts";
@@ -54,6 +60,8 @@ import { HttpError, isAuthorized, json, readJson, record } from "../http.ts";
 const TEMPLATES_PATH = "/api/doc-studio/templates";
 const SETTINGS_PATH = "/api/settings/doc-studio";
 const DRAFTS_PATTERN = /^\/api\/projects\/([^/]+)\/doc-studio\/drafts$/;
+const TURN_STREAM_PATTERN =
+  /^\/api\/projects\/([^/]+)\/doc-studio\/drafts\/([^/]+)\/turns\/stream$/;
 const TURNS_PATTERN = /^\/api\/projects\/([^/]+)\/doc-studio\/drafts\/([^/]+)\/turns$/;
 const FINALIZE_PATTERN = /^\/api\/projects\/([^/]+)\/doc-studio\/drafts\/([^/]+)\/finalize$/;
 const DRAFT_PATTERN = /^\/api\/projects\/([^/]+)\/doc-studio\/drafts\/([^/]+)$/;
@@ -73,7 +81,7 @@ export type DocStudioRoute =
   | { kind: "settings" }
   | { kind: "drafts"; projectId: string; mode: "list" | "create" }
   | { kind: "draft"; projectId: string; draftId: string }
-  | { kind: "turns"; projectId: string; draftId: string }
+  | { kind: "turns"; projectId: string; draftId: string; stream: boolean }
   | { kind: "finalize"; projectId: string; draftId: string };
 
 /**
@@ -82,17 +90,28 @@ export type DocStudioRoute =
  * Koleksi `drafts` melayani dua operasi berbeda (`GET` daftar, `POST` buat
  * draft + interview pertama), jadi mode-nya ditentukan di sini — bukan dengan
  * menganggap semuanya `list` (bug lama: `POST` berakhir `method_not_allowed`).
+ * `turns/stream` (NEXT-18) dipetakan ke kind `turns` dengan `stream: true`.
  */
 export function matchDocStudioRoute(pathname: string, method: string): DocStudioRoute | null {
   const verb = method.toUpperCase();
   if (pathname === TEMPLATES_PATH) return { kind: "templates" };
   if (pathname === SETTINGS_PATH) return { kind: "settings" };
+  const streamMatch = TURN_STREAM_PATTERN.exec(pathname);
+  if (streamMatch) {
+    return {
+      kind: "turns",
+      projectId: safeDecode(streamMatch[1]),
+      draftId: safeDecode(streamMatch[2]),
+      stream: true,
+    };
+  }
   const turnsMatch = TURNS_PATTERN.exec(pathname);
   if (turnsMatch) {
     return {
       kind: "turns",
       projectId: safeDecode(turnsMatch[1]),
       draftId: safeDecode(turnsMatch[2]),
+      stream: false,
     };
   }
   const finalizeMatch = FINALIZE_PATTERN.exec(pathname);
@@ -178,6 +197,8 @@ function documentRoot(project: { document_path: string | null }): string | null 
 
 async function contextForDraft(
   draft: DocDraftRow,
+  project: { workspace_path: string | null },
+  useWorkspace?: boolean,
 ): Promise<{ ctx: DocStudioContext } | { error: string; status: number }> {
   const cfg = await readDocStudioConfig();
   const template = docStudioTemplate(draft.type_id, cfg);
@@ -193,6 +214,8 @@ async function contextForDraft(
       persona: role?.persona ?? null,
       promptOverride: override,
       language: cfg.language,
+      workspace: project.workspace_path?.trim() || null,
+      useWorkspace: useWorkspace === true,
     },
   };
 }
@@ -252,6 +275,8 @@ async function handleCreateDraft(projectId: string, req: Request): Promise<Respo
     persona: role?.persona ?? null,
     promptOverride: cfg.types[template.id]?.prompt ?? "",
     language: cfg.language,
+    workspace: project.workspace_path?.trim() || null,
+    useWorkspace: parsed.data.useWorkspace === true,
   }, []);
 
   const draft = await createDocDraft({
@@ -306,7 +331,9 @@ async function handleTurn(projectId: string, draftId: string, req: Request): Pro
   if (!parsed.success) {
     return json({ error: "invalid_input", issues: parsed.error.issues }, 400);
   }
-  const resolved = await contextForDraft(draft);
+  const project = await getProject(projectId);
+  if (!project) return json({ error: "project_not_found" }, 404);
+  const resolved = await contextForDraft(draft, project, parsed.data.useWorkspace);
   if ("error" in resolved) return json({ error: resolved.error }, resolved.status);
 
   const interview = await docStudioInterview(
@@ -322,6 +349,106 @@ async function handleTurn(projectId: string, draftId: string, req: Request): Pro
     draft: serializeDraft(updated ?? draft),
     reply: interview.reply,
     ready: interview.ready,
+  });
+}
+
+/**
+ * NEXT-18: giliran interview versi SSE.
+ *
+ * Event: `delta` `{ delta }` (token bertahap) → `done` `{ draft, reply, ready }`
+ * atau `error` `{ error }`. Bila klien membatalkan (fetch di-abort), stream
+ * ditutup tanpa menyimpan transkrip — draft tetap seperti sebelum giliran ini.
+ */
+async function handleTurnStream(
+  projectId: string,
+  draftId: string,
+  req: Request,
+): Promise<Response> {
+  if (req.method.toUpperCase() !== "POST") return json({ error: "method_not_allowed" }, 405);
+  const draft = await getDocDraft(draftId);
+  if (!draft || draft.project_id !== projectId) return json({ error: "draft_not_found" }, 404);
+  if (draft.status === "saved") return json({ error: "draft_already_saved" }, 400);
+
+  const parsed = DocStudioTurnInput.safeParse(await readJson(req));
+  if (!parsed.success) {
+    return json({ error: "invalid_input", issues: parsed.error.issues }, 400);
+  }
+  const project = await getProject(projectId);
+  if (!project) return json({ error: "project_not_found" }, 404);
+  const resolved = await contextForDraft(draft, project, parsed.data.useWorkspace);
+  if ("error" in resolved) return json({ error: resolved.error }, resolved.status);
+
+  const ctx = resolved.ctx;
+  const message = parsed.data.message;
+  const encoder = new TextEncoder();
+  const abort = new AbortController();
+  const prior = parseTranscript(draft.transcript);
+
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      let closed = false;
+      const send = (event: string, data: unknown) => {
+        if (closed) return;
+        try {
+          controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+        } catch {
+          closed = true;
+        }
+      };
+      const close = () => {
+        if (closed) return;
+        closed = true;
+        try {
+          controller.close();
+        } catch {
+          // sudah tertutup
+        }
+      };
+      req.signal.addEventListener("abort", () => {
+        abort.abort();
+        closed = true;
+      });
+
+      void (async () => {
+        try {
+          const interview = await docStudioInterviewStream(ctx, prior, message, {
+            signal: abort.signal,
+            onDelta: (delta) => send("delta", { delta }),
+          });
+          if (interview.cancelled || abort.signal.aborted) {
+            close();
+            return;
+          }
+          const updated = await updateDocDraft(draftId, {
+            transcript: interview.transcript,
+            status: interview.ready ? "ready" : "interviewing",
+          });
+          send("done", {
+            draft: serializeDraft(updated ?? draft),
+            reply: interview.reply,
+            ready: interview.ready,
+          });
+        } catch (error) {
+          if (!abort.signal.aborted) {
+            send("error", { error: (error as Error).message ?? "stream_failed" });
+          }
+        } finally {
+          close();
+        }
+      })();
+    },
+    cancel() {
+      abort.abort();
+    },
+  });
+
+  return new Response(body, {
+    headers: {
+      "content-type": "text/event-stream; charset=utf-8",
+      "cache-control": "no-cache",
+      connection: "keep-alive",
+      "x-accel-buffering": "no",
+    },
   });
 }
 
@@ -342,7 +469,7 @@ async function handleFinalize(
   if (!parsed.success) {
     return json({ error: "invalid_input", issues: parsed.error.issues }, 400);
   }
-  const resolved = await contextForDraft(draft);
+  const resolved = await contextForDraft(draft, project, parsed.data.useWorkspace);
   if ("error" in resolved) return json({ error: resolved.error }, resolved.status);
 
   const result = await docStudioFinalize(resolved.ctx, parseTranscript(draft.transcript));
@@ -383,7 +510,9 @@ async function dispatchDocStudioRoute(
     case "draft":
       return await handleDraft(route.projectId, route.draftId, req);
     case "turns":
-      return await handleTurn(route.projectId, route.draftId, req);
+      return route.stream
+        ? await handleTurnStream(route.projectId, route.draftId, req)
+        : await handleTurn(route.projectId, route.draftId, req);
     case "finalize":
       return await handleFinalize(route.projectId, route.draftId, req);
     default:

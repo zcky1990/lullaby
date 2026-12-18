@@ -5,6 +5,12 @@
  * supaya pesan error (`ApiError`) konsisten dengan fitur lain.
  */
 import { ApiError, type LlmProvider, type Role } from "@/lib/api";
+import {
+  deltaFromSse,
+  errorFromSse,
+  readDocStudioSse,
+  type DocStudioSseMessage,
+} from "@/lib/doc-studio-stream";
 
 export interface DocTemplate {
   id: string;
@@ -78,6 +84,18 @@ export interface DocStudioConfigPayload {
   customTypes?: DocTemplate[];
 }
 
+/** NEXT-18: opsi "Izinkan baca kode workspace" (read-only) untuk satu request. */
+export interface DocStudioAskOptions {
+  useWorkspace?: boolean;
+}
+
+export interface DocStudioStreamHandlers {
+  /** Dipanggil untuk setiap potongan teks dari server. */
+  onDelta?: (delta: string) => void;
+  /** Batalkan stream (tombol "Hentikan"). */
+  signal?: AbortSignal;
+}
+
 async function request<T>(path: string, init?: RequestInit & { timeoutMs?: number }): Promise<T> {
   const timeoutMs = init?.timeoutMs ?? 60_000;
   const controller = new AbortController();
@@ -116,6 +134,68 @@ const jsonInit = (method: string, body: unknown, timeoutMs?: number): RequestIni
 
 const base = (projectId: string) => `/api/projects/${projectId}/doc-studio/drafts`;
 
+/**
+ * NEXT-18: kirim jawaban interview lewat SSE (`turns/stream`).
+ *
+ * Event `delta` → `onDelta`, `done` → draft terbaru, `error` → `ApiError`.
+ * `signal` membatalkan fetch (server menutup stream tanpa menyimpan transkrip).
+ */
+async function streamTurn(
+  projectId: string,
+  draftId: string,
+  payload: { message: string } & DocStudioAskOptions,
+  handlers: DocStudioStreamHandlers = {},
+): Promise<DocStudioDraftResponse> {
+  const res = await fetch(`${base(projectId)}/${draftId}/turns/stream`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(payload),
+    signal: handlers.signal,
+  });
+  if (!res.ok || !res.body) {
+    let data: unknown = null;
+    try {
+      data = await res.json();
+    } catch {
+      data = null;
+    }
+    const error = (data as { error?: string } | null)?.error ?? `HTTP ${res.status}`;
+    throw new ApiError(res.status, error, data);
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let done: DocStudioDraftResponse | null = null;
+
+  const handle = (message: DocStudioSseMessage) => {
+    const delta = deltaFromSse(message);
+    if (delta !== null) {
+      handlers.onDelta?.(delta);
+      return;
+    }
+    const failure = errorFromSse(message);
+    if (failure) throw new ApiError(500, failure, null);
+    if (message.event === "done") {
+      done = message.data as DocStudioDraftResponse;
+    }
+  };
+
+  while (true) {
+    const chunk = await reader.read();
+    if (chunk.done) break;
+    buffer += decoder.decode(chunk.value, { stream: true });
+    const parsed = readDocStudioSse(buffer);
+    buffer = parsed.rest;
+    for (const message of parsed.messages) handle(message);
+  }
+  if (buffer.trim()) {
+    for (const message of readDocStudioSse(`${buffer}\n\n`).messages) handle(message);
+  }
+  if (!done) throw new ApiError(500, "doc_studio_stream_incomplete", null);
+  return done;
+}
+
 export const docStudioApi = {
   templates: () => request<DocStudioTemplatesResponse>("/api/doc-studio/templates"),
   getSettings: () => request<DocStudioSettingsResponse>("/api/settings/doc-studio"),
@@ -123,20 +203,34 @@ export const docStudioApi = {
     request<DocStudioSettingsResponse>("/api/settings/doc-studio", jsonInit("PUT", payload)),
   listDrafts: (projectId: string) =>
     request<{ drafts: DocStudioDraft[] }>(base(projectId)),
-  createDraft: (projectId: string, payload: { typeId: string; roleId?: string | null }) =>
+  createDraft: (
+    projectId: string,
+    payload: { typeId: string; roleId?: string | null } & DocStudioAskOptions,
+  ) =>
     // Interview pertama memanggil LLM: butuh waktu lebih dari default 60s.
     request<DocStudioDraftResponse>(base(projectId), jsonInit("POST", payload, 180_000)),
   getDraft: (projectId: string, draftId: string) =>
     request<{ draft: DocStudioDraft }>(`${base(projectId)}/${draftId}`),
-  sendTurn: (projectId: string, draftId: string, message: string) =>
+  sendTurn: (
+    projectId: string,
+    draftId: string,
+    message: string,
+    options: DocStudioAskOptions = {},
+  ) =>
     request<DocStudioDraftResponse>(
       `${base(projectId)}/${draftId}/turns`,
-      jsonInit("POST", { message }, 180_000),
+      jsonInit("POST", { message, ...options }, 180_000),
     ),
-  finalize: (projectId: string, draftId: string, title?: string) =>
+  sendTurnStream: streamTurn,
+  finalize: (
+    projectId: string,
+    draftId: string,
+    title?: string,
+    options: DocStudioAskOptions = {},
+  ) =>
     request<DocStudioFinalizeResponse>(
       `${base(projectId)}/${draftId}/finalize`,
-      jsonInit("POST", title ? { title } : {}, 300_000),
+      jsonInit("POST", { ...(title ? { title } : {}), ...options }, 300_000),
     ),
   deleteDraft: (projectId: string, draftId: string) =>
     request<{ ok: boolean }>(`${base(projectId)}/${draftId}`, { method: "DELETE" }),
