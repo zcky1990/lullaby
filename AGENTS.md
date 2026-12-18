@@ -144,6 +144,20 @@ local run means a green PR.
   (`system_prompt`, `plan_prompt`) and are read per chat run (`src/server/prompts.ts`); empty values
   fall back to the built-in defaults. CRUD via `GET/PUT /api/settings/prompts`; UI is Global
   Settings → Prompts.
+- **Project rules & memory (NEXT-2)**: chat/workflow/subagent agent menyuntikkan
+  `buildProjectContextPrompt()` (`src/server/chat/project-context.ts`) ke system prompt di setiap
+  run: aturan repo dari `workspace_path` (`AGENTS.md`, `CLAUDE.md`, `.lullaby/rules.md`,
+  `.lullaby/rules/*.md`; 6.000 kar/file, 12.000 kar total — dipotong + catatan) dan memori project
+  dari tabel `project_memories` (maks 12 memori / 2.000 kar teratas, dipilih berdasarkan relevansi
+  terhadap pesan terakhir). Sakelar per project (`project_context_settings.rules_enabled` /
+  `memory_enabled`) diatur di Project Settings → **Aturan & memori**
+  (`web/src/components/ProjectContextSettings.tsx`), API
+  `GET/PUT
+  /api/projects/:id/project-context` +
+  `POST/DELETE /api/projects/:id/project-memories[/:id]` (`src/server/routes/project-context.ts`,
+  didaftarkan dari `main.ts`). Tabel dibuat `ensureProjectContextTables()`
+  (`src/db/project-memories.ts`) dan ikut backup project. Tests: `test/project-context.test.ts`;
+  docs: `docs/features/chat-agent.md`.
 - **Roles**: global `roles` table (`name`, `description`, `persona`, `provider_id`), CRUD via
   `/api/roles`. Chat sends `roleId`; `chatHandler` uses the role's provider (falling back to the
   request/first provider) and prepends the persona to the system prompt. UI: Global Settings → Roles

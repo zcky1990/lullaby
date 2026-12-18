@@ -16,6 +16,7 @@ import {
   turnsForStep,
 } from "./max-steps.ts";
 import { loadMcpChatTools } from "./mcp-tools.ts";
+import { buildProjectContextPrompt } from "./project-context.ts";
 import { applyWriteFile, executeTool, isMcpChatTool, toolsFor, WRITE_TOOLS } from "./tools.ts";
 import type { ChatTurn, CreatedTicket, Run, ToolCall } from "./types.ts";
 const VARIANT_TEMPERATURE: Record<string, number> = {
@@ -145,6 +146,10 @@ export async function runHeadlessAgent(input: HeadlessAgentInput): Promise<Headl
   if (input.system?.trim()) {
     system = `${input.system.trim()}\n\n${system}`;
   }
+  // NEXT-2: aturan repo + memori project juga ikut ke agent workflow.
+  const contextQuery = [...input.turns].reverse().find((turn) => turn.role === "user")?.content ??
+    "";
+  system += await buildProjectContextPrompt(input.projectId, input.workspace, contextQuery);
 
   const turns: ChatTurn[] = [{ role: "system", content: system }];
   for (const turn of input.turns) {

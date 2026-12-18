@@ -12,6 +12,7 @@ import { icons } from "./icons";
 import { language } from "./language";
 import { nav } from "./nav";
 import { preview } from "./preview";
+import { projectContext } from "./projectContext";
 import { problems } from "./problems";
 import { reports } from "./reports";
 import { review } from "./review";
@@ -46,5 +47,6 @@ export const en: MessageDict = {
   ...workflow,
   ...api,
   ...preview,
+  ...projectContext,
   ...background,
 };

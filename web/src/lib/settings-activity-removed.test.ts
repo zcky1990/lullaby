@@ -51,9 +51,9 @@ function tsxSources(dir: string, out: string[] = []): string[] {
 }
 
 describe("SettingsPanel: menu Activity dihapus", () => {
-  it("section nav tinggal Workspace, Integrations, Backup", () => {
+  it("section nav: Workspace, Integrations, Aturan & memori, Backup", () => {
     const ids = [...sectionsBlock.matchAll(/id: "([a-z]+)"/g)].map((match) => match[1]);
-    expect(ids).toEqual(["workspace", "integrations", "backup"]);
+    expect(ids).toEqual(["workspace", "integrations", "context", "backup"]);
     expect(sectionsBlock).not.toContain("activity");
     expect(sectionsBlock).not.toContain("ScrollText");
   });

@@ -7,6 +7,7 @@ import {
 } from "../db/db.ts";
 import { ensureChatSessionTombstones } from "../db/chat-tombstones.ts";
 import { ensureApiClientTables } from "../db/api-client.ts";
+import { ensureProjectContextTables } from "../db/project-memories.ts";
 import { migratePlaintextSecrets } from "../secrets/migrate.ts";
 import {
   CHAT_BACKGROUND_MODE_KEY,
@@ -32,6 +33,12 @@ export async function bootstrap(): Promise<void> {
     await ensureApiClientTables();
   } catch (error) {
     log.warn("api client tables skipped", { error: String(error) });
+  }
+  try {
+    // NEXT-2: tabel memori project + sakelar "Project rules" (LOCAL-78B1CF).
+    await ensureProjectContextTables();
+  } catch (error) {
+    log.warn("project context tables skipped", { error: String(error) });
   }
   try {
     // Trigger tombstone: sesi chat Cursor yang dihapus user tidak di-import ulang

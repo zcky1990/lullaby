@@ -252,6 +252,30 @@ Kolom baru ditambahkan dengan `ensureColumn` di `db.ts` (idempotent). Jangan dro
 destruktif tanpa rencana migrasi eksplisit. Enkripsi secret at-rest: flag
 `app_settings.secrets_encrypted_v1`.
 
+## Tabel konteks project (NEXT-2)
+
+Dibuat oleh installer `src/db/project-memories.ts` (`ensureProjectContextTables`, idempotent,
+dipanggil dari bootstrap), jadi `db.ts` tidak bertambah besar.
+
+```sql
+project_memories(id PK, project_id -> projects(id) ON DELETE CASCADE,
+                 content TEXT, created_at, updated_at)
+project_context_settings(project_id PK -> projects(id) ON DELETE CASCADE,
+                         rules_enabled INT DEFAULT 1, memory_enabled INT DEFAULT 1,
+                         updated_at)
+```
+
+- `project_memories` — fakta/preferensi berulang milik project (arsitektur, perintah test,
+  aturan gaya). Dipakai `src/server/chat/project-context.ts`; yang disuntikkan ke system prompt
+  hanya maks 12 memori / 2.000 karakter teratas (relevansi terhadap pesan terakhir, lalu
+  terbaru). Satu memori maks 500 karakter, maks 300 baris per project, isi identik di-dedup.
+- `project_context_settings` — sakelar per project: `rules_enabled` (auto-load `AGENTS.md` /
+  `CLAUDE.md` / `.lullaby/rules*.md`) dan `memory_enabled` (injeksi memori). Tidak ada baris =
+  keduanya aktif.
+- Index `(project_id, created_at)` untuk daftar memori per project.
+- Keduanya ikut `TABLE_SPECS` + daftar wipe `src/server/backup.ts`, jadi backup/restore project
+  membawa memori dan sakelarnya.
+
 ## Tabel Menu API
 
 Dibuat oleh installer `src/db/api-client.ts` (`ensureApiClientTables`,

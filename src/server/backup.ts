@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { getDb, getProject, listIntegrations, listLlmProviders } from "../db/db.ts";
 import { ensureApiClientTables } from "../db/api-client.ts";
+import { ensureProjectContextTables } from "../db/project-memories.ts";
 import { SECRET_CONFIG_KEYS, SECRET_MASK } from "../secrets/constants.ts";
 import {
   decryptConfigSecrets,
@@ -75,6 +76,8 @@ interface TableSpec {
 const TABLE_SPECS: TableSpec[] = [
   { name: "projects", keys: ["id"] },
   { name: "project_integrations", keys: ["project_id", "kind"] },
+  { name: "project_context_settings", keys: ["project_id"] },
+  { name: "project_memories", keys: ["id"] },
   { name: "local_tickets", keys: ["id"] },
   { name: "local_documents", keys: ["project_id", "path"] },
   { name: "chat_sessions", keys: ["id"] },
@@ -102,6 +105,8 @@ const GLOBAL_WIPE_ORDER = [
   "api_requests",
   "api_environments",
   "api_collections",
+  "project_memories",
+  "project_context_settings",
   "project_integrations",
   "roles",
   "llm_providers",
@@ -125,6 +130,8 @@ const PROJECT_WIPE_STATEMENTS = [
   "DELETE FROM api_environments WHERE collection_id IN " +
   "(SELECT id FROM api_collections WHERE project_id = ?)",
   "DELETE FROM api_collections WHERE project_id = ?",
+  "DELETE FROM project_memories WHERE project_id = ?",
+  "DELETE FROM project_context_settings WHERE project_id = ?",
   "DELETE FROM project_integrations WHERE project_id = ?",
 ];
 
@@ -252,6 +259,7 @@ async function exportTableRows(
 export async function buildGlobalBackup(options: ExportOptions): Promise<BackupBundle> {
   // Tabel Menu API (LOCAL-9223A1) harus ada sebelum export.
   await ensureApiClientTables();
+  await ensureProjectContextTables();
   const db = await getDb();
   const settings = await exportSettings(db, options.includeSecrets);
   const providers = (await listLlmProviders()).map((row) => ({
@@ -292,6 +300,7 @@ export async function buildProjectBackup(
   options: ExportOptions,
 ): Promise<BackupBundle> {
   await ensureApiClientTables();
+  await ensureProjectContextTables();
   const db = await getDb();
   const project = await getProject(projectId);
   if (!project) throw new Error("project_not_found");
@@ -338,6 +347,12 @@ export async function buildProjectBackup(
     ).all(projectId) as Array<Record<string, unknown>>,
     workflow_schedules: db.prepare(
       "SELECT * FROM workflow_schedules WHERE project_id = ?",
+    ).all(projectId) as Array<Record<string, unknown>>,
+    project_context_settings: db.prepare(
+      "SELECT * FROM project_context_settings WHERE project_id = ?",
+    ).all(projectId) as Array<Record<string, unknown>>,
+    project_memories: db.prepare(
+      "SELECT * FROM project_memories WHERE project_id = ? ORDER BY created_at",
     ).all(projectId) as Array<Record<string, unknown>>,
   };
 
@@ -507,6 +522,8 @@ function filterOrphans(
     case "llm_providers":
       return rows;
     case "project_integrations":
+    case "project_context_settings":
+    case "project_memories":
     case "local_tickets":
     case "local_documents":
     case "chat_sessions":
@@ -676,6 +693,7 @@ export async function applyGlobalBackup(
   mode: BackupMode,
 ): Promise<BackupSummary> {
   await ensureApiClientTables();
+  await ensureProjectContextTables();
   const db = await getDb();
   const columns = new Map(TABLE_SPECS.map((spec) => [spec.name, tableColumns(db, spec.name)]));
 
@@ -734,6 +752,7 @@ export async function applyProjectBackup(
   const project = await getProject(projectId);
   if (!project) throw new Error("project_not_found");
   await ensureApiClientTables();
+  await ensureProjectContextTables();
   const db = await getDb();
 
   const integrationRows = await prepareIntegrationRows(bundle.integrations ?? [], projectId);
@@ -786,6 +805,16 @@ export async function applyProjectBackup(
     project_id: projectId,
   }));
 
+  const projectMemories = (tables.project_memories ?? []).map((row) => ({
+    ...row,
+    id: crypto.randomUUID(),
+    project_id: projectId,
+  }));
+  const projectContextSettings = (tables.project_context_settings ?? []).map((row) => ({
+    ...row,
+    project_id: projectId,
+  }));
+
   const imports = new Map<string, Array<Record<string, unknown>>>([
     ["project_integrations", integrationRows],
     ["local_tickets", localTickets],
@@ -797,6 +826,8 @@ export async function applyProjectBackup(
     ["workflow_runs", workflowRuns],
     ["workflow_run_steps", workflowRunSteps],
     ["workflow_schedules", workflowSchedules],
+    ["project_memories", projectMemories],
+    ["project_context_settings", projectContextSettings],
   ]);
 
   const imported: Record<string, number> = {};

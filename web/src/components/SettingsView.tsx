@@ -32,6 +32,12 @@ const BackupSettings = lazy(() =>
 const IntegrationForm = lazy(() =>
   import("@/components/IntegrationForm").then((module) => ({ default: module.IntegrationForm }))
 );
+// NEXT-2: aturan repo + memori project (LOCAL-78B1CF), dimuat saat section dibuka.
+const ProjectContextSettings = lazy(() =>
+  import("@/components/ProjectContextSettings").then((module) => ({
+    default: module.ProjectContextSettings,
+  }))
+);
 
 interface Props {
   detail: ProjectDetail;
@@ -271,6 +277,15 @@ export function SettingsView({
               );
             })}
           </div>
+        )}
+
+        {section === "context" && (
+          <CollapsibleSection title={t("projectContext.nav")}>
+            <ProjectContextSettings
+              projectId={project.id}
+              workspacePath={project.workspace_path}
+            />
+          </CollapsibleSection>
         )}
 
         {section === "backup" && <BackupSettings scope="project" projectId={project.id} />}

@@ -650,6 +650,28 @@ export interface ChatStep {
   sessionId?: string;
 }
 
+/** NEXT-3: kategori mention konteks di composer chat. */
+export type ChatMentionKind = "file" | "doc" | "ticket" | "git" | "problems" | "api";
+
+export interface ChatMentionProblem {
+  path: string;
+  line: number;
+  column: number;
+  severity: string;
+  message: string;
+  source?: string;
+}
+
+/** Referensi mentah yang di-resolve server saat pesan dikirim. */
+export interface ChatMentionRef {
+  kind: ChatMentionKind;
+  /** Path file, path/pageId dokumen, key tiket, `<koleksi>/<request>`, `diff|branch`. */
+  value?: string;
+  source?: string;
+  /** Snapshot diagnostics editor untuk `@problems` (hanya error/warning). */
+  problems?: ChatMentionProblem[];
+}
+
 export interface ChatRequestPayload {
   providerId?: string;
   model?: string;
@@ -658,6 +680,8 @@ export interface ChatRequestPayload {
   skillName?: string;
   variant?: string;
   mode?: ChatMode;
+  /** NEXT-3: mention konteks; server me-resolve isinya sebelum run dimulai. */
+  mentions?: ChatMentionRef[];
   /** New turn(s) only; server loads prior transcript from sessionId. */
   messages: { role: string; content: string; attachments?: ChatAttachment[] }[];
 }

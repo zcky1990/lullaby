@@ -26,6 +26,7 @@ import {
 } from "@/components/chat/ChatMessageList";
 import { ContextUsageBar } from "@/components/chat/ContextUsageBar";
 import { SkillMentionMenu, type SkillOption } from "@/components/SkillMentionMenu";
+import { ContextMentionMenu, MentionKindIcon } from "@/components/ContextMentionMenu";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -41,6 +42,7 @@ import { Spinner } from "@/components/ui/spinner";
 import {
   api,
   type ChatAttachment,
+  type ChatMentionRef,
   type ChatMode,
   type ChatPending,
   type ChatResponse,
@@ -98,6 +100,23 @@ import {
   parseSlashSkill,
 } from "@/lib/slash-skill";
 import { buildAutoBuildPrompt } from "@/lib/ticket-columns";
+import {
+  addMention,
+  detectMentionQuery,
+  mentionChipLabel,
+  mentionPrefixFor,
+  replaceMentionToken,
+  type ContextMention,
+  type MentionKind,
+  type MentionOption,
+} from "@/lib/context-mention";
+import {
+  buildMentionOptions,
+  collectProblemsSnapshot,
+  EMPTY_MENTION_SOURCES,
+  loadMentionSources,
+  type MentionSources,
+} from "@/lib/context-mention-sources";
 import { APP_FONT_STACKS, useTheme } from "@/components/ThemeProvider";
 import { cn } from "@/lib/utils";
 
@@ -253,6 +272,18 @@ export function ChatSidebar({
   const [skillMenuOpen, setSkillMenuOpen] = useState(false);
   const [skillQuery, setSkillQuery] = useState("");
   const [skillActiveIndex, setSkillActiveIndex] = useState(0);
+  /**
+   * NEXT-3: `@ context mention` — chip di composer, di-resolve backend saat
+   * pesan dikirim (lihat `src/server/chat/mentions.ts`).
+   */
+  const [mentions, setMentions] = useState<ContextMention[]>([]);
+  const [mentionMenuOpen, setMentionMenuOpen] = useState(false);
+  const [mentionKind, setMentionKind] = useState<MentionKind | null>(null);
+  const [mentionQuery, setMentionQuery] = useState("");
+  const [mentionActiveIndex, setMentionActiveIndex] = useState(0);
+  const [mentionSources, setMentionSources] = useState<MentionSources>(EMPTY_MENTION_SOURCES);
+  const [mentionLoading, setMentionLoading] = useState(false);
+  const mentionLoadedRef = useRef<Set<MentionKind>>(new Set());
   const { chatFont, chatFontSize } = useTheme();
   const chatFontFamily = APP_FONT_STACKS[chatFont];
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -436,11 +467,111 @@ export function ChatSidebar({
     setSkillActiveIndex(0);
   };
 
+  const mentionOptions = useMemo(
+    () => buildMentionOptions(mentionKind, mentionQuery, mentionSources),
+    [mentionKind, mentionQuery, mentionSources],
+  );
+
+  /** Muat kandidat satu kategori (sekali per project + kategori). */
+  const ensureMentionSources = useCallback(async (kind: MentionKind) => {
+    const id = projectIdRef.current;
+    if (!id || mentionLoadedRef.current.has(kind)) return;
+    mentionLoadedRef.current.add(kind);
+    setMentionLoading(true);
+    try {
+      const patch = await loadMentionSources(id, kind);
+      if (projectIdRef.current !== id) return;
+      setMentionSources((current) => ({ ...current, ...patch }));
+    } catch {
+      // gagal memuat kandidat: popover tetap terbuka dengan daftar kosong
+    } finally {
+      if (projectIdRef.current === id) setMentionLoading(false);
+    }
+  }, []);
+
+  /**
+   * Sinkronkan popover `@` dengan isi composer. `@` di dalam blok kode atau
+   * URL tidak memicu popover (aturan ada di `detectMentionQuery`).
+   */
+  const syncMentionMenu = useCallback((value: string, cursor?: number) => {
+    const token = detectMentionQuery(value, cursor ?? value.length);
+    if (!token.active) {
+      setMentionMenuOpen(false);
+      setMentionKind(null);
+      setMentionQuery("");
+      return;
+    }
+    setMentionMenuOpen(true);
+    setMentionKind(token.kind);
+    setMentionQuery(token.query);
+    setMentionActiveIndex(0);
+    if (token.kind) void ensureMentionSources(token.kind);
+  }, [ensureMentionSources]);
+
+  /**
+   * Pilih entri popover: entri kategori menyisipkan prefix (`@file:`) supaya
+   * user bisa lanjut mengetik, entri item menghapus token dari teks lalu
+   * menambah chip di composer.
+   */
+  const applyMentionOption = useCallback((option: MentionOption) => {
+    const cursor = textareaRef.current?.selectionStart ?? input.length;
+    const token = detectMentionQuery(input, cursor);
+    const start = token.active ? token.start : cursor;
+    const end = token.active ? token.end : cursor;
+
+    if (option.kind === "category") {
+      const kind = option.value as MentionKind;
+      const insertion = replaceMentionToken(input, start, end, mentionPrefixFor(kind));
+      setInput(insertion.text);
+      setMentionKind(kind);
+      setMentionQuery("");
+      setMentionActiveIndex(0);
+      setMentionMenuOpen(true);
+      void ensureMentionSources(kind);
+      requestAnimationFrame(() => {
+        const node = textareaRef.current;
+        if (!node) return;
+        node.focus();
+        node.setSelectionRange(insertion.caret, insertion.caret);
+      });
+      return;
+    }
+
+    // Narrowing `option.kind` disimpan ke const supaya tetap terlihat di dalam
+    // callback `setMentions` (TS melepas narrowing properti di dalam closure).
+    const itemKind: MentionKind = option.kind;
+    const insertion = replaceMentionToken(input, start, end, "");
+    setInput(insertion.text);
+    setMentions((current) =>
+      addMention(current, {
+        id: crypto.randomUUID(),
+        kind: itemKind,
+        value: option.value,
+        label: option.label,
+        source: option.source,
+        title: option.hint,
+      })
+    );
+    setMentionMenuOpen(false);
+    setMentionKind(null);
+    setMentionQuery("");
+    requestAnimationFrame(() => {
+      const node = textareaRef.current;
+      if (!node) return;
+      node.focus();
+      node.setSelectionRange(insertion.caret, insertion.caret);
+    });
+  }, [ensureMentionSources, input]);
+
   useEffect(() => {
     let cancelled = false;
     setSessionId(null);
     setEntries([]);
     setAttachments([]);
+    setMentions([]);
+    setMentionMenuOpen(false);
+    setMentionKind(null);
+    mentionLoadedRef.current.clear();
     setPending(null);
     setReviewOffer(null);
     setSteps([]);
@@ -1133,7 +1264,10 @@ export function ChatSidebar({
 
   const send = async () => {
     const text = input.trim();
-    if ((!text && attachments.length === 0 && !selectedSkill) || sending || pending) return;
+    if (
+      (!text && attachments.length === 0 && !selectedSkill && mentions.length === 0) ||
+      sending || pending
+    ) return;
     if (!projectId) {
       setError("Pilih project dulu.");
       return;
@@ -1174,6 +1308,18 @@ export function ChatSidebar({
         data: item.data ?? "",
       }
     );
+    /**
+     * NEXT-3: mention dikirim sebagai referensi mentah; backend yang membaca
+     * isi file/dokumen/tiket/diff/request API lalu memformatnya jadi konteks.
+     * `@problems` menyertakan snapshot diagnostics (marker Monaco hanya ada di
+     * webview) — field sensitif tetap dibuang server.
+     */
+    const mentionPayload: ChatMentionRef[] = mentions.map((mention) => ({
+      kind: mention.kind,
+      value: mention.value,
+      ...(mention.source ? { source: mention.source } : {}),
+      ...(mention.kind === "problems" ? { problems: collectProblemsSnapshot() } : {}),
+    }));
     const shown: DisplayAttachment[] = attachments.map((item) => ({
       name: item.name,
       type: item.type,
@@ -1182,8 +1328,11 @@ export function ChatSidebar({
     }));
     setInput("");
     setAttachments([]);
+    setMentions([]);
     setSelectedSkill(null);
     setSkillMenuOpen(false);
+    setMentionMenuOpen(false);
+    setMentionKind(null);
     const next: ChatEntry[] = [
       ...entries,
       {
@@ -1206,6 +1355,7 @@ export function ChatSidebar({
         roleId: roleId ?? undefined,
         skillName,
         variant,
+        ...(mentionPayload.length ? { mentions: mentionPayload } : {}),
         mode: effectiveMode,
         messages: [{
           role: "user",
@@ -1262,6 +1412,7 @@ export function ChatSidebar({
       setSessionId(null);
       setEntries([]);
       setAttachments([]);
+      setMentions([]);
       setPending(null);
       setReviewOffer(null);
       resetSteps();
@@ -1585,6 +1736,19 @@ export function ChatSidebar({
                 onSelect={applySkillMention}
               />
             ) : null}
+
+            {mentionMenuOpen && !skillMenuOpen ? (
+              <ContextMentionMenu
+                options={mentionOptions}
+                activeIndex={Math.min(
+                  mentionActiveIndex,
+                  Math.max(mentionOptions.length - 1, 0),
+                )}
+                loading={mentionLoading}
+                onHover={setMentionActiveIndex}
+                onSelect={applyMentionOption}
+              />
+            ) : null}
             {selectedSkill ? (
               <div className="flex items-center gap-1 px-3 pt-2">
                 <Badge variant="secondary" className="gap-1 font-mono text-[10px]">
@@ -1601,6 +1765,35 @@ export function ChatSidebar({
                 </Badge>
               </div>
             ) : null}
+
+            {mentions.length ? (
+              <div className="flex flex-wrap gap-1.5 px-3 pt-2">
+                {mentions.map((mention) => (
+                  <Badge
+                    key={mention.id}
+                    variant="secondary"
+                    className="gap-1 text-[10px]"
+                    title={mention.title ?? mentionChipLabel(mention)}
+                  >
+                    <MentionKindIcon kind={mention.kind} className="size-3" />
+                    <span className="max-w-40 truncate font-mono">
+                      {mentionChipLabel(mention)}
+                    </span>
+                    <button
+                      type="button"
+                      className="ml-0.5 rounded-sm opacity-70 hover:opacity-100"
+                      aria-label={`Hapus konteks ${mention.label}`}
+                      onClick={() =>
+                        setMentions((current) =>
+                          current.filter((item) => item.id !== mention.id)
+                        )}
+                    >
+                      <X className="size-3" />
+                    </button>
+                  </Badge>
+                ))}
+              </div>
+            ) : null}
             <textarea
               ref={textareaRef}
               value={input}
@@ -1613,8 +1806,36 @@ export function ChatSidebar({
                   if (match) setSelectedSkill(match);
                 }
                 syncSkillMenu(value, event.target.selectionStart);
+                syncMentionMenu(value, event.target.selectionStart);
               }}
               onKeyDown={(event) => {
+                // NEXT-3: navigasi popover `@` — sama dengan SkillMentionMenu.
+                if (mentionMenuOpen && !skillMenuOpen && mentionOptions.length > 0) {
+                  if (event.key === "ArrowDown") {
+                    event.preventDefault();
+                    setMentionActiveIndex((index) => (index + 1) % mentionOptions.length);
+                    return;
+                  }
+                  if (event.key === "ArrowUp") {
+                    event.preventDefault();
+                    setMentionActiveIndex(
+                      (index) => (index - 1 + mentionOptions.length) % mentionOptions.length,
+                    );
+                    return;
+                  }
+                  if (event.key === "Enter" || event.key === "Tab") {
+                    event.preventDefault();
+                    applyMentionOption(
+                      mentionOptions[Math.min(mentionActiveIndex, mentionOptions.length - 1)],
+                    );
+                    return;
+                  }
+                  if (event.key === "Escape") {
+                    event.preventDefault();
+                    setMentionMenuOpen(false);
+                    return;
+                  }
+                }
                 if (skillMenuOpen && filteredSkills.length > 0) {
                   if (event.key === "ArrowDown") {
                     event.preventDefault();

@@ -9,6 +9,7 @@ import { loadEnabledSkills, projectSlug, readSkillBody, type SkillInfo } from ".
 import { complete, safeParse } from "./llm.ts";
 import { isFinalMaxStep, shouldContinueSteps, toolsForStep, turnsForStep } from "./max-steps.ts";
 import { loadMcpChatTools } from "./mcp-tools.ts";
+import { buildProjectContextPrompt } from "./project-context.ts";
 import { prepareWriteChange, recordAppliedWrite } from "./review.ts";
 import { describeToolCall, emitChatStep, summarizeToolResult } from "./steps.ts";
 import {
@@ -263,6 +264,13 @@ export async function runSpawnAgent(
   const childDisabled = new Set([...options.disabledTools, SPAWN_AGENT_TOOL_NAME]);
   const { systemPrompt } = await import("./agent.ts");
   const mcp = await loadMcpChatTools();
+  // NEXT-2: child agent membangun system prompt-nya sendiri, jadi aturan repo +
+  // memori project disuntikkan ulang di sini (bukan diwarisi dari parent).
+  const projectContext = await buildProjectContextPrompt(
+    parent.projectId,
+    parent.workspace,
+    parsed.prompt,
+  );
   const system = systemPrompt(
     parent.workspace,
     mode,
@@ -272,7 +280,7 @@ export async function runSpawnAgent(
     prompts,
     mcp.serverSummaries,
     mcp.mode,
-  );
+  ) + projectContext;
   const turns: ChatTurn[] = [
     { role: "system", content: system },
     { role: "user", content: parsed.prompt },

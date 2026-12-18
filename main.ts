@@ -77,6 +77,7 @@ import { handleGitCommitMessageRequest } from "./src/server/routes/git-commit-me
 import { handleGitFileViewRequest } from "./src/server/routes/git-file-view.ts";
 import { handleLlmCatalogRequest } from "./src/server/routes/llm-catalog.ts";
 import { handlePreviewRequest } from "./src/server/routes/preview.ts";
+import { handleProjectContextRequest } from "./src/server/routes/project-context.ts";
 import { handleReportsRequest } from "./src/server/routes/reports.ts";
 import { handleTicketGraphRequest } from "./src/server/routes/ticket-graph.ts";
 import { handleTemplatesRequest } from "./src/server/templates.ts";
@@ -499,6 +500,7 @@ const server = Deno.serve(
       (await handleChatUsageRequest(req)) ??
       (await handleChatRunRequest(req)) ??
       (await handleChatReviewRequest(req)) ??
+      (await handleProjectContextRequest(req)) ??
       (await handleDocStudioRequest(req)) ??
       (await handleTerminalRequest(req)) ??
       (await handleAppTerminalRequest(req)) ??

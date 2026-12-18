@@ -112,6 +112,36 @@ export const RoleInput = z.object({
 });
 export type RoleInput = z.infer<typeof RoleInput>;
 
+/**
+ * NEXT-3 (LOCAL-6EBB0E): mention konteks di composer chat (`@file`, `@doc`,
+ * `@ticket`, `@git`, `@problems`, `@api`). Klien mengirim referensi mentah;
+ * server yang me-resolve isinya saat pesan dikirim (`src/server/chat/mentions.ts`).
+ */
+export const ChatContextMentionInput = z.object({
+  kind: z.enum(["file", "doc", "ticket", "git", "problems", "api"]),
+  value: z.string().trim().max(500).default(""),
+  /** Asal dokumen (`local|docmost|notion|confluence`) atau tiket (provider). */
+  source: z.string().trim().max(40).optional(),
+  /**
+   * Snapshot diagnostics editor untuk `@problems`: marker Monaco hanya ada di
+   * webview, jadi daftarnya dikirim klien. Field lain dibuang zod + resolver.
+   */
+  problems: z
+    .array(
+      z.object({
+        path: z.string().trim().max(500),
+        line: z.number().int().nonnegative(),
+        column: z.number().int().nonnegative(),
+        severity: z.string().trim().max(20),
+        message: z.string().trim().max(2000),
+        source: z.string().trim().max(80).optional(),
+      }),
+    )
+    .max(500)
+    .optional(),
+});
+export type ChatContextMentionInput = z.infer<typeof ChatContextMentionInput>;
+
 export const ChatInput = z.object({
   providerId: z.string().trim().optional(),
   model: z.string().trim().max(200).optional(),
@@ -124,6 +154,8 @@ export const ChatInput = z.object({
     ),
   variant: ChatVariant.default("medium"),
   mode: ChatMode.default("build"),
+  // NEXT-3: mention konteks yang di-resolve server saat pesan dikirim.
+  mentions: z.array(ChatContextMentionInput).max(10).optional(),
   // Session-centric: send only the new user turn(s). Server loads prior turns from DB.
   messages: z
     .array(

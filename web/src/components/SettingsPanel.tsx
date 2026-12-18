@@ -1,4 +1,4 @@
-import { Database, FolderCog, Plug, type LucideIcon } from "lucide-react";
+import { BookOpen, Database, FolderCog, Plug, type LucideIcon } from "lucide-react";
 import { PanelHeader } from "@/components/PanelHeader";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -18,11 +18,13 @@ export type SettingsSection =
   | "workspace"
   | "integrations"
   | "activity"
+  | "context"
   | "backup";
 
 const SECTIONS: { id: SettingsSection; labelKey: string; icon: LucideIcon }[] = [
   { id: "workspace", labelKey: "settings.panel.workspace", icon: FolderCog },
   { id: "integrations", labelKey: "settings.panel.integrations", icon: Plug },
+  { id: "context", labelKey: "projectContext.nav", icon: BookOpen },
   { id: "backup", labelKey: "settings.panel.backup", icon: Database },
 ];
 

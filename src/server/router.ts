@@ -135,6 +135,7 @@ import {
   updateDocument as updateNotionDocument,
 } from "../integrations/notion.ts";
 import { localDocumentPayload, syncLocalDocumentToTarget } from "./chat/document-tools.ts";
+import { MentionResolveError, resolveMentions } from "./chat/mentions.ts";
 import {
   createTicket as createClickUpTicket,
   getTicket as getClickUpTicket,
@@ -564,12 +565,41 @@ async function chatHandler(projectId: string, req: Request): Promise<Response> {
     provider = { ...provider, model: parsed.data.model };
   }
 
+  /**
+   * NEXT-3: `@ mention` di-resolve di sini — sebelum stream dibuka — supaya
+   * mention yang itemnya sudah tidak ada gagal dengan 400 + pesan jelas, bukan
+   * error di tengah run.
+   */
+  let mentionAttachments: NonNullable<VisibleMessage["attachments"]> = [];
+  if (parsed.data.mentions?.length) {
+    try {
+      const resolved = await resolveMentions(
+        projectId,
+        project.workspace_path ?? null,
+        parsed.data.mentions,
+      );
+      mentionAttachments = resolved.map((item) => ({
+        type: "text" as const,
+        name: item.name.slice(0, 120),
+        mime: "text/markdown",
+        data: item.text,
+      }));
+    } catch (error) {
+      if (error instanceof MentionResolveError) {
+        return json({ error: "mention_resolve_failed", message: error.message }, 400);
+      }
+      throw error;
+    }
+  }
+
   const messages: VisibleMessage[] = parsed.data.messages
     .filter((message) => message.role !== "system")
-    .map((message) => ({
+    .map((message, index, list) => ({
       role: message.role === "assistant" ? "assistant" : "user",
       content: message.content,
-      attachments: message.attachments,
+      attachments: index === list.length - 1 && mentionAttachments.length
+        ? [...(message.attachments ?? []), ...mentionAttachments]
+        : message.attachments,
     }));
 
   await record("chat.message", {

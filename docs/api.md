@@ -145,6 +145,15 @@ ada run chat berjalan (berlaku langsung, tanpa restart):
 | `GET`/`POST`         | `/api/projects`                        | List / create                                                   |
 | `GET`/`PUT`/`DELETE` | `/api/projects/:id`                    | Detail / update (termasuk `name`) / hapus (CASCADE data lokal)   |
 | `PUT`/`POST`         | `/api/projects/:id/integrations/:kind` | Upsert integrasi                                                |
+| `GET`/`PUT`          | `/api/projects/:id/project-context`    | Sakelar Project rules/memory + file aturan terdeteksi + memori (NEXT-2) |
+| `POST`               | `/api/projects/:id/project-memories`   | Tambah memori project (`{ content }`, maks 500 karakter)        |
+| `DELETE`             | `/api/projects/:id/project-memories/:id` | Hapus satu memori project                                     |
+
+Modul `src/server/routes/project-context.ts` (didaftarkan dari `main.ts` sebelum router inti).
+`PUT /api/projects/:id/project-context` menerima `{ rulesEnabled?, memoryEnabled? }` dan
+mengembalikan payload yang sama dengan `GET` (`rulesEnabled`, `memoryEnabled`,
+`rules.files[]`, `rules.truncated`, `memories[]`, `limits`). Detail:
+[features/chat-agent.md](features/chat-agent.md#aturan-repo--memori-project-next-2-local-78b1cf).
 
 ## Files (workspace)
 

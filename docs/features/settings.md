@@ -8,11 +8,12 @@ Aside + tab. Section collapsible di `SettingsView`:
 | ------------ | -------------------------------------------------------------------------------------------------------------- |
 | Workspace    | `workspace_path`, `document_path` (+ native folder picker); **Clone repository** ke path workspace (HTTPS/SSH) |
 | Integrations | Document (Docmost/Notion/Confluence), Ticket (Jira), Code (GitHub)                                             |
+| Aturan & memori | **Project rules** (auto-load `AGENTS.md` / `CLAUDE.md` / `.lullaby/rules*.md` ke system prompt) + **project memory** (lihat/tambah/hapus) — [chat-agent.md](chat-agent.md#aturan-repo--memori-project-next-2-local-78b1cf) |
 | Backup       | Backup & restore project                                                                                        |
 
 Section **Activity** sudah dihapus dari Project Settings: `SettingsView` tidak lagi merender
-`ActivityFeed` dan daftar section hanya Workspace / Integrations / Backup. Feed event global tetap
-ada lewat SSE (`GET /api/events`).
+`ActivityFeed` dan daftar section tinggal Workspace / Integrations / Aturan & memori (NEXT-2) /
+Backup. Feed event global tetap ada lewat SSE (`GET /api/events`).
 
 ## Global Settings
 

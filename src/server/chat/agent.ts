@@ -65,6 +65,7 @@ import {
   type McpServerSummary,
 } from "./mcp-tools.ts";
 import { parsePendingChanges, parseSqliteTime, persistChatRun } from "./persist.ts";
+import { buildProjectContextPrompt } from "./project-context.ts";
 import { mergeSessionTranscript } from "./session-transcript.ts";
 import { runSpawnAgent } from "./subagent.ts";
 import {
@@ -915,6 +916,13 @@ export async function startChat(
     })),
   );
 
+  // NEXT-2: aturan repo (AGENTS.md/CLAUDE.md/.lullaby/rules.md) + memori
+  // project disuntikkan otomatis di setiap sesi baru; sakelarnya per project.
+  const contextQuery = [...resolved]
+    .reverse()
+    .find((message) => message.role === "user")?.content ?? "";
+  const projectContext = await buildProjectContextPrompt(projectId, workspace, contextQuery);
+
   const baseTurns: ChatTurn[] = [
     {
       role: "system",
@@ -927,7 +935,7 @@ export async function startChat(
         prompts,
         mcpCatalog.serverSummaries,
         mcpCatalog.mode,
-      ) + SPAWN_AGENT_HINT,
+      ) + SPAWN_AGENT_HINT + projectContext,
     },
     ...resolved.map((message) => ({
       role: message.role,

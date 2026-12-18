@@ -76,6 +76,42 @@ Mode disimpan di localStorage (`rnd.chatMode:v1`).
   Tools (`chat_max_steps`); langkah terakhir = text-only + ringkasan. Workflow
   `action: agent` memakai `max_steps` opsional (default juga unlimited)
 
+## Aturan repo & memori project (NEXT-2, `LOCAL-78B1CF`)
+
+Agent tidak perlu lagi diingatkan aturan repo di setiap sesi baru: `startChat()` (dan
+`runHeadlessAgent()` untuk step workflow `action: agent`) memanggil
+`buildProjectContextPrompt(projectId, workspace, query)` (`src/server/chat/project-context.ts`)
+lalu menempelkan hasilnya ke system prompt **setiap run**.
+
+Dua bagian yang disuntikkan:
+
+1. **Project rules** (`src/server/chat/project-rules.ts`) — dibaca otomatis dari
+   `workspace_path`, urutan prioritas: `AGENTS.md`, `CLAUDE.md`, `.lullaby/rules.md`, lalu
+   `.lullaby/rules/*.md` (urut nama file). Semua lewat `src/fs/workspace.ts`
+   (path-traversal guarded). Batas aman: **6.000 karakter per file**, **12.000 karakter total**,
+   maks **12 file** — kelebihannya dipotong dan diberi catatan
+   `… (dipotong: N karakter lagi tidak disuntikkan)`; file raksasa tidak pernah membuat request
+   gagal (kalau `workspace_path` kosong, error baca, atau file biner → bagian ini dilewati).
+2. **Project memory** (`src/db/project-memories.ts`) — fakta/preferensi berulang milik project
+   (arsitektur, perintah test, aturan gaya) yang disimpan di tabel `project_memories`, jadi
+   bertahan antar sesi chat **dan** antar restart daemon. Yang disuntikkan hanya
+   **maks 12 memori / 2.000 karakter** teratas: `selectMemories()` mengurutkan berdasarkan
+   relevansi (overlap token dengan pesan user terakhir) lalu yang terbaru, sehingga context window
+   tetap efisien walau project punya ratusan memori. Satu memori maks 500 karakter
+   (`MAX_MEMORY_CHARS`), maks 300 memori per project, isi identik tidak diduplikasi.
+
+Sakelar per project ada di tabel `project_context_settings` (`rules_enabled`, `memory_enabled`,
+default keduanya `1`): `writeProjectContextSettings()` dipakai UI **Project Settings → Aturan &
+memori** (`web/src/components/ProjectContextSettings.tsx`) lewat
+`GET`/`PUT /api/projects/:id/project-context`, `POST /api/projects/:id/project-memories`, dan
+`DELETE /api/projects/:id/project-memories/:memoryId` (`src/server/routes/project-context.ts`,
+didaftarkan dari `main.ts`). Mematikan **Project rules** membuat bagian aturan repo tidak
+disuntikkan sama sekali (file di workspace tidak disentuh); mematikan **Project memory** hanya
+mematikan injeksi memorinya.
+
+Tests: `test/project-context.test.ts` (auto-load, toggle on/off, file raksasa, persistensi
+setelah `closeDb()`, batas jumlah/relevansi, hapus memori).
+
 ## Dua jalur write
 
 1. **Chat `write_file` / `edit_file` / `delete_file`** → pending hunk → tab **Review** →

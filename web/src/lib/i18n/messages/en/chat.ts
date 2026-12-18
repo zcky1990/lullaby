@@ -6,6 +6,16 @@ export const chat: MessageDict = {
   "chat.activity.empty": "No activity yet.",
   "chat.skillMenu.label": "Select a skill",
   "chat.skillMenu.empty": "No matching skill.",
+  // @ Context Mention (NEXT-3)
+  "chat.mentionMenu.label": "Pick context",
+  "chat.mentionMenu.empty": "No matching context.",
+  "chat.mentionMenu.loading": "Loading context…",
+  "chat.mention.kind.file": "File in the workspace",
+  "chat.mention.kind.doc": "Local / remote document",
+  "chat.mention.kind.ticket": "Local / remote ticket",
+  "chat.mention.kind.git": "Diff / active branch",
+  "chat.mention.kind.problems": "Editor diagnostics",
+  "chat.mention.kind.api": "Request from the API menu",
   "chat.addToChat.title": "Add to chat",
   "chat.addToChat.description":
     "The selection will be attached to the active chat. Write a prompt then press Enter.",
