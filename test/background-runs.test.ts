@@ -500,19 +500,17 @@ Deno.test("daemon: buka aplikasi desktop men-spawn daemon lalu jadi thin client"
     "auto-daemon hanya di runtime desktop (tray + window)",
   );
   ok(
-    mainSource.includes("startDaemonForAppOpen"),
+    mainSource.includes("spawnDaemonForAppOpen"),
     "buka app men-spawn daemon sebelum bootstrap in-process",
   );
   const autoStart = mainSource.indexOf("if (!DAEMON && isDesktopRuntime())");
   ok(autoStart > 0, "gerbang auto-daemon harus ada di main.ts");
-  const autoBlock = mainSource.slice(autoStart, autoStart + 280);
+  const autoBlock = mainSource.slice(autoStart, autoStart + 500);
+  ok(autoBlock.includes("openSplashWindow()"), "BG-12: window splash tampil sebelum daemon siap");
+  ok(autoBlock.includes("awaitDaemonForAppOpen(spawned)"), "proses window menunggu daemon siap");
   ok(
-    autoBlock.includes("await startDaemonForAppOpen()"),
-    "proses window menunggu daemon siap",
-  );
-  ok(
-    autoBlock.includes("await joinLiveInstance(daemonInfo)"),
-    "setelah daemon siap, proses yang dibuka user menjadi thin client",
+    autoBlock.includes("await joinLiveInstance(daemonInfo, splash)"),
+    "BG-12: window splash yang sama menjadi UI daemon (thin client)",
   );
   const bootstrapAt = mainSource.indexOf("await bootstrap()");
   ok(autoStart < bootstrapAt, "spawn daemon terjadi sebelum bootstrap proses window");

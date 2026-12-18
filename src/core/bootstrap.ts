@@ -24,9 +24,15 @@ import { startWorkflowScheduler } from "../server/workflow/scheduler.ts";
 import { log } from "./logger.ts";
 import { appDataDir, ensureAppDataDir } from "./paths.ts";
 
-/** Blocking work required before the HTTP server / window can open. */
+/**
+ * Blocking work required before the HTTP server / window can open.
+ *
+ * BG-12: jaga tetap sependek mungkin — apa pun yang tidak dibutuhkan untuk
+ * permintaan pertama ada di `bootstrapBackground()` supaya `instance.json`
+ * (yang ditunggu window thin client) cepat ditulis.
+ */
 export async function bootstrap(): Promise<void> {
-  const dir = await ensureAppDataDir();
+  await ensureAppDataDir();
   await getDb();
   try {
     // Tabel Menu API (api_collections/api_requests/api_environments) — LOCAL-9223A1.
@@ -71,8 +77,6 @@ export async function bootstrap(): Promise<void> {
   } catch (error) {
     log.warn("keep-running-on-close setting skipped", { error: String(error) });
   }
-  await pruneEvents(1000);
-  await markInterruptedWorkflowRuns();
   try {
     // Run chat yang terputus ditandai `interrupted` lalu dimuat ulang agar tab
     // Review tetap bisa me-revert perubahan yang sudah diterapkan ke disk.
@@ -81,33 +85,60 @@ export async function bootstrap(): Promise<void> {
   } catch (error) {
     log.warn("chat run rehydration skipped", { error: String(error) });
   }
-  try {
-    // NEXT-6: buang worktree agent yatim (sisa crash / record run sudah hilang).
-    // Worktree yang masih dirujuk `chat_runs` dipertahankan supaya diff-nya bisa
-    // di-merge setelah restart; dijalankan sesudah `rehydrateChatRuns`.
-    const { cleanupOrphanAgentWorktrees } = await import("../server/chat/worktree.ts");
-    const cleaned = await cleanupOrphanAgentWorktrees();
-    if (cleaned.removed.length || cleaned.prunedDirs) {
-      log.info("pruned orphan agent worktrees", {
-        removed: cleaned.removed.length,
-        branches: cleaned.branches.length,
-        prunedDirs: cleaned.prunedDirs,
-      });
-    }
-  } catch (error) {
-    log.warn("agent worktree cleanup skipped", { error: String(error) });
-  }
-  const installedSkills = await installDefaultSkills();
-  if (installedSkills.length > 0) {
-    log.info("installed default skills", { skills: installedSkills });
-  }
   startWorkflowScheduler();
-  await appendEvent("app.started", { dataDir: dir });
   log.info("bootstrap complete", { dataDir: appDataDir() });
 }
 
-/** Non-blocking work that must not delay first paint / listen. */
+/**
+ * Non-blocking work that must not delay first paint / listen.
+ *
+ * BG-12: pemeliharaan yang tidak dibutuhkan untuk permintaan pertama (prune
+ * event, penanda run workflow yang terputus, pembersihan worktree agent yatim,
+ * instalasi skill bawaan, event `app.started`) dipindah ke sini. Sebelumnya
+ * semuanya memblokir `bootstrap()` sehingga daemon menulis `instance.json`
+ * (dan window thin client tampil) beberapa detik lebih lambat.
+ */
 export function bootstrapBackground(): void {
+  void (async () => {
+    try {
+      await pruneEvents(1000);
+      await markInterruptedWorkflowRuns();
+      await appendEvent("app.started", { dataDir: appDataDir() });
+    } catch (error) {
+      log.warn("background maintenance skipped", { error: String(error) });
+    }
+  })();
+
+  void (async () => {
+    try {
+      // NEXT-6: buang worktree agent yatim (sisa crash / record run sudah hilang).
+      // Worktree yang masih dirujuk `chat_runs` dipertahankan supaya diff-nya bisa
+      // di-merge setelah restart; dijalankan sesudah `rehydrateChatRuns()`.
+      const { cleanupOrphanAgentWorktrees } = await import("../server/chat/worktree.ts");
+      const cleaned = await cleanupOrphanAgentWorktrees();
+      if (cleaned.removed.length || cleaned.prunedDirs) {
+        log.info("pruned orphan agent worktrees", {
+          removed: cleaned.removed.length,
+          branches: cleaned.branches.length,
+          prunedDirs: cleaned.prunedDirs,
+        });
+      }
+    } catch (error) {
+      log.warn("agent worktree cleanup skipped", { error: String(error) });
+    }
+  })();
+
+  void (async () => {
+    try {
+      const installedSkills = await installDefaultSkills();
+      if (installedSkills.length > 0) {
+        log.info("installed default skills", { skills: installedSkills });
+      }
+    } catch (error) {
+      log.warn("default skill install skipped", { error: String(error) });
+    }
+  })();
+
   void (async () => {
     try {
       const { listProjects } = await import("../db/db.ts");

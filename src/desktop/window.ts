@@ -1322,6 +1322,13 @@ function openThinClientWindow(): boolean {
     console.error("launcher thin client belum disuntik (setThinClientLauncher)");
     return false;
   }
+  // BG-12: tray sudah tampil sebelum daemon selesai `Deno.serve()`; klik pada
+  // jeda itu tidak boleh men-spawn thin client — proses itu tidak menemukan
+  // `instance.json` dan akan men-spawn daemon kedua.
+  if (!readInstanceFile()) {
+    console.warn("instance.json belum ada: window dibuka setelah daemon siap");
+    return false;
+  }
   if (focusRegisteredThinClients(thinClientStillAlive)) {
     console.warn("thin client masih hidup: window difokuskan, spawn dilewati");
     return false;
@@ -1389,6 +1396,22 @@ function handleDaemonTrayAction(id?: string): void {
 }
 
 /**
+ * BG-12: pasang ikon tray daemon **sedini mungkin** (sebelum `bootstrap()`).
+ *
+ * Ikon tray adalah satu-satunya indikator visual daemon — dan satu-satunya
+ * jalan memulihkan window setelah ditutup — jadi ia tidak boleh menunggu
+ * `bootstrap()` (SQLite + migrasi) dan `Deno.serve()` selesai: sebelumnya ikon
+ * baru muncul setelah semuanya siap, sehingga saat aplikasi dibuka tray terlihat
+ * "tidak pernah start". `main.ts` memanggil ini di awal proses daemon;
+ * `ensureDaemonTray()` setelah listen memakai tray yang sama karena
+ * `ensureTrayFor()` menyimpan `tray`/`trayCreating` (tidak ada tray ganda).
+ */
+export function warmDaemonTray(): void {
+  if (!daemonMode) return;
+  void ensureTrayFor(handleDaemonTrayAction);
+}
+
+/**
  * BG-7: tray untuk daemon headless — tanpa window, tray adalah satu-satunya
  * indikator visual daemon.
  *
@@ -1442,6 +1465,57 @@ function showWindow(win: Deno.BrowserWindow): boolean {
 /** Dipakai `POST /api/instance/open-window` (instance kedua meminta window tampil). */
 export function showMainWindow(): boolean {
   return mainWindow ? showWindow(mainWindow) : false;
+}
+
+/**
+ * BG-12: `true` bila window ini adalah window utama proses ini.
+ *
+ * Dipakai fallback start in-process (`main.ts`): splash yang terlanjur dibuat
+ * hanya boleh disembunyikan bila `createMainWindow()` membuka window **lain**.
+ * Kalau window splash dipakai ulang sebagai window utama, ia harus dibiarkan
+ * terlihat.
+ */
+export function isCurrentMainWindow(win: Deno.BrowserWindow | null): boolean {
+  return win !== null && win === mainWindow;
+}
+
+/**
+ * BG-12: arahkan window thin client yang sudah tampil (splash) ke UI daemon.
+ *
+ * `main.ts` membuat window thin client lebih dulu supaya aplikasi terasa
+ * langsung terbuka, padahal `Deno.serve` daemon baru hidup beberapa detik
+ * kemudian. `createSecondaryWindow({ url })` sudah menavigasi window ke splash,
+ * jadi URL aplikasi dipasang di sini setelah `instance.json` + `/api/health`
+ * menjawab. `false` = runtime tidak punya `navigate()` (window dibiarkan apa
+ * adanya; pemanggil tidak boleh melempar).
+ */
+export function navigateAppWindow(win: Deno.BrowserWindow, url: string): boolean {
+  const api = windowApi(win);
+  if (typeof api.navigate !== "function") return false;
+  try {
+    api.navigate(url);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * BG-12: sembunyikan window tanpa menutup proses. Dipakai saat splash yang
+ * sudah terlanjur dibuat tidak jadi dipakai (mis. daemon gagal siap dan
+ * aplikasi jatuh ke mode in-process yang membuka window sendiri).
+ * Tidak pernah memanggil `close()` (denoland/deno#36119).
+ */
+export function hideAppWindow(win: Deno.BrowserWindow | null): boolean {
+  if (!win) return false;
+  const api = windowApi(win);
+  if (typeof api.hide !== "function") return false;
+  try {
+    api.hide();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**

@@ -204,6 +204,38 @@ satu tray per proses. Thin client menu **Show window** memanggil `showWindow()`.
 `setThinClientLauncher()`: berkas ini tidak boleh meng-import `core/daemon.ts` (lihat
 [Kendala type-check](#kendala-type-check-deno-check---desktop)).
 
+### Startup cepat: splash window + tray dini (BG-12)
+
+Sejak BG-5 membuka aplikasi desktop berarti: spawn daemon (`--daemon`), tunggu `instance.json` +
+`/api/health`, baru membuat window thin client. Dua keluhan yang diperbaiki di sini: layar kosong
+beberapa detik sebelum window muncul, dan ikon tray yang baru ada setelah `bootstrap()` +
+`Deno.serve()` selesai.
+
+- **Splash** — `src/core/splash.ts` menyediakan `startupSplashUrl()`: URL `data:` berisi halaman
+  splash ringan (CSS inline, tanpa aset/jaringan). `main.ts` menjalankan
+  `spawnDaemonForAppOpen()` -> `openSplashWindow()` -> `awaitDaemonForAppOpen()` ->
+  `joinLiveInstance(info, splash)`.
+- **Satu window, bukan dua** — splash dibuat lewat `createSecondaryWindow({ url })` (mengadopsi
+  window startup implisit sehingga langsung terlihat), lalu window yang sama diarahkan ke UI daemon
+  oleh `navigateAppWindow()` di `attachThinClient()`.
+- **Fallback in-process** — bila daemon gagal siap, `createMainWindow()` membuka window
+  sebenarnya, lalu `hideAppWindow(fallbackSplash)` menyembunyikan splash (`hide()`, bukan
+  `close()`) hanya bila splash bukan window utama (`isCurrentMainWindow()`).
+- **Tray dini** — `warmDaemonTray()` (`src/desktop/window.ts`) dipanggil di blok `if (DAEMON)`
+  `main.ts` **sebelum** `bootstrap()`, memakai `ensureTrayFor()` yang sama dengan
+  `ensureDaemonTray()`, jadi tidak ada tray ganda; `ensureDaemonTray()` setelah listen hanya
+  menambah keepalive + listener Dock `reopen`.
+- **Klik tray sebelum siap** — karena ikon sudah tampil sebelum daemon selesai `Deno.serve()`,
+  `openThinClientWindow()` menolak klik selama `instance.json` belum ada (tanpa itu thin client akan
+  men-spawn daemon kedua).
+- **Bootstrap lebih pendek** — `pruneEvents`, `markInterruptedWorkflowRuns`, `installDefaultSkills`,
+  pembersihan worktree agent yatim, dan `app.started` (`src/core/bootstrap.ts`) pindah ke
+  `bootstrapBackground()`, supaya `instance.json` cepat ditulis.
+- **Test** — `test/startup-fast.test.ts` (guard sumber + uji `startupSplashUrl()`).
+
+Uji manual: buka aplikasi → window splash muncul seketika, ikon tray muncul tanpa menunggu UI, lalu
+window berganti ke UI tanpa window kedua.
+
 ### Dock (`Deno.dock`) & tray — selaras docs Deno 2.9 (BG-8)
 
 Sumber: <https://docs.deno.com/runtime/desktop/tray_and_dock/> (salinan vendored

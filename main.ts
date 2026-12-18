@@ -1,6 +1,7 @@
 import { bootstrap, bootstrapBackground } from "./src/core/bootstrap.ts";
 import {
   DAEMON_ENV,
+  type DaemonSpawnResult,
   daemonRequested,
   installDaemonLog,
   instanceUrl,
@@ -11,6 +12,7 @@ import {
   stopSpawnedDaemon,
   waitForLiveInstance,
 } from "./src/core/daemon.ts";
+import { startupSplashUrl } from "./src/core/splash.ts";
 import {
   clearInstanceFile,
   INSTANCE_CLIENTS_PATH,
@@ -41,8 +43,11 @@ import {
   createSecondaryWindow,
   ensureDaemonTray,
   forceProcessExit,
+  hideAppWindow,
   hideDaemonStartupWindow,
+  isCurrentMainWindow,
   isDesktopRuntime,
+  navigateAppWindow,
   requestAppClose,
   setBeforeProcessExit,
   setDaemonMode,
@@ -50,6 +55,7 @@ import {
   setThinClientLauncher,
   showMainWindow,
   suppressDaemonStartupWindowWebview,
+  warmDaemonTray,
 } from "./src/desktop/window.ts";
 import { parsePanelAction } from "./src/desktop/tray-panel.ts";
 import { setTrayWorkflowThinClientLauncher } from "./src/desktop/tray-workflow-actions.ts";
@@ -122,6 +128,10 @@ if (DAEMON) {
   // BG-5: proses di-spawn `detached`, jadi stdout induknya hilang — log wajib
   // masuk berkas (`<appData>/daemon.log`) sebelum apa pun dicetak.
   installDaemonLog();
+  // BG-12: ikon tray dipasang di sini — sebelum `bootstrap()` (SQLite/migrasi)
+  // dan `Deno.serve()` — supaya indikator daemon langsung muncul begitu
+  // aplikasi dibuka (sebelumnya baru ada setelah semuanya siap).
+  warmDaemonTray();
   // BG-7: daemon tidak pernah punya window terlihat, jadi notifikasi akhir run
   // (BG-4, `shouldNotifyRunEnd()`) selalu dikirim — sama seperti window yang
   // disembunyikan ke tray.
@@ -188,10 +198,14 @@ function requestedOpenPath(): string | null {
 /**
  * @param openPath path internal yang harus dibuka window ini (dialog params
  *   workflow) atau `null` untuk shell aplikasi biasa.
+ * @param pendingWindow BG-12: window splash yang sudah tampil sejak aplikasi
+ *   dibuka; bila ada, window itu yang diarahkan ke UI daemon alih-alih membuat
+ *   window baru.
  */
 async function attachThinClient(
   info: InstanceInfo,
   openPath: string | null = null,
+  pendingWindow: Deno.BrowserWindow | null = null,
 ): Promise<never> {
   const url = instanceUrl(info);
   // Guard SSRF Menu API memblok "API aplikasi sendiri"; alamatnya sekarang milik
@@ -222,10 +236,11 @@ async function attachThinClient(
    * di `normalizeThinClientOpenPath()` supaya tetap di origin aplikasi; path
    * tidak valid = buka shell aplikasi seperti biasa.
    */
-  const win = createSecondaryWindow({
-    url: openPath ? new URL(openPath, url).toString() : url,
-    title: "Lullaby",
-  });
+  const targetUrl = openPath ? new URL(openPath, url).toString() : url;
+  // BG-12: window splash sudah tampil sejak aplikasi dibuka → cukup diarahkan
+  // ke UI daemon, tidak perlu window kedua.
+  const win = pendingWindow ?? createSecondaryWindow({ url: targetUrl, title: "Lullaby" });
+  if (pendingWindow) navigateAppWindow(pendingWindow, targetUrl);
   if (!win) {
     if (!openPath) void unregisterInstanceClient(info, Deno.pid);
     console.log(`Lullaby daemon di ${url} (runtime tanpa window: thin client dilewati).`);
@@ -258,31 +273,45 @@ async function attachThinClient(
  * Instance hidup: windowed → tampilkan window lama; daemon → thin client.
  * Tidak pernah kembali ke pemanggil.
  */
-async function joinLiveInstance(info: InstanceInfo): Promise<never> {
+async function joinLiveInstance(
+  info: InstanceInfo,
+  pendingWindow: Deno.BrowserWindow | null = null,
+): Promise<never> {
   const openPath = requestedOpenPath();
   // BG-11: thin client yang di-spawn khusus untuk satu halaman (dialog params
   // workflow) tidak boleh berhenti di "fokus window yang sudah ada" — window
   // baru harus benar-benar dibuka di path itu. Tanpa ini dialog tidak pernah
   // muncul selama window utama masih hidup.
   if (!openPath && await requestOpenWindow(info)) {
+    // BG-12: instance lain sudah menampilkan window-nya; splash dilepas.
+    hideAppWindow(pendingWindow);
     console.log(`Lullaby sudah berjalan di proses ${info.pid}: window-nya ditampilkan.`);
     Deno.exit(0);
   }
-  return await attachThinClient(info, openPath);
+  return await attachThinClient(info, openPath, pendingWindow);
 }
 
 /**
- * Buka aplikasi desktop: spawn daemon detached, tunggu `/api/health`, lalu
- * jadi thin client. Gagal spawn/siap → hentikan daemon yatim dan biarkan
- * pemanggil start in-process (fallback).
+ * Langkah 1 "buka aplikasi desktop": spawn daemon detached (belum menunggu
+ * siap). Dipisah dari `awaitDaemonForAppOpen()` supaya window splash bisa
+ * tampil di antara keduanya (BG-12).
  */
-async function startDaemonForAppOpen(): Promise<InstanceInfo | null> {
+function spawnDaemonForAppOpen(): DaemonSpawnResult {
   const spawned = spawnDetachedDaemon();
   if (spawned.pid === null) {
     console.error(`Gagal memulai daemon otomatis: ${spawned.error ?? "unknown"}`);
-    return null;
+    return spawned;
   }
   console.log(`Lullaby daemon dimulai otomatis (pid ${spawned.pid}).`);
+  return spawned;
+}
+
+/**
+ * Langkah 2: tunggu `/api/health` daemon yang baru di-spawn. Gagal siap →
+ * hentikan daemon yatim dan biarkan pemanggil start in-process (fallback).
+ */
+async function awaitDaemonForAppOpen(spawned: DaemonSpawnResult): Promise<InstanceInfo | null> {
+  if (spawned.pid === null) return null;
   const ready = await waitForLiveInstance();
   if (ready) return ready;
   console.error("Daemon otomatis tidak merespons: start in-process.");
@@ -291,6 +320,20 @@ async function startDaemonForAppOpen(): Promise<InstanceInfo | null> {
   if (leftover && !(await probeInstance(leftover))) clearInstanceFile();
   else if (leftover && (await probeInstance(leftover))) return leftover;
   return null;
+}
+
+/**
+ * BG-12: window splash yang tampil **sebelum** daemon siap, supaya membuka
+ * aplikasi langsung memberi umpan balik (sebelumnya layar kosong selama spawn
+ * daemon + `bootstrap()`). Window yang sama dinavigasi ke UI daemon di
+ * `attachThinClient()`, jadi tidak ada window kedua yang dibuat lalu dibuang.
+ */
+function openSplashWindow(): Deno.BrowserWindow | null {
+  try {
+    return createSecondaryWindow({ url: startupSplashUrl(), title: "Lullaby" });
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -314,14 +357,27 @@ if (existing) {
   clearInstanceFile();
 }
 
+/** BG-12: splash yang terlanjur dibuat bila aplikasi jatuh ke mode in-process. */
+let fallbackSplash: Deno.BrowserWindow | null = null;
+
 /**
  * Membuka aplikasi desktop men-spawn daemon otomatis. Proses ini lalu menjadi
  * thin client: menutup window tidak mematikan server/run. `deno task start`
  * (tanpa `Deno.BrowserWindow`) tetap in-process supaya UI tetap tersedia.
+ *
+ * BG-12: urutannya daemon di-spawn → window splash tampil → tunggu
+ * `/api/health` → window yang sama diarahkan ke UI daemon. Menunggu daemon
+ * dulu (perilaku lama) membuat layar kosong beberapa detik setelah aplikasi
+ * dibuka.
  */
 if (!DAEMON && isDesktopRuntime()) {
-  const daemonInfo = await startDaemonForAppOpen();
-  if (daemonInfo) await joinLiveInstance(daemonInfo);
+  const spawned = spawnDaemonForAppOpen();
+  const splash = spawned.pid === null ? null : openSplashWindow();
+  const daemonInfo = await awaitDaemonForAppOpen(spawned);
+  if (daemonInfo) await joinLiveInstance(daemonInfo, splash);
+  // Fallback in-process: `createMainWindow()` di bawah membuka window
+  // sebenarnya; splash baru disembunyikan setelah itu (lihat di bawah).
+  fallbackSplash = splash;
 }
 
 await bootstrap();
@@ -366,6 +422,10 @@ function listenOptions(): Deno.ServeTcpOptions {
 const opts = listenOptions();
 // BG-5: daemon headless — tidak ada window sama sekali, bukan window tersembunyi.
 if (!DAEMON) createMainWindow({ title: "Lullaby" });
+// BG-12: fallback in-process — splash yang tidak dipakai window utama
+// disembunyikan (bukan ditutup). Bila `createMainWindow()` memakai ulang window
+// splash, ia dibiarkan terlihat.
+if (fallbackSplash && !isCurrentMainWindow(fallbackSplash)) hideAppWindow(fallbackSplash);
 
 function text(body: string): Response {
   return new Response(body, { headers: { "content-type": "text/plain" } });
