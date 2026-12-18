@@ -37,6 +37,20 @@ import {
 } from "./terminal-isolate.ts";
 import type { Run } from "./types.ts";
 
+/**
+ * LOCAL-67BE3F: payload dasar event SSE isolate sesi chat. Semua event membawa
+ * `sessionId` + `commandId` supaya panel aktivitas read-only di UI bisa
+ * mencocokkan perintah tanpa refresh manual.
+ */
+interface CommandEventBase {
+  sessionId: string;
+  projectId: string;
+  isolateId: string;
+  commandId: string;
+  command: string;
+  cwd: string;
+}
+
 /** Cap output yang dikirim balik ke model per field (record DB tetap lebih panjang). */
 const MAX_MODEL_STDOUT_CHARS = 8_000;
 const MAX_MODEL_STDERR_CHARS = 4_000;
@@ -191,6 +205,35 @@ function tailForModel(text: string, max: number): string {
   return `… (dipotong: ${dropped} karakter awal dibuang)\n${text.slice(dropped)}`;
 }
 
+/** Event SSE: perintah mulai berjalan di isolate sesi (pelakunya AI). */
+function publishCommandStarted(base: CommandEventBase, startedAt: string): void {
+  publish({
+    type: "chat.terminal.command_started",
+    payload: { ...base, actor: "ai", status: "running", startedAt },
+  });
+}
+
+/** Event SSE: perintah selesai (status akhir + output) untuk panel aktivitas. */
+function publishCommandFinished(
+  base: CommandEventBase,
+  final: {
+    status: string;
+    exitCode: number | null;
+    durationMs: number;
+    output: string;
+    stdout?: string;
+    stderr?: string;
+    error?: string | null;
+    truncated?: boolean;
+    finishedAt: string;
+  },
+): void {
+  publish({
+    type: "chat.terminal.command_finished",
+    payload: { ...base, actor: "ai", ...final },
+  });
+}
+
 function commandHint(status: string): string {
   switch (status) {
     case "done":
@@ -262,6 +305,24 @@ export async function runTerminalCommandTool(
       output: gate.message,
       error: gate.message,
     });
+    publishCommandFinished({
+      sessionId,
+      projectId: run.projectId,
+      isolateId: isolate.id,
+      commandId: rejected.id,
+      command,
+      cwd: workspace,
+    }, {
+      status: "rejected",
+      exitCode: null,
+      durationMs: 0,
+      output: gate.message,
+      stdout: "",
+      stderr: "",
+      error: gate.message,
+      truncated: false,
+      finishedAt: rejected.started_at,
+    });
     return `Error: ${gate.message} (akses terminal sesi ini: ${
       gate.decision ?? "belum ditentukan"
     }; isolate ${isolate.id}${recreated ? " (dibuat ulang)" : ""}; catatan ${rejected.id})`;
@@ -275,6 +336,15 @@ export async function runTerminalCommandTool(
     command,
     cwd: workspace,
   });
+  const eventBase: CommandEventBase = {
+    sessionId,
+    projectId: run.projectId,
+    isolateId: isolate.id,
+    commandId: record.id,
+    command,
+    cwd: workspace,
+  };
+  publishCommandStarted(eventBase, record.started_at);
 
   const result = await runCommandInIsolate(isolate, {
     command,
@@ -304,6 +374,17 @@ export async function runTerminalCommandTool(
     output: result.output,
     error: result.error ?? null,
     truncated: result.truncated,
+  });
+  publishCommandFinished(eventBase, {
+    status: result.status,
+    exitCode: result.exitCode,
+    durationMs: result.durationMs,
+    output: result.output,
+    stdout: result.stdout,
+    stderr: result.stderr,
+    error: result.error ?? null,
+    truncated: result.truncated,
+    finishedAt: new Date().toISOString(),
   });
 
   return JSON.stringify(

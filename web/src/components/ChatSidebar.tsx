@@ -16,10 +16,12 @@ import {
   Send,
   Sparkles,
   Square,
+  SquareTerminal,
   Trash2,
   X,
 } from "lucide-react";
 import { ChatBackgroundRunBanner } from "@/components/ChatBackgroundRunBanner";
+import { ChatIsolateActivity } from "@/components/chat/ChatIsolateActivity";
 import {
   ChatMessageList,
   type ChatEntry,
@@ -91,6 +93,7 @@ import {
   type EditorSnippet,
 } from "@/lib/editor-snippet";
 import { useEventSubscription } from "@/lib/events-provider";
+import { useI18n } from "@/lib/i18n";
 import { PLAN_BUILD_EVENT, type PlanBuildDetail } from "@/lib/plan-events";
 import { CHAT_RESPONSE_EVENT, dispatchChangesApplied, dispatchReview } from "@/lib/review-events";
 import {
@@ -265,6 +268,8 @@ export function ChatSidebar({
     }
   });
   const [sessionId, setSessionId] = useState<string | null>(null);
+  /** LOCAL-67BE3F: panel aktivitas isolate terminal AI untuk sesi aktif. */
+  const [isolateOpen, setIsolateOpen] = useState(false);
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [sessionsLoading, setSessionsLoading] = useState(false);
   const [entries, setEntries] = useState<ChatEntry[]>([]);
@@ -300,6 +305,7 @@ export function ChatSidebar({
   const [mentionLoading, setMentionLoading] = useState(false);
   const mentionLoadedRef = useRef<Set<MentionKind>>(new Set());
   const { chatFont, chatFontSize } = useTheme();
+  const { t } = useI18n();
   const chatFontFamily = APP_FONT_STACKS[chatFont];
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -600,6 +606,7 @@ export function ChatSidebar({
     setSteps([]);
     setError(undefined);
     setSessions([]);
+    setIsolateOpen(false);
     dispatchReview(null, null);
 
     if (!projectId) {
@@ -1645,6 +1652,17 @@ export function ChatSidebar({
           </Select>
           <Button
             size="icon"
+            variant={isolateOpen ? "secondary" : "ghost"}
+            onClick={() => setIsolateOpen((open) => !open)}
+            aria-label={t("terminal.isolate.open")}
+            title={t("terminal.isolate.open")}
+            aria-expanded={isolateOpen}
+            aria-controls="chat-isolate-activity"
+          >
+            <SquareTerminal />
+          </Button>
+          <Button
+            size="icon"
             variant="ghost"
             onClick={removeSession}
             disabled={!sessionId || !!pending}
@@ -1654,6 +1672,17 @@ export function ChatSidebar({
           </Button>
         </div>
       </div>
+
+      {isolateOpen
+        ? (
+          <ChatIsolateActivity
+            projectId={projectId}
+            sessionId={sessionId}
+            enabled={!hidden}
+            onClose={() => setIsolateOpen(false)}
+          />
+        )
+        : null}
 
       <ChatMessageList
         entries={entries}

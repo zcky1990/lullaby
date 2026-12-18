@@ -10,12 +10,15 @@
  *     ubah keputusan (allow ⇄ not-allow) kapan saja; berlaku untuk perintah
  *     berikutnya (revoke langsung memblok).
  * - `GET    /api/projects/:id/chat/sessions/:sid/terminal-commands?limit=`
- *     riwayat perintah isolate: output, exit code, durasi.
+ *     riwayat perintah isolate: pelaku (AI), waktu, exit code, durasi, output
+ *     (LOCAL-67BE3F — panel aktivitas read-only di chat, disertai
+ *     `retention` supaya UI tahu batas yang dipakai server).
  * - `DELETE /api/projects/:id/chat/sessions/:sid/terminal-isolate`
  *     hentikan isolate sesi (perintah berjalan dibunuh; perintah berikutnya
  *     membuat isolate baru).
  */
 import {
+  CHAT_TERMINAL_COMMAND_RETENTION,
   type ChatTerminalCommandRow,
   getChatTerminalAccess,
   listChatTerminalAccessEvents,
@@ -27,6 +30,7 @@ import { getChatSession } from "../../db/db.ts";
 import { isAuthorized, json, readJson, record } from "../http.ts";
 import {
   getChatIsolate,
+  MAX_COMMAND_OUTPUT_CHARS,
   serializeChatIsolate,
   terminateChatIsolate,
 } from "../chat/terminal-isolate.ts";
@@ -90,9 +94,13 @@ async function sessionOf(projectId: string, sessionId: string): Promise<Response
 function serializeCommand(row: ChatTerminalCommandRow) {
   return {
     id: row.id,
+    sessionId: row.session_id,
     command: row.command,
     cwd: row.cwd,
     isolateId: row.isolate_id,
+    // Semua baris `chat_terminal_commands` ditulis oleh tool AI
+    // `run_terminal_command`, jadi pelakunya selalu AI (LOCAL-67BE3F).
+    actor: "ai",
     status: row.status,
     exitCode: row.exit_code,
     durationMs: row.duration_ms,
@@ -184,6 +192,10 @@ async function handleCommands(
   return json({
     sessionId,
     isolate: isolate ? serializeChatIsolate(isolate) : null,
+    retention: {
+      maxCommands: CHAT_TERMINAL_COMMAND_RETENTION,
+      maxOutputChars: MAX_COMMAND_OUTPUT_CHARS,
+    },
     commands: rows.map(serializeCommand),
   });
 }

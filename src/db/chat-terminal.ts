@@ -105,10 +105,25 @@ export interface ChatTerminalCommandRow {
   finished_at: string | null;
 }
 
+/** Retensi: maksimal 200 perintah terakhir per sesi (yang paling lama dibuang). */
+export const CHAT_TERMINAL_COMMAND_RETENTION = 200;
+
 async function ready(): Promise<DatabaseSync> {
   const db = await getDb();
   db.exec(SCHEMA);
   return db;
+}
+
+/**
+ * Buang perintah lama di luar retensi (LOCAL-67BE3F). Dijalankan saat menulis
+ * perintah baru supaya tabel tidak tumbuh tanpa batas walau chat panjang.
+ */
+function pruneChatTerminalCommands(db: DatabaseSync, sessionId: string): void {
+  db.prepare(
+    "DELETE FROM chat_terminal_commands WHERE session_id = ? AND id NOT IN (" +
+      "SELECT id FROM chat_terminal_commands WHERE session_id = ? " +
+      "ORDER BY started_at DESC, rowid DESC LIMIT ?)",
+  ).run(sessionId, sessionId, CHAT_TERMINAL_COMMAND_RETENTION);
 }
 
 export async function ensureChatTerminalTables(): Promise<void> {
@@ -209,6 +224,7 @@ export async function createChatTerminalCommand(
     input.output ?? "",
     input.error ?? null,
   );
+  pruneChatTerminalCommands(db, input.sessionId);
   return (await getChatTerminalCommand(id))!;
 }
 
@@ -257,7 +273,7 @@ export async function listChatTerminalCommands(
   limit = 50,
 ): Promise<ChatTerminalCommandRow[]> {
   const db = await ready();
-  const capped = Math.min(Math.max(Math.floor(limit), 1), 200);
+  const capped = Math.min(Math.max(Math.floor(limit), 1), CHAT_TERMINAL_COMMAND_RETENTION);
   const rows = db
     .prepare(
       "SELECT * FROM chat_terminal_commands WHERE session_id = ? " +
