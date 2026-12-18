@@ -1,5 +1,6 @@
 import type { BitbucketConfig } from "../config/schema.ts";
 import {
+  checksFromCounts,
   type CodeHostCheckRunDetail,
   type CodeHostChecks,
   type CodeHostChecksReport,
@@ -14,7 +15,6 @@ import {
   type CodeHostPullRequestComment,
   type CodeHostPullRequestDetail,
   type CodeHostResult,
-  checksFromCounts,
   emptyChecks,
   emptyChecksReport,
   normalizeLimit,
@@ -135,9 +135,7 @@ function repoPath(cfg: BitbucketConfig): { ok: true; path: string } | CodeHostFa
 function authHeaders(cfg: BitbucketConfig): Record<string, string> {
   const token = cfg.token?.trim() ?? "";
   const username = cfg.username?.trim() ?? "";
-  const authorization = username
-    ? `Basic ${btoa(`${username}:${token}`)}`
-    : `Bearer ${token}`;
+  const authorization = username ? `Basic ${btoa(`${username}:${token}`)}` : `Bearer ${token}`;
   return {
     Authorization: authorization,
     Accept: "application/json",
@@ -418,10 +416,13 @@ export async function mergeBitbucketPullRequest(
   }
 
   const body: Record<string, unknown> = { merge_strategy: MERGE_STRATEGY[method] };
-  const title = input.commitTitle?.trim();
-  const message = input.commitMessage?.trim();
-  if (title && message) body.message = `${title}\n\n${message}`.slice(0, 10_000);
-  else if (title || message) body.message = (title || message).slice(0, 10_000);
+  const commitTitle = input.commitTitle?.trim();
+  const commitMessage = input.commitMessage?.trim();
+  if (commitTitle && commitMessage) {
+    body.message = `${commitTitle}\n\n${commitMessage}`.slice(0, 10_000);
+  } else if (commitTitle || commitMessage) {
+    body.message = (commitTitle || commitMessage || "").slice(0, 10_000);
+  }
 
   const res = await call<RawPullRequest>(
     cfg,
@@ -433,12 +434,12 @@ export async function mergeBitbucketPullRequest(
   const data = res.data ?? {};
   const state = (data.state ?? "").toUpperCase();
   const merged = state === "MERGED" || Boolean(data.merge_commit?.hash);
-  let message = "Pull request di-merge.";
-  if (!merged) message = state ? `State PR: ${state}.` : "";
+  let resultMessage = "Pull request di-merge.";
+  if (!merged) resultMessage = state ? `State PR: ${state}.` : "";
   return {
     ok: true,
     status: res.status,
-    data: { merged, message, sha: data.merge_commit?.hash ?? "" },
+    data: { merged, message: resultMessage, sha: data.merge_commit?.hash ?? "" },
   };
 }
 

@@ -1,5 +1,6 @@
 import type { GitlabConfig } from "../config/schema.ts";
 import {
+  checksFromCounts,
   type CodeHostCheckRunDetail,
   type CodeHostChecks,
   type CodeHostChecksReport,
@@ -14,7 +15,6 @@ import {
   type CodeHostPullRequestComment,
   type CodeHostPullRequestDetail,
   type CodeHostResult,
-  checksFromCounts,
   emptyChecks,
   emptyChecksReport,
   normalizeLimit,
@@ -461,8 +461,8 @@ export async function mergeMergeRequest(
   };
   const title = input.commitTitle?.trim();
   if (title) body.merge_commit_message = title.slice(0, 200);
-  const message = input.commitMessage?.trim();
-  if (message) body.squash_commit_message = message.slice(0, 10_000);
+  const commitMessage = input.commitMessage?.trim();
+  if (commitMessage) body.squash_commit_message = commitMessage.slice(0, 10_000);
   const sha = input.sha?.trim();
   if (sha) body.sha = sha;
 
@@ -476,15 +476,15 @@ export async function mergeMergeRequest(
   const data = res.data ?? {};
   const state = (data.state ?? "").toLowerCase();
   const merged = state === "merged" || Boolean(data.merged_at);
-  let message = typeof data.message === "string" ? data.message : "";
-  if (!message) {
-    if (merged) message = "Merge request di-merge.";
-    else if (state) message = `State MR: ${state}.`;
+  let resultMessage = typeof data.message === "string" ? data.message : "";
+  if (!resultMessage) {
+    if (merged) resultMessage = "Merge request di-merge.";
+    else if (state) resultMessage = `State MR: ${state}.`;
   }
   return {
     ok: true,
     status: res.status,
-    data: { merged, message, sha: data.merge_commit_sha ?? data.sha ?? "" },
+    data: { merged, message: resultMessage, sha: data.merge_commit_sha ?? data.sha ?? "" },
   };
 }
 

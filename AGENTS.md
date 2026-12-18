@@ -61,8 +61,7 @@ local run means a green PR.
   through `web/src/hooks/useLayoutMode.ts` (mounted from `WindowToolbar`; also opens chat and
   focuses the ticket board). Toggle: toolbar button or `Cmd/Ctrl+Shift+D` (registry keybinding
   `view.toggleFocusMode` di `web/src/lib/keybindings.ts`, dipasang dari `web/src/main.tsx`).
-  Settings UI: Global Settings → Appearance → **Layout**
-  (`LayoutSettings.tsx`).
+  Settings UI: Global Settings → Appearance → **Layout** (`LayoutSettings.tsx`).
 - **Documents**: `DocumentPanel` switches between **Local** (`.md` files under
   `projects.document_path`), **Docmost**, **Notion**, and **Confluence Cloud**. Remote sources use
   `GET /documents?source=` / `GET /documents/:pageId?source=` (`docmost` default). Notion auth is
@@ -213,15 +212,15 @@ local run means a green PR.
   implementasi `web/src/components/commands/CommandPalette.tsx`). Semua pintasan didaftarkan di satu
   tempat: `web/src/lib/keybindings.ts` (`COMMANDS` = id + `titleKey` + kategori + chord default;
   chord kanonik `Mod+Shift+P`, `Mod` = Cmd/Ctrl) dan dieksekusi lewat `runCommand(id, args)`
-  (`web/src/lib/commands.ts`). Handler aksi tanpa state shell ada di `web/src/lib/command-actions.ts`
-  (buka menu lewat klik `nav button[data-menu="…"]`, Focus Mode, panel Problems, Reports, zoom,
-  preset chat `rnd:chat-preset`); aksi yang butuh state shell didaftarkan `App.tsx` lewat
-  `registerCommandHandler` di dalam `useEffect` (jangan tambah listener `keydown` baru di komponen).
-  Override pengguna disimpan di `app_settings.ui_preferences.keybindings` (cache localStorage
-  `rnd.keybindings:v1`), konflik dideteksi `findKeybindingConflicts()`; UI: Global Settings →
-  Keybindings (`web/src/components/KeybindingsSettings.tsx`). Docs:
-  `docs/features/command-palette.md`; test: `web/src/lib/keybindings.test.ts` +
-  `web/src/lib/command-palette.test.ts`.
+  (`web/src/lib/commands.ts`). Handler aksi tanpa state shell ada di
+  `web/src/lib/command-actions.ts` (buka menu lewat klik `nav button[data-menu="…"]`, Focus Mode,
+  panel Problems, Reports, zoom, preset chat `rnd:chat-preset`); aksi yang butuh state shell
+  didaftarkan `App.tsx` lewat `registerCommandHandler` di dalam `useEffect` (jangan tambah listener
+  `keydown` baru di komponen). Override pengguna disimpan di
+  `app_settings.ui_preferences.keybindings` (cache localStorage `rnd.keybindings:v1`), konflik
+  dideteksi `findKeybindingConflicts()`; UI: Global Settings → Keybindings
+  (`web/src/components/KeybindingsSettings.tsx`). Docs: `docs/features/command-palette.md`; test:
+  `web/src/lib/keybindings.test.ts` + `web/src/lib/command-palette.test.ts`.
 - UI build outputs are embedded (`scripts/build-assets.ts` -> `src/ui/assets.generated.ts`) so the
   desktop binary is self-contained; never read UI files from disk at runtime.
 - Integration credentials (API token/key) are entered as normal text and stored **encrypted at

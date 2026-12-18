@@ -74,7 +74,8 @@ const CodeHostProviderInput = z.object({ provider: CodeHostProvider });
  * GET  /api/projects/:id/github/pulls/12/checks
  * ```
  */
-const PR_INBOX_PATTERN = /^\/api\/projects\/([^/]+)\/(?:github|code-host)\/pulls(?:|\/(\d+)\/([a-z]+))$/;
+const PR_INBOX_PATTERN =
+  /^\/api\/projects\/([^/]+)\/(?:github|code-host)\/pulls(?:|\/(\d+)\/([a-z]+))$/;
 const PR_INBOX_ACTIONS = new Set(["merge", "checkout", "comments", "checks"]);
 
 const MAX_DIFF_CHARS = 12_000;

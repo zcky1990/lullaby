@@ -1,8 +1,8 @@
 import { deepEqual, equal, ok } from "node:assert/strict";
 import type { BitbucketConfig, GitlabConfig } from "../src/config/schema.ts";
 import {
-  createBitbucketPullRequest,
   createBitbucketCodeHost,
+  createBitbucketPullRequest,
   getBitbucketChecksReport,
   getBitbucketPullRequest,
   listBitbucketPullRequestComments,

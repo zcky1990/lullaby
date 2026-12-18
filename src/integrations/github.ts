@@ -759,8 +759,7 @@ export function createGithubCodeHost(cfg: GithubConfig): CodeHostIntegration {
     createPullRequest: (input) => createPullRequest(cfg, input),
     getPullRequest: (number, options) => getPullRequest(cfg, number, options),
     listPullRequests: (options) => listPullRequests(cfg, options ?? {}),
-    listPullRequestsWithChecks: (options) =>
-      listPullRequestsWithChecks(cfg, options ?? {}),
+    listPullRequestsWithChecks: (options) => listPullRequestsWithChecks(cfg, options ?? {}),
     mergePullRequest: (number, input) => mergePullRequest(cfg, number, input ?? {}),
     listPullRequestComments: (number) => listPullRequestComments(cfg, number),
     getPullRequestChecksReport: (number) => getPullRequestChecksReport(cfg, number),

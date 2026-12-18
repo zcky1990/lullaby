@@ -22,7 +22,7 @@ import { isAuthorized, json, record } from "../http.ts";
 import { parseWorkflow } from "../workflow/parse.ts";
 import { startWorkflowRun } from "../workflow/runner.ts";
 import { readWorkflow, type WorkflowProject } from "../workflow/store.ts";
-import { WorkflowError, type WorkflowDefinition } from "../workflow/types.ts";
+import { type WorkflowDefinition, WorkflowError } from "../workflow/types.ts";
 import {
   authenticateWebhookRequest,
   checkWebhookRateLimit,
