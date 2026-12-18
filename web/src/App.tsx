@@ -90,8 +90,8 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { triggerFind } from "@/lib/find";
-import { formatContentForSave } from "@/lib/format-on-save";
+import { registerCommandHandler } from "@/lib/commands";
+import { formatActiveEditor, formatContentForSave } from "@/lib/format-on-save";
 import { getAppPlatform } from "@/lib/bindings";
 import { languageForPath } from "@/lib/languages";
 import { type LspStatusEvent, normalizeWorkspacePath } from "@/lib/lsp";
@@ -567,21 +567,16 @@ export default function App() {
     setActiveLspStatus({ status: "off" });
   }, [activeTabId]);
 
-  useEffect(() => {
-    const handler = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey) || !event.shiftKey) return;
-      if (event.key.toLowerCase() !== "v") return;
+  // NEXT-13: pintasan didaftarkan di registry (`lib/keybindings.ts`), bukan
+  // listener `keydown` sendiri — `Cmd/Ctrl+Shift+V` = toggle preview.
+  useEffect(() =>
+    registerCommandHandler("file.togglePreview", () => {
       const tab = tabs.find((item) => item.id === activeTabId);
       if (!tab || tab.kind !== "file") return;
       const path = tab.ref ?? tab.title;
       if (!/\.(md|markdown|mdx)$/i.test(path) && !isPreviewableHtml(path)) return;
-      event.preventDefault();
       patchTab(tab.id, { preview: !tab.preview });
-    };
-    window.addEventListener("keydown", handler, { capture: true });
-    return () =>
-      window.removeEventListener("keydown", handler, { capture: true });
-  }, [tabs, activeTabId, patchTab]);
+    }), [tabs, activeTabId, patchTab]);
 
   const openDocument = useCallback(
     async (
@@ -779,49 +774,27 @@ export default function App() {
     [currentId, patchTab],
   );
 
+  // NEXT-13: `Cmd/Ctrl+P` (Quick Open) dan `Cmd/Ctrl+Shift+F` (Find workspace).
+  // `Cmd/Ctrl+F` sendiri ditangani `lib/command-actions.ts` (`find.open`).
   useEffect(() => {
-    const handler = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) {
-        return;
-      }
-      if (event.key.toLowerCase() !== "f") return;
-      if (triggerFind()) event.preventDefault();
+    const offQuickOpen = registerCommandHandler("quickOpen.open", () => {
+      setQuickOpenOpen(true);
+    });
+    const offFindWorkspace = registerCommandHandler("find.workspace", () => {
+      setMenu("find");
+    });
+    return () => {
+      offQuickOpen();
+      offFindWorkspace();
     };
-    window.addEventListener("keydown", handler, { capture: true });
-    return () =>
-      window.removeEventListener("keydown", handler, { capture: true });
   }, []);
 
-  useEffect(() => {
-    const handler = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
-      const key = event.key.toLowerCase();
-      if (key === "p" && !event.shiftKey) {
-        event.preventDefault();
-        setQuickOpenOpen(true);
-        return;
-      }
-      if (key === "f" && event.shiftKey) {
-        event.preventDefault();
-        setMenu("find");
-      }
-    };
-    window.addEventListener("keydown", handler, { capture: true });
-    return () =>
-      window.removeEventListener("keydown", handler, { capture: true });
-  }, [openSingleton]);
-
-  useEffect(() => {
-    const handler = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) {
-        return;
-      }
-      if (event.key.toLowerCase() !== "l") return;
-      if (shouldIgnoreAddToChatShortcut(event.target)) return;
+  // NEXT-13: `Cmd/Ctrl+L` — tambah seleksi ke chat (lewat registry keybinding).
+  useEffect(() =>
+    registerCommandHandler("chat.addSelection", () => {
+      if (shouldIgnoreAddToChatShortcut(document.activeElement)) return;
       const snap = readEditorSelection();
       if (!snap?.text) return;
-      event.preventDefault();
-      event.stopPropagation();
       const tab = tabs.find((item) => item.id === activeTabId);
       const source = snap.sourceLabel ??
         (tab?.kind === "file" || tab?.kind === "document"
@@ -830,26 +803,16 @@ export default function App() {
       setAddToChatSelection(snap.text);
       setAddToChatSource(source);
       setAddToChatOpen(true);
-    };
-    window.addEventListener("keydown", handler, { capture: true });
-    return () =>
-      window.removeEventListener("keydown", handler, { capture: true });
-  }, [tabs, activeTabId]);
+    }), [tabs, activeTabId]);
 
-  useEffect(() => {
-    const handler = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey) || event.shiftKey) return;
-      if (event.key.toLowerCase() !== "s") return;
+  // NEXT-13: `Cmd/Ctrl+S` — simpan file aktif (lewat registry keybinding).
+  useEffect(() =>
+    registerCommandHandler("file.save", () => {
       const tab = tabs.find((item) => item.id === activeTabId);
       if (!tab || tab.kind !== "file" || tab.preview) return;
-      event.preventDefault();
       if (!tab.dirty) return;
       void saveFile(tab.ref ?? tab.title, tab.content ?? "").catch(() => {});
-    };
-    window.addEventListener("keydown", handler, { capture: true });
-    return () =>
-      window.removeEventListener("keydown", handler, { capture: true });
-  }, [tabs, activeTabId, saveFile]);
+    }), [tabs, activeTabId, saveFile]);
 
   const createDocument = useCallback(
     async (title: string, parentPageId?: string) => {
@@ -1282,6 +1245,59 @@ export default function App() {
     await loadLocalDocuments(currentId);
     return project;
   };
+
+  // NEXT-13 (LOCAL-F7E518): handler aksi shell untuk Command Palette +
+  // registry keybinding. Aksi yang tidak butuh state shell ada di
+  // `lib/command-actions.ts`; yang di sini butuh tab/project/tiket milik shell.
+  useEffect(() => {
+    const disposers = [
+      registerCommandHandler("project.switch", (args) => {
+        const id = typeof args?.projectId === "string" ? args.projectId : "";
+        if (id) setCurrentId(id);
+      }),
+      registerCommandHandler("workflow.run", async (args) => {
+        const slug = typeof args?.slug === "string" ? args.slug : "";
+        if (!currentId || !slug) return;
+        await api.runWorkflow(currentId, slug);
+        await loadWorkflows(currentId);
+      }),
+      registerCommandHandler("document.format", async () => {
+        const tab = tabs.find((item) => item.id === activeTabId);
+        if (!tab || tab.kind !== "file") return;
+        await formatActiveEditor(tab.ref ?? tab.title);
+      }),
+      registerCommandHandler("document.sync", async () => {
+        const tab = tabs.find((item) => item.id === activeTabId);
+        if (!currentId || !tab) return;
+        if (tab.kind !== "document" || tab.source !== "local" || !tab.ref) return;
+        await syncLocalDocument(tab.ref, enabledDocRemotes[0] ?? "docmost");
+      }),
+      registerCommandHandler("ticket.sync", async () => {
+        if (!currentId) return;
+        const provider = ticketSyncProviders[0];
+        if (!provider) return;
+        const pending = tickets.filter((item) =>
+          item.source === "local" && item.localId && item.syncStatus !== "synced"
+        );
+        for (const ticket of pending) {
+          if (!ticket.localId) continue;
+          await api.syncLocalTicket(currentId, ticket.localId, provider);
+        }
+        await loadTickets(currentId);
+      }),
+    ];
+    return () => disposers.forEach((dispose) => dispose());
+  }, [
+    currentId,
+    tabs,
+    activeTabId,
+    enabledDocRemotes,
+    ticketSyncProviders,
+    tickets,
+    loadTickets,
+    loadWorkflows,
+    syncLocalDocument,
+  ]);
 
   const renderTab = (tab: EditorTab) => {
     switch (tab.kind) {

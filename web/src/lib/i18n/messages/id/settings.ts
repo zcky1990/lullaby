@@ -16,6 +16,7 @@ export const settings: MessageDict = {
   "settings.global.section.workflow": "Workflow",
   "settings.global.section.notifications": "Notifications",
   "settings.global.section.terminal": "Terminal",
+  "settings.global.section.keybindings": "Keybindings",
   "settings.global.section.backup": "Backup & Restore",
   "settings.global.section.about": "About",
 
@@ -98,6 +99,31 @@ export const settings: MessageDict = {
   "settings.global.editor.formatOnSaveHint":
     "Menjalankan Format Document Monaco sebelum Cmd/Ctrl+S menulis file. Markdown dan bahasa tanpa formatter dilewati; kalau format gagal file tetap disimpan apa adanya.",
   "editor.formatOnSaveFailed": "Format saat menyimpan gagal — file disimpan apa adanya.",
+  "editor.formatNoTarget": "Format dokumen: tidak ada editor terbuka untuk file ini.",
+
+  // NEXT-13: Global Settings → Keybindings
+  "settings.keybindings.title": "Keybindings",
+  "settings.keybindings.description":
+    "Semua pintasan aplikasi ada di satu registry. Klik Ubah lalu tekan kombinasi baru — perubahan langsung berlaku dan tersimpan di preferensi global (ui_preferences.keybindings).",
+  "settings.keybindings.searchPlaceholder": "Cari aksi atau pintasan…",
+  "settings.keybindings.searchAria": "Cari aksi",
+  "settings.keybindings.empty": "Tidak ada aksi yang cocok.",
+  "settings.keybindings.change": "Ubah",
+  "settings.keybindings.changeAria": "Ubah pintasan {name}",
+  "settings.keybindings.recording": "Tekan pintasan…",
+  "settings.keybindings.cancel": "Batal",
+  "settings.keybindings.reset": "Reset",
+  "settings.keybindings.resetAria": "Reset pintasan {name} ke default",
+  "settings.keybindings.resetAll": "Reset semua",
+  "settings.keybindings.unbind": "Lepas",
+  "settings.keybindings.none": "—",
+  "settings.keybindings.hint":
+    "Saat merekam: Esc untuk batal, Backspace untuk melepas pintasan.",
+  "settings.keybindings.conflict": "Konflik dengan {names}",
+  "settings.keybindings.conflictsTitle": "Konflik keybinding",
+  "settings.keybindings.conflictLine": "{chord} dipakai oleh {names}",
+  "settings.keybindings.defaultHint": "Default: {chord}",
+  "settings.keybindings.overrideBadge": "Diubah",
 
   "settings.global.editorTheme.auto": "Auto",
   "settings.global.editorTheme.light": "Light",

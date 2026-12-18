@@ -1,3 +1,13 @@
+/**
+ * Zoom UI shell (skala seluruh webview).
+ *
+ * Sebelum NEXT-13, modul ini memasang listener `keydown` sendiri. Sekarang
+ * pintasannya (`Cmd/Ctrl+=`, `Cmd/Ctrl+-`, `Cmd/Ctrl+0`) terdaftar di
+ * `lib/keybindings.ts` dan handler-nya (`lib/command-actions.ts`) memanggil
+ * `zoomIn()` / `zoomOut()` / `zoomReset()`. `initZoom()` hanya menerapkan nilai
+ * tersimpan sebelum React mount.
+ */
+
 const STORAGE_KEY = "rnd.zoom:v1";
 const MIN = 0.7;
 const MAX = 1.8;
@@ -9,38 +19,48 @@ function clamp(value: number): number {
   return Math.min(MAX, Math.max(MIN, Math.round(value * 100) / 100));
 }
 
-function apply(value: number): void {
+function apply(value: number): number {
   current = clamp(value);
-  document.documentElement.style.zoom = String(current);
+  try {
+    document.documentElement.style.zoom = String(current);
+  } catch {
+    // environment tanpa DOM (test)
+  }
   try {
     localStorage.setItem(STORAGE_KEY, String(current));
   } catch {
     // ignore storage errors
   }
+  return current;
 }
 
-export function installZoomShortcuts(): void {
-  let stored = 1;
+export function readZoom(): number {
+  return current;
+}
+
+export function readStoredZoom(): number {
   try {
     const value = Number(localStorage.getItem(STORAGE_KEY));
-    if (Number.isFinite(value) && value >= MIN && value <= MAX) stored = value;
+    if (Number.isFinite(value) && value >= MIN && value <= MAX) return value;
   } catch {
-    stored = 1;
+    // ignore storage errors
   }
-  apply(stored);
+  return 1;
+}
 
-  window.addEventListener("keydown", (event) => {
-    if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
-    const { key, code } = event;
-    if (key === "=" || key === "+" || code === "Equal" || code === "NumpadAdd") {
-      apply(current + STEP);
-    } else if (key === "-" || key === "_" || code === "Minus" || code === "NumpadSubtract") {
-      apply(current - STEP);
-    } else if (key === "0" || code === "Digit0" || code === "Numpad0") {
-      apply(1);
-    } else {
-      return;
-    }
-    event.preventDefault();
-  });
+/** Terapkan zoom tersimpan (dipanggil `main.tsx` sebelum React mount). */
+export function initZoom(): number {
+  return apply(readStoredZoom());
+}
+
+export function zoomIn(): number {
+  return apply(current + STEP);
+}
+
+export function zoomOut(): number {
+  return apply(current - STEP);
+}
+
+export function zoomReset(): number {
+  return apply(1);
 }

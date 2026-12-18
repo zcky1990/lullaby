@@ -591,6 +591,8 @@ export interface UiPreferences {
   iconWeight?: "light" | "regular" | "bold";
   iconStyle?: "outline" | "rounded" | "toon" | "pixel" | "neon";
   language?: "id" | "en";
+  /** NEXT-13: override keybinding (`command id` → chord kanonik, "" = unbind). */
+  keybindings?: Record<string, string>;
 }
 
 export interface LspProbeResult {

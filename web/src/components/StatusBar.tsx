@@ -1,8 +1,9 @@
-import { lazy, Suspense, useMemo, useState } from "react";
+import { lazy, Suspense, useMemo } from "react";
 import { Activity, Braces, CircleX, GitBranch, TriangleAlert } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import type { LspStatusEvent } from "@/lib/lsp";
 import { countProblems, toggleProblemsPanel, useProblems } from "@/lib/problems";
+import { setReportsDialogOpen, useReportsDialogOpen } from "@/lib/reports-dialog";
 import { cn } from "@/lib/utils";
 
 /**
@@ -47,7 +48,10 @@ export function StatusBar({
   lspLanguage,
 }: Props) {
   const { t } = useI18n();
-  const [reportsOpen, setReportsOpen] = useState(false);
+  // NEXT-13: state dialog Reports pindah ke store (`lib/reports-dialog`) supaya
+  // aksi Command Palette "buka Reports" bisa membukanya.
+  const reportsOpen = useReportsDialogOpen();
+  const setReportsOpen = setReportsDialogOpen;
   // VSX-2: hitungan diagnostics Monaco + LSP. Store eksternal, jadi hanya
   // status bar yang ikut render — transkrip chat tidak tersentuh.
   const problems = useProblems();

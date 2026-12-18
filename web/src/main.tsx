@@ -1,15 +1,18 @@
 import * as React from "react";
 import { createRoot } from "react-dom/client";
 import App from "@/App";
+import { CommandPalette } from "@/components/CommandPalette";
 import { SessionsPanel } from "@/components/SessionsPanel";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { WorkflowDialogHost } from "@/components/WorkflowDialogHost";
 import { WorkflowParamsPanel } from "@/components/WorkflowParamsPanel";
+import { installDefaultCommandHandlers } from "@/lib/command-actions";
 import { EventsProvider } from "@/lib/events-provider";
 import { I18nProvider } from "@/lib/i18n";
-import { applyLayoutMode, installLayoutShortcut, readLayoutMode } from "@/lib/layout-mode";
+import { installKeybindings, loadKeybindingOverrides } from "@/lib/keybindings";
+import { applyLayoutMode, readLayoutMode } from "@/lib/layout-mode";
 import { installShellInsetObserver } from "@/lib/shell-insets";
-import { installZoomShortcuts } from "@/lib/zoom";
+import { initZoom } from "@/lib/zoom";
 import "@/index.css";
 import "@/focus-layout.css";
 // Layer (stacking) shell + bentuk dialog (`fullscreen` / `shell`). Diimpor
@@ -67,8 +70,16 @@ function isWorkflowParamsRoute(): boolean {
 const PANEL = isPanelRoute();
 const WORKFLOW_PARAMS = isWorkflowParamsRoute();
 
-installZoomShortcuts();
-installLayoutShortcut();
+/**
+ * NEXT-13 (LOCAL-F7E518): seluruh pintasan (termasuk Focus Mode `Cmd/Ctrl+Shift+D`
+ * dan zoom) lewat satu registry keybinding. Handler default didaftarkan lebih
+ * dulu, lalu listener global dipasang; override pengguna dimuat dari
+ * `ui_preferences.keybindings` (cache localStorage sudah dipakai sejak awal).
+ */
+initZoom();
+installDefaultCommandHandlers();
+installKeybindings();
+void loadKeybindingOverrides();
 applyLayoutMode(readLayoutMode());
 
 const container = document.getElementById("root");
@@ -83,6 +94,7 @@ createRoot(container).render(
           : (
             <EventsProvider>
               <App />
+              <CommandPalette />
               <WorkflowDialogHost />
             </EventsProvider>
           )}

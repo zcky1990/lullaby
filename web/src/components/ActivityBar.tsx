@@ -23,7 +23,6 @@ import { useI18n } from "@/lib/i18n";
 import {
   requestOpenProblem,
   setProblemsPanelOpen,
-  toggleProblemsPanel,
   useProblemsPanelOpen,
 } from "@/lib/problems";
 import { cn } from "@/lib/utils";
@@ -219,18 +218,6 @@ export function ActivityBar({
   useEffect(() => {
     if (active !== "problems") setProblemsPanelOpen(false);
   }, [active]);
-
-  // `Ctrl/Cmd+Shift+M` — pintasan VS Code untuk panel Problems.
-  useEffect(() => {
-    const handler = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey) || !event.shiftKey || event.altKey) return;
-      if (event.key.toLowerCase() !== "m") return;
-      event.preventDefault();
-      toggleProblemsPanel();
-    };
-    window.addEventListener("keydown", handler, { capture: true });
-    return () => window.removeEventListener("keydown", handler, { capture: true });
-  }, []);
 
   const handleChange = (next: Menu) => {
     if (next === "problems") {

@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   activateTicketBoard,
-  installLayoutShortcut,
   LAYOUT_SHORTCUT,
   normalizeLayoutMode,
   readLayoutMode,
@@ -9,6 +8,7 @@ import {
   subscribeLayoutMode,
   toggleLayoutMode,
 } from "@/lib/layout-mode";
+import { getCommand, normalizeChordString } from "@/lib/keybindings";
 
 afterEach(() => {
   localStorage.clear();
@@ -69,43 +69,13 @@ describe("activateTicketBoard", () => {
   });
 });
 
-describe("installLayoutShortcut", () => {
-  it("toggles the layout on Cmd/Ctrl+Shift+D and swallows the event", () => {
-    const uninstall = installLayoutShortcut();
-    const later = vi.fn();
-    window.addEventListener("keydown", later, { capture: true });
-    const event = new KeyboardEvent("keydown", {
-      key: "d",
-      metaKey: true,
-      shiftKey: true,
-      cancelable: true,
-    });
-
-    window.dispatchEvent(event);
-    expect(event.defaultPrevented).toBe(true);
-    expect(later).not.toHaveBeenCalled();
-    expect(readLayoutMode()).toBe("focus");
-
-    window.removeEventListener("keydown", later, { capture: true });
-    uninstall();
+describe("layout shortcut registry", () => {
+  it("mendaftarkan Cmd/Ctrl+Shift+D di registry keybinding terpusat", () => {
+    // NEXT-13: pintasan tidak lagi dipasang di modul ini, tapi di
+    // `lib/keybindings.ts` (command `view.toggleFocusMode`).
     expect(LAYOUT_SHORTCUT).toBe("Cmd/Ctrl+Shift+D");
-  });
-
-  it("ignores Find's Cmd/Ctrl+Shift+F and plain Cmd/Ctrl+F", () => {
-    const uninstall = installLayoutShortcut();
-    window.dispatchEvent(
-      new KeyboardEvent("keydown", {
-        key: "f",
-        metaKey: true,
-        shiftKey: true,
-        cancelable: true,
-      }),
+    expect(normalizeChordString(getCommand("view.toggleFocusMode")?.defaultChord)).toBe(
+      "Mod+Shift+D",
     );
-    expect(readLayoutMode()).toBe("standard");
-    window.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "f", metaKey: true, cancelable: true }),
-    );
-    expect(readLayoutMode()).toBe("standard");
-    uninstall();
   });
 });

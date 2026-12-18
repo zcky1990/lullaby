@@ -66,7 +66,10 @@ describe("VSX-2: panel Problems dimuat lazy", () => {
     expect(activityBar).toContain("requestOpenProblem(");
     // Menu + pintasan VS Code.
     expect(activityBar).toContain('labelKey: "nav.problems"');
-    expect(activityBar).toContain('!== "m"');
+    // NEXT-13: `Cmd/Ctrl+Shift+M` pindah ke registry keybinding terpusat.
+    expect(readFileSync(new URL("./keybindings.ts", import.meta.url), "utf8")).toContain(
+      'defaultChord: "Mod+Shift+M"',
+    );
   });
 
   it("status bar hanya memakai store, bukan komponen panel", () => {

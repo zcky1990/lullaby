@@ -16,6 +16,7 @@ export const settings: MessageDict = {
   "settings.global.section.workflow": "Workflow",
   "settings.global.section.notifications": "Notifications",
   "settings.global.section.terminal": "Terminal",
+  "settings.global.section.keybindings": "Keybindings",
   "settings.global.section.backup": "Backup & Restore",
   "settings.global.section.about": "About",
 
@@ -98,6 +99,30 @@ export const settings: MessageDict = {
   "settings.global.editor.formatOnSaveHint":
     "Runs Monaco's Format Document before Cmd/Ctrl+S writes the file. Markdown and languages without a formatter are skipped; if formatting fails the file is saved as-is.",
   "editor.formatOnSaveFailed": "Format on save failed — the file was saved as-is.",
+  "editor.formatNoTarget": "Format document: no open editor for this file.",
+
+  // NEXT-13: Global Settings → Keybindings
+  "settings.keybindings.title": "Keybindings",
+  "settings.keybindings.description":
+    "Every shortcut lives in one registry. Click Change then press a new combination — it applies immediately and is stored in the global preferences (ui_preferences.keybindings).",
+  "settings.keybindings.searchPlaceholder": "Search action or shortcut…",
+  "settings.keybindings.searchAria": "Search actions",
+  "settings.keybindings.empty": "No matching action.",
+  "settings.keybindings.change": "Change",
+  "settings.keybindings.changeAria": "Change shortcut for {name}",
+  "settings.keybindings.recording": "Press shortcut…",
+  "settings.keybindings.cancel": "Cancel",
+  "settings.keybindings.reset": "Reset",
+  "settings.keybindings.resetAria": "Reset shortcut for {name} to default",
+  "settings.keybindings.resetAll": "Reset all",
+  "settings.keybindings.unbind": "Unbind",
+  "settings.keybindings.none": "—",
+  "settings.keybindings.hint": "While recording: Esc cancels, Backspace unbinds the shortcut.",
+  "settings.keybindings.conflict": "Conflicts with {names}",
+  "settings.keybindings.conflictsTitle": "Keybinding conflicts",
+  "settings.keybindings.conflictLine": "{chord} is used by {names}",
+  "settings.keybindings.defaultHint": "Default: {chord}",
+  "settings.keybindings.overrideBadge": "Changed",
 
   "settings.global.editorTheme.auto": "Auto",
   "settings.global.editorTheme.light": "Light",

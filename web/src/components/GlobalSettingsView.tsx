@@ -118,6 +118,12 @@ const SkillsSettings = lazy(() =>
 const TerminalSettings = lazy(() =>
   import("@/components/TerminalSettings").then((module) => ({ default: module.TerminalSettings }))
 );
+// NEXT-13: halaman Global Settings → Keybindings.
+const KeybindingsSettings = lazy(() =>
+  import("@/components/KeybindingsSettings").then((module) => ({
+    default: module.KeybindingsSettings,
+  }))
+);
 
 const THEME_OPTIONS: { id: Theme; labelKey: string; icon: typeof Sun }[] = [
   { id: "light", labelKey: "settings.global.theme.light", icon: Sun },
@@ -310,6 +316,7 @@ function GlobalSettingsSections({
   if (section === "workflow") return <WorkflowSettings />;
   if (section === "notifications") return <NotificationSettings />;
   if (section === "terminal") return <TerminalSettings />;
+  if (section === "keybindings") return <KeybindingsSettings />;
   if (section === "backup") {
     return <BackupSettings scope="global" projectId={projectId} />;
   }

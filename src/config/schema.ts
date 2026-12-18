@@ -387,6 +387,13 @@ export const UiPreferencesInput = z
     iconWeight: z.enum(["light", "regular", "bold"]).optional(),
     iconStyle: z.enum(["outline", "rounded", "toon", "pixel", "neon"]).optional(),
     language: z.enum(["id", "en"]).optional(),
+    /**
+     * NEXT-13 (LOCAL-F7E518): override keybinding — `command id` → chord kanonik
+     * (`Mod+Shift+P`); string kosong = pintasan sengaja dilepas (unbind).
+     */
+    keybindings: z
+      .record(z.string().trim().min(1).max(120), z.string().trim().max(120))
+      .optional(),
   })
   .strict();
 export type UiPreferencesInput = z.infer<typeof UiPreferencesInput>;

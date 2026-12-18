@@ -74,20 +74,11 @@ export function activateTicketBoard(doc: Document = document): boolean {
   return true;
 }
 
-/** Deep-work layout. `Cmd/Ctrl+Shift+F` is reserved for workspace Find. */
-export const LAYOUT_SHORTCUT = "Cmd/Ctrl+Shift+D";
-
 /**
- * `Cmd/Ctrl+Shift+D` toggles the deep-work layout. Registered before React mounts.
+ * Deep-work layout. `Cmd/Ctrl+Shift+F` is reserved for workspace Find.
+ *
+ * NEXT-13 (LOCAL-F7E518): pintasannya pindah ke registry terpusat
+ * (`lib/keybindings.ts` → `view.toggleFocusMode`), jadi listener `keydown`
+ * sendiri sudah dihapus. Konstanta ini tinggal untuk label di UI.
  */
-export function installLayoutShortcut(): () => void {
-  const handler = (event: KeyboardEvent) => {
-    if (!(event.metaKey || event.ctrlKey) || !event.shiftKey || event.altKey) return;
-    if (event.key.toLowerCase() !== "d") return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    toggleLayoutMode();
-  };
-  window.addEventListener("keydown", handler, { capture: true });
-  return () => window.removeEventListener("keydown", handler, { capture: true });
-}
+export const LAYOUT_SHORTCUT = "Cmd/Ctrl+Shift+D";

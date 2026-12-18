@@ -80,6 +80,7 @@ import {
   isPlanLike,
   planAttachmentName,
 } from "@/lib/chat-plan";
+import { subscribeChatPreset } from "@/lib/chat-preset-events";
 import { describeDeferredReview, readDeferredReview } from "@/lib/chat-review";
 import { fetchProjectChatReview } from "@/lib/chat-review-api";
 import { shouldApplyChatSessionLoad } from "@/lib/chat-sessions-load";
@@ -1226,6 +1227,30 @@ export function ChatSidebar({
     window.addEventListener(ADD_TO_CHAT_EVENT, handler);
     return () => window.removeEventListener(ADD_TO_CHAT_EVENT, handler);
   }, []);
+
+  /**
+   * NEXT-13: preset dari Command Palette — pilih role dan/atau skill lalu
+   * fokuskan composer. Skill dipasang lewat `selectedSkill` + prefix `/nama`
+   * (kalau skill belum termuat, prefix itu tetap dibaca `parseSlashSkill`).
+   */
+  useEffect(() => {
+    return subscribeChatPreset((detail) => {
+      if (detail.roleId) setRoleId(detail.roleId);
+      if (detail.skillName) {
+        const name = detail.skillName;
+        const skill = enabledSkills.find((item) => item.name === name);
+        if (skill) setSelectedSkill(skill);
+        setInput((current) => {
+          const trimmed = current.trim();
+          if (!trimmed || trimmed.startsWith("/")) return `/${name} `;
+          return `/${name} ${trimmed}`;
+        });
+      }
+      if (detail.focus !== false) {
+        requestAnimationFrame(() => textareaRef.current?.focus());
+      }
+    });
+  }, [enabledSkills]);
 
   const refreshSkills = useCallback(async () => {
     if (!projectId) return;

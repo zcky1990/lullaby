@@ -195,6 +195,27 @@ function translate(key: string): string {
 }
 
 /**
+ * NEXT-13 (LOCAL-F7E518): "Format Document" yang dipicu manual (Command
+ * Palette / pintasan). Beda dengan `formatContentForSave`, setelan
+ * `editor_format_on_save` **tidak** dilihat — pengguna memintanya eksplisit —
+ * dan hasilnya tidak ditulis ke disk (Monaco menandai tab jadi dirty).
+ */
+export async function formatActiveEditor(path: string): Promise<FormatOnSaveOutcome> {
+  const outcome = await runFormatOnSave(path, "", {
+    enabled: () => true,
+    target: findFormatTarget,
+    onFailure: (reason, error) => {
+      console.warn("[format-document]", reason, errorMessage(error));
+      notifySaveNotice(translate("editor.formatOnSaveFailed"));
+    },
+  });
+  if (outcome.status === "skipped" && outcome.reason === "no-target") {
+    notifySaveNotice(translate("editor.formatNoTarget"));
+  }
+  return outcome;
+}
+
+/**
  * Titik masuk jalur simpan: kembalikan konten yang akan dikirim ke disk.
  * Setelan dimuat sekali dari server (`app_settings.editor_format_on_save`).
  */

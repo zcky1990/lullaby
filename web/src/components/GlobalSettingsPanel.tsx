@@ -3,6 +3,7 @@ import {
   Cpu,
   Database,
   Info,
+  Keyboard,
   type LucideIcon,
   MessageSquareText,
   Palette,
@@ -34,6 +35,7 @@ export type GlobalSection =
   | "workflow"
   | "notifications"
   | "terminal"
+  | "keybindings"
   | "backup"
   | "about";
 
@@ -51,6 +53,7 @@ const SECTIONS: { id: GlobalSection; labelKey: string; icon: LucideIcon }[] = [
   { id: "workflow", labelKey: "settings.global.section.workflow", icon: Workflow },
   { id: "notifications", labelKey: "settings.global.section.notifications", icon: Bell },
   { id: "terminal", labelKey: "settings.global.section.terminal", icon: SquareTerminal },
+  { id: "keybindings", labelKey: "settings.global.section.keybindings", icon: Keyboard },
   { id: "backup", labelKey: "settings.global.section.backup", icon: Database },
   { id: "about", labelKey: "settings.global.section.about", icon: Info },
 ];
