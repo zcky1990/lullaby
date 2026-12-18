@@ -292,6 +292,9 @@ export const settingsAdvanced: MessageDict = {
   "settings.automation.autoBuild": "Auto-build on In Progress",
   "settings.automation.autoBuildDescription":
     "Only To Do → In Progress triggers. Disabled by default.",
+  "settings.automation.autoBuildIsolated": "Auto-build in an isolated worktree",
+  "settings.automation.autoBuildIsolatedDescription":
+    "Auto-build creates a temporary branch + worktree inside the app data dir, so several tickets can be worked on in parallel without touching the main working tree. Merge the result from the Worktree panel / Review tab.",
   "settings.automation.autoTransition": "Move the ticket after Build + Review",
   "settings.automation.autoTransitionDescription":
     "After a successful Build and an accepted Review, the ticket moves from In Progress to Test — or straight to Done when the ticket has no test step (label no-test / description mentions \"tanpa test\"). Cancelled runs, pending reviews, and rejected reviews are skipped. Every move is logged to the timeline as ticket.transitioned.",

@@ -81,6 +81,7 @@ import { handlePreviewRequest } from "./src/server/routes/preview.ts";
 import { handleProjectContextRequest } from "./src/server/routes/project-context.ts";
 import { handleReportsRequest } from "./src/server/routes/reports.ts";
 import { handleTicketGraphRequest } from "./src/server/routes/ticket-graph.ts";
+import { handleWorktreeRequest } from "./src/server/routes/worktrees.ts";
 import { handleTemplatesRequest } from "./src/server/templates.ts";
 import { handleTerminalRequest } from "./src/server/routes/terminal.ts";
 import { handleTestsRequest } from "./src/server/routes/tests.ts";
@@ -504,7 +505,11 @@ const server = Deno.serve(
     //
     // TESTS (NEXT-14): `/api/projects/:id/tests[/run|/cancel]` — Test Explorer
     // (deteksi runner workspace + jalankan/hentikan test, output lewat SSE).
+    //
+    // WORKTREES (NEXT-6): `/api/projects/:id/worktrees[/diff|/merge|/discard]` —
+    // Build paralel di git worktree terisolasi (`{appDataDir}/agent-worktrees`).
     return (await handleTrayWorkflowsRequest(req)) ??
+      (await handleWorktreeRequest(req)) ??
       (await handleTrayChatsRequest(req)) ??
       (await handleChatSessionRequest(req)) ??
       (await handleChatUsageRequest(req)) ??

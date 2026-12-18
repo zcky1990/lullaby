@@ -723,12 +723,54 @@ export interface ChatRequestPayload {
   mode?: ChatMode;
   /** NEXT-3: mention konteks; server me-resolve isinya sebelum run dimulai. */
   mentions?: ChatMentionRef[];
+  /** NEXT-6: jalankan Build di git worktree terisolasi (working tree utama aman). */
+  isolatedWorktree?: boolean;
   /** New turn(s) only; server loads prior transcript from sessionId. */
   messages: { role: string; content: string; attachments?: ChatAttachment[] }[];
 }
 
+/** NEXT-6: worktree agent (Build paralel / "Dream Mode"). */
+export interface AgentWorktree {
+  path: string;
+  branch: string;
+  head: string | null;
+  baseBranch: string;
+  baseRef: string | null;
+  commits: number;
+  dirty: boolean;
+  active: boolean;
+  run: {
+    runId: string;
+    sessionId: string;
+    status: string;
+    createdAt: string;
+  } | null;
+}
+
+export interface AgentWorktreeFileChange {
+  status: string;
+  path: string;
+  untracked: boolean;
+}
+
+export interface AgentWorktreeDiff {
+  path: string;
+  branch: string;
+  baseBranch: string;
+  baseRef: string | null;
+  stat: string;
+  diff: string;
+  files: AgentWorktreeFileChange[];
+  commits: number;
+  truncated: boolean;
+}
+
+export type AgentWorktreeMergeMode = "merge" | "cherry-pick";
+
 export interface AutomationSettings {
   autoBuildOnInProgress: boolean;
+  /** NEXT-6: auto-build dijalankan di worktree git terisolasi. */
+  autoBuildIsolatedWorktree: boolean;
   autoTransitionAfterBuild: boolean;
   autoOpenPrAfterReview: boolean;
 }
@@ -1435,6 +1477,25 @@ export const api = {
   getAutomationSettings: () => request<AutomationSettings>("/api/settings/automation"),
   saveAutomationSettings: (payload: Partial<AutomationSettings>) =>
     request<AutomationSettings>("/api/settings/automation", jsonInit("PUT", payload)),
+  // NEXT-6: worktree agent (Build paralel) — daftar, diff, merge, buang.
+  listWorktrees: (projectId: string) =>
+    request<{ workspace: string; worktrees: AgentWorktree[] }>(
+      `/api/projects/${projectId}/worktrees`,
+    ),
+  worktreeDiff: (projectId: string, path: string) =>
+    request<{ worktree: AgentWorktreeDiff }>(
+      `/api/projects/${projectId}/worktrees/diff?path=${encodeURIComponent(path)}`,
+    ),
+  mergeWorktree: (projectId: string, payload: { path: string; mode?: AgentWorktreeMergeMode }) =>
+    request<{ ok: boolean; output: string; branch: string; mode: AgentWorktreeMergeMode }>(
+      `/api/projects/${projectId}/worktrees/merge`,
+      jsonInit("POST", payload, { timeoutMs: 120_000 }),
+    ),
+  discardWorktree: (projectId: string, path: string) =>
+    request<{ ok: boolean; path: string; branch: string | null; branchDeleted: boolean }>(
+      `/api/projects/${projectId}/worktrees/discard`,
+      jsonInit("POST", { path }),
+    ),
   // VSX-4: format on save (`app_settings.editor_format_on_save`).
   getEditorSettings: () => request<{ formatOnSave: boolean }>("/api/settings/editor"),
   saveEditorSettings: (payload: { formatOnSave: boolean }) =>

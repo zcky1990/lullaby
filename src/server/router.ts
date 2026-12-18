@@ -545,6 +545,17 @@ async function autoskillsHandler(projectId: string, req: Request): Promise<Respo
   return json(result, result.ok ? 200 : 502);
 }
 
+/**
+ * NEXT-6: label worktree/branch dari prompt user — key tiket (`LOCAL-xxxxxx`,
+ * `ENG-123`) bila ada, kalau tidak potongan prompt pertama.
+ */
+function worktreeLabelFor(messages: VisibleMessage[]): string {
+  const prompt = [...messages].reverse().find((message) => message.role === "user")?.content ?? "";
+  const key = /(?:^|\s)([A-Z][A-Z0-9]{1,9}-\d+)(?=[\s:,.!?]|$)/.exec(prompt)?.[1];
+  if (key) return key;
+  return prompt.trim().slice(0, 40);
+}
+
 async function chatHandler(projectId: string, req: Request): Promise<Response> {
   const project = await getProject(projectId);
   if (!project) return json({ error: "project_not_found" }, 404);
@@ -642,6 +653,11 @@ async function chatHandler(projectId: string, req: Request): Promise<Response> {
           role?.persona,
           parsed.data.skillName,
           sendStep,
+          {
+            // NEXT-6: Build paralel di worktree terisolasi (opsional).
+            isolatedWorktree: parsed.data.isolatedWorktree === true,
+            worktreeLabel: worktreeLabelFor(messages),
+          },
         );
         send({ type: "result", result });
       } catch (error) {

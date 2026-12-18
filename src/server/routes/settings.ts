@@ -307,6 +307,8 @@ export async function saveAutomationSettingsHandler(req: Request): Promise<Respo
   const current = await readAutomationSettings();
   const settings = await writeAutomationSettings({
     autoBuildOnInProgress: parsed.data.autoBuildOnInProgress ?? current.autoBuildOnInProgress,
+    autoBuildIsolatedWorktree: parsed.data.autoBuildIsolatedWorktree ??
+      current.autoBuildIsolatedWorktree,
     autoTransitionAfterBuild: parsed.data.autoTransitionAfterBuild ??
       current.autoTransitionAfterBuild,
     autoOpenPrAfterReview: parsed.data.autoOpenPrAfterReview ?? current.autoOpenPrAfterReview,

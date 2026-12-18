@@ -293,6 +293,9 @@ export const settingsAdvanced: MessageDict = {
   "settings.automation.autoBuild": "Auto-build on In Progress",
   "settings.automation.autoBuildDescription":
     "Trigger hanya To Do → In Progress. Default nonaktif.",
+  "settings.automation.autoBuildIsolated": "Auto-build di worktree terisolasi",
+  "settings.automation.autoBuildIsolatedDescription":
+    "Auto-build membuat branch + worktree sementara di app data dir, jadi beberapa tiket bisa dikerjakan paralel tanpa saling menimpa working tree utama. Hasilnya di-merge dari panel Worktree/tab Review.",
   "settings.automation.autoTransition": "Pindahkan tiket setelah Build + Review",
   "settings.automation.autoTransitionDescription":
     "Setelah Build berhasil dan Review diterima, tiket dipindahkan dari In Progress ke Test — atau langsung ke Done bila tiket tidak punya langkah test (label no-test / deskripsi menyebut \"tanpa test\"). Run yang dibatalkan, review yang masih menunggu, dan review yang ditolak akan dilewati. Setiap perpindahan dicatat di timeline sebagai ticket.transitioned.",

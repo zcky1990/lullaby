@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { CircleAlert, FileCode2, RefreshCw } from "lucide-react";
 import { GitPrButton } from "@/components/git/GitPrButton";
+import { WorktreePanel } from "@/components/WorktreePanel";
 import { Button } from "@/components/ui/button";
 import { readActiveProjectId } from "@/lib/active-project";
 import { Spinner } from "@/components/ui/spinner";
@@ -101,12 +102,16 @@ export function ReviewTab({
 
   if (items.length === 0) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-2 p-8 text-xs text-muted-foreground">
-        <p>{t("review.tab.empty")}</p>
-        <Button size="sm" variant="ghost" className="h-7 gap-1 text-xs" onClick={() => void load()}>
-          <RefreshCw className="size-3" />
-          {t("review.tab.reload")}
-        </Button>
+      <div className="flex h-full flex-col">
+        {/* NEXT-6: worktree agent tetap bisa di-merge walau tak ada review tertunda. */}
+        <WorktreePanel projectId={projectId} />
+        <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-xs text-muted-foreground">
+          <p>{t("review.tab.empty")}</p>
+          <Button size="sm" variant="ghost" className="h-7 gap-1 text-xs" onClick={() => void load()}>
+            <RefreshCw className="size-3" />
+            {t("review.tab.reload")}
+          </Button>
+        </div>
       </div>
     );
   }
@@ -153,6 +158,9 @@ export function ReviewTab({
             : null}
         </div>
       </div>
+
+      {/* NEXT-6: daftar worktree agent — diff, merge/cherry-pick, buat PR, buang. */}
+      <WorktreePanel projectId={projectId} />
 
       {interrupted ? (
         <div className="flex items-start gap-2 border-b bg-amber-500/10 px-4 py-2 text-xs text-amber-700 dark:text-amber-300">

@@ -65,6 +65,7 @@ import {
   type McpServerSummary,
 } from "./mcp-tools.ts";
 import { parsePendingChanges, parseSqliteTime, persistChatRun } from "./persist.ts";
+import { createAgentWorktree, resolveRunWorkspace } from "./worktree.ts";
 import { buildProjectContextPrompt } from "./project-context.ts";
 import { mergeSessionTranscript } from "./session-transcript.ts";
 import { runSpawnAgent } from "./subagent.ts";
@@ -840,6 +841,17 @@ export async function advance(run: Run): Promise<ChatResponse> {
   }
 }
 
+export interface StartChatOptions {
+  /**
+   * NEXT-6: jalankan Build di git worktree terisolasi
+   * (`{appDataDir}/agent-worktrees/...`) sehingga working tree utama tidak
+   * tersentuh dan beberapa tiket bisa dikerjakan paralel.
+   */
+  isolatedWorktree?: boolean;
+  /** Label worktree/branch (mis. key tiket atau potongan prompt user). */
+  worktreeLabel?: string;
+}
+
 export async function startChat(
   projectId: string,
   provider: LlmProviderRow,
@@ -851,6 +863,7 @@ export async function startChat(
   rolePersona?: string,
   skillName?: string,
   emit?: (step: ChatStep) => void,
+  options: StartChatOptions = {},
 ): Promise<ChatResponse> {
   pruneRuns();
 
@@ -879,8 +892,47 @@ export async function startChat(
   );
 
   const project = await getProject(projectId);
+  /**
+   * NEXT-6: "Run in isolated worktree". Hanya untuk Build — mode Plan tetap
+   * read-only di working tree utama (`resolveRunWorkspace` mengembalikan
+   * workspace project apa adanya bila opsi tidak dipakai).
+   */
+  let runWorkspace = workspace;
+  let worktreePath: string | undefined;
+  let worktreeBranch: string | undefined;
+  if (options.isolatedWorktree && mode !== "plan") {
+    if (!workspace) {
+      return {
+        status: "error",
+        error: "Workspace project belum diatur — worktree terisolasi tidak bisa dibuat.",
+        sessionId: session.id,
+      };
+    }
+    const label = options.worktreeLabel?.trim() ||
+      messages.find((message) => message.role === "user")?.content.trim().slice(0, 40) ||
+      "build";
+    try {
+      const handle = await createAgentWorktree({ workspace, projectId, label });
+      runWorkspace = handle.path;
+      worktreePath = handle.path;
+      worktreeBranch = handle.branch;
+    } catch (error) {
+      return {
+        status: "error",
+        error: `Gagal membuat worktree terisolasi: ${(error as Error).message}`,
+        sessionId: session.id,
+      };
+    }
+  }
+  let isolatedNote = "";
+  if (worktreeBranch) {
+    isolatedNote = `\n\nThis Build run works in an isolated git worktree on branch ` +
+      `"${worktreeBranch}". The main working tree is untouched; the user merges ` +
+      "the branch from the Worktrees panel.";
+  }
+
   const slug = projectSlug(project?.name ?? "", projectId);
-  const skills = await loadEnabledSkills(workspace, slug);
+  const skills = await loadEnabledSkills(runWorkspace, slug);
   const skillMap = new Map(skills.map((skill) => [skill.name, skill]));
   const prompts = await readPromptSettings();
   const mcpCatalog = await loadMcpChatTools();
@@ -901,8 +953,8 @@ export async function startChat(
     effectiveMode = "plan";
     const last = resolvedMessages[resolvedMessages.length - 1];
     if (last?.role === "user") {
-      const gitContext = workspace
-        ? await collectCodeReviewContext(workspace)
+      const gitContext = runWorkspace
+        ? await collectCodeReviewContext(runWorkspace)
         : "No workspace configured; review from the user request only.";
       const enriched = defaultCodeReviewUserMessage(last.content, gitContext);
       resolvedMessages = [...resolvedMessages.slice(0, -1), { ...last, content: enriched }];
@@ -912,7 +964,7 @@ export async function startChat(
   const resolved = await Promise.all(
     resolvedMessages.map(async (message) => ({
       ...message,
-      attachments: await resolveAttachments(workspace, message.attachments),
+      attachments: await resolveAttachments(runWorkspace, message.attachments),
     })),
   );
 
@@ -921,13 +973,13 @@ export async function startChat(
   const contextQuery = [...resolved]
     .reverse()
     .find((message) => message.role === "user")?.content ?? "";
-  const projectContext = await buildProjectContextPrompt(projectId, workspace, contextQuery);
+  const projectContext = await buildProjectContextPrompt(projectId, runWorkspace, contextQuery);
 
   const baseTurns: ChatTurn[] = [
     {
       role: "system",
       content: systemPrompt(
-        workspace,
+        runWorkspace,
         effectiveMode,
         skills,
         rolePersona,
@@ -935,7 +987,7 @@ export async function startChat(
         prompts,
         mcpCatalog.serverSummaries,
         mcpCatalog.mode,
-      ) + SPAWN_AGENT_HINT + projectContext,
+      ) + SPAWN_AGENT_HINT + isolatedNote + projectContext,
     },
     ...resolved.map((message) => ({
       role: message.role,
@@ -946,7 +998,9 @@ export async function startChat(
   const run: Run = {
     id: crypto.randomUUID(),
     provider,
-    workspace,
+    workspace: runWorkspace,
+    ...(worktreePath ? { worktreePath } : {}),
+    ...(worktreeBranch ? { worktreeBranch } : {}),
     sessionId: session.id,
     temperature: VARIANT_TEMPERATURE[variant],
     turns: compaction?.summary ? applyStoredCompaction(baseTurns, compaction.summary) : baseTurns,
@@ -1010,7 +1064,9 @@ export async function resumeChatRun(runId: string): Promise<ChatResponse> {
 
   const journal = await loadRunJournal(runId);
   const project = await getProject(row.project_id);
-  const workspace = project?.workspace_path ?? null;
+  // NEXT-6: run ber-worktree dilanjutkan di root worktree-nya, bukan workspace utama.
+  const worktreePath = row.worktree_path?.trim() ?? "";
+  const workspace = resolveRunWorkspace(project?.workspace_path ?? null, worktreePath);
   const slug = projectSlug(project?.name ?? "", row.project_id);
   const skills = await loadEnabledSkills(workspace, slug);
   const mode = row.mode === "plan" ? "plan" : "build";
@@ -1044,6 +1100,8 @@ export async function resumeChatRun(runId: string): Promise<ChatResponse> {
     toolHashes: new Map(),
     ...(row.skill_id ? { skillName: row.skill_id } : {}),
     ...(row.max_steps ? { maxSteps: row.max_steps } : {}),
+    ...(worktreePath ? { worktreePath } : {}),
+    ...(row.worktree_branch ? { worktreeBranch: row.worktree_branch } : {}),
     resumable: true,
   };
   restoreRunStream(run, journal.steps);

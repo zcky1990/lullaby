@@ -81,6 +81,22 @@ export async function bootstrap(): Promise<void> {
   } catch (error) {
     log.warn("chat run rehydration skipped", { error: String(error) });
   }
+  try {
+    // NEXT-6: buang worktree agent yatim (sisa crash / record run sudah hilang).
+    // Worktree yang masih dirujuk `chat_runs` dipertahankan supaya diff-nya bisa
+    // di-merge setelah restart; dijalankan sesudah `rehydrateChatRuns`.
+    const { cleanupOrphanAgentWorktrees } = await import("../server/chat/worktree.ts");
+    const cleaned = await cleanupOrphanAgentWorktrees();
+    if (cleaned.removed.length || cleaned.prunedDirs) {
+      log.info("pruned orphan agent worktrees", {
+        removed: cleaned.removed.length,
+        branches: cleaned.branches.length,
+        prunedDirs: cleaned.prunedDirs,
+      });
+    }
+  } catch (error) {
+    log.warn("agent worktree cleanup skipped", { error: String(error) });
+  }
   const installedSkills = await installDefaultSkills();
   if (installedSkills.length > 0) {
     log.info("installed default skills", { skills: installedSkills });

@@ -9,6 +9,7 @@ type ToggleKey = keyof AutomationSettingsPayload;
 
 const DEFAULTS: AutomationSettingsPayload = {
   autoBuildOnInProgress: false,
+  autoBuildIsolatedWorktree: false,
   autoTransitionAfterBuild: false,
   autoOpenPrAfterReview: false,
 };
@@ -58,6 +59,11 @@ export function AutomationSettings() {
       key: "autoBuildOnInProgress",
       label: t("settings.automation.autoBuild"),
       description: t("settings.automation.autoBuildDescription"),
+    },
+    {
+      key: "autoBuildIsolatedWorktree",
+      label: t("settings.automation.autoBuildIsolated"),
+      description: t("settings.automation.autoBuildIsolatedDescription"),
     },
     {
       key: "autoTransitionAfterBuild",

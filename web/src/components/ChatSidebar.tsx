@@ -10,6 +10,7 @@ import {
 import {
   FileCode2,
   FileText,
+  GitBranch,
   Paperclip,
   Plus,
   Send,
@@ -250,6 +251,18 @@ export function ChatSidebar({
       return "build";
     }
   });
+  /**
+   * NEXT-6: opsi "Run in isolated worktree" untuk sesi Build — agent bekerja di
+   * branch + worktree sementara (`{appDataDir}/agent-worktrees/...`) sehingga
+   * working tree utama tidak tersentuh dan beberapa tiket bisa paralel.
+   */
+  const [isolatedWorktree, setIsolatedWorktree] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("rnd.chatWorktree:v1") === "1";
+    } catch {
+      return false;
+    }
+  });
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [sessionsLoading, setSessionsLoading] = useState(false);
@@ -382,6 +395,14 @@ export function ChatSidebar({
       // ignore storage errors
     }
   }, [mode]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("rnd.chatWorktree:v1", isolatedWorktree ? "1" : "0");
+    } catch {
+      // ignore storage errors
+    }
+  }, [isolatedWorktree]);
 
   /**
    * Buka file hasil perubahan chat di tab editor.
@@ -1048,12 +1069,15 @@ export function ChatSidebar({
         setSending(true);
         const controller = new AbortController();
         streamAbortRef.current = controller;
+        // NEXT-6: Automation To Do → In Progress bisa diarahkan ke worktree terisolasi.
+        const automation = await api.getAutomationSettings().catch(() => null);
         try {
           const response = await api.chatStream(activeProjectId, {
             providerId: providerIdRef.current || undefined,
             roleId: roleIdRef.current ?? undefined,
             variant: variantRef.current,
             mode: "build",
+            ...(automation?.autoBuildIsolatedWorktree ? { isolatedWorktree: true } : {}),
             messages: [{ role: "user", content }],
           }, { onStep: mergeStep, signal: controller.signal });
           responseRef.current(response);
@@ -1371,6 +1395,8 @@ export function ChatSidebar({
         skillName,
         variant,
         ...(mentionPayload.length ? { mentions: mentionPayload } : {}),
+        // NEXT-6: Build di worktree terisolasi (opsional, default mati).
+        ...(effectiveMode === "build" && isolatedWorktree ? { isolatedWorktree: true } : {}),
         mode: effectiveMode,
         messages: [{
           role: "user",
@@ -1755,6 +1781,23 @@ export function ChatSidebar({
                 <Badge variant="outline" className="h-5 shrink-0 px-1.5 text-[10px]">
                   LLM role
                 </Badge>
+              )
+              : null}
+            {mode === "build"
+              ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={isolatedWorktree ? "secondary" : "ghost"}
+                  className="h-7 shrink-0 gap-1 px-2 text-[10px]"
+                  aria-pressed={isolatedWorktree}
+                  aria-label="Run in isolated worktree"
+                  onClick={() => setIsolatedWorktree((current) => !current)}
+                  title="Run in isolated worktree — Build berjalan di branch + worktree sementara, working tree utama tidak tersentuh."
+                >
+                  <GitBranch className="size-3" />
+                  Worktree
+                </Button>
               )
               : null}
           </div>

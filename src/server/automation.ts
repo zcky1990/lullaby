@@ -44,11 +44,15 @@ import type { Run } from "./chat/types.ts";
 import { record } from "./http.ts";
 
 export const AUTO_BUILD_ON_IN_PROGRESS_KEY = "auto_build_on_in_progress";
+/** NEXT-6: auto-build To Do → In Progress dijalankan di worktree terisolasi. */
+export const AUTO_BUILD_ISOLATED_WORKTREE_KEY = "auto_build_isolated_worktree";
 export const AUTO_TRANSITION_AFTER_BUILD_KEY = "auto_transition_after_build";
 export const AUTO_OPEN_PR_AFTER_REVIEW_KEY = "auto_open_pr_after_review";
 
 export interface AutomationSettings {
   autoBuildOnInProgress: boolean;
+  /** NEXT-6: auto-build memakai git worktree terisolasi (Build paralel). */
+  autoBuildIsolatedWorktree: boolean;
   /** In Progress → Test/Done setelah Build sukses + Review diterima. */
   autoTransitionAfterBuild: boolean;
   /** Buka PR (PROD-4) setelah Review diterima, lalu tulis `pr_url` ke deskripsi. */
@@ -56,13 +60,15 @@ export interface AutomationSettings {
 }
 
 export async function readAutomationSettings(): Promise<AutomationSettings> {
-  const [build, transition, pr] = await Promise.all([
+  const [build, isolated, transition, pr] = await Promise.all([
     getAppSetting(AUTO_BUILD_ON_IN_PROGRESS_KEY),
+    getAppSetting(AUTO_BUILD_ISOLATED_WORKTREE_KEY),
     getAppSetting(AUTO_TRANSITION_AFTER_BUILD_KEY),
     getAppSetting(AUTO_OPEN_PR_AFTER_REVIEW_KEY),
   ]);
   return {
     autoBuildOnInProgress: build === "true",
+    autoBuildIsolatedWorktree: isolated === "true",
     autoTransitionAfterBuild: transition === "true",
     autoOpenPrAfterReview: pr === "true",
   };
@@ -75,6 +81,10 @@ export async function writeAutomationSettings(
     setAppSetting(
       AUTO_BUILD_ON_IN_PROGRESS_KEY,
       settings.autoBuildOnInProgress ? "true" : "false",
+    ),
+    setAppSetting(
+      AUTO_BUILD_ISOLATED_WORKTREE_KEY,
+      settings.autoBuildIsolatedWorktree ? "true" : "false",
     ),
     setAppSetting(
       AUTO_TRANSITION_AFTER_BUILD_KEY,
@@ -221,6 +231,7 @@ async function openPullRequest(
   projectId: string,
   key: string,
   ticket: LocalTicketRow | null,
+  headOverride?: string,
 ): Promise<string | null> {
   const project = await getProject(projectId);
   const workspace = project?.workspace_path?.trim();
@@ -238,11 +249,13 @@ async function openPullRequest(
 
   const check = await checkGitRepository(workspace);
   if (!check.ok) return null;
-  let head = "";
-  try {
-    head = (await getStatus(check.cwd)).branch ?? "";
-  } catch {
-    head = "";
+  let head = headOverride?.trim() ?? "";
+  if (!head) {
+    try {
+      head = (await getStatus(check.cwd)).branch ?? "";
+    } catch {
+      head = "";
+    }
   }
   const base = cfg.defaultBranch || "main";
   if (!head || head === base) return null;
@@ -288,6 +301,8 @@ export interface AutomationRunContext {
   pendingChanges: number;
   /** true = pengguna menolak minimal satu hunk di tab Review. */
   rejected: boolean;
+  /** NEXT-6: branch worktree terisolasi → dipakai sebagai `head` saat membuka PR. */
+  worktreeBranch?: string;
 }
 
 /**
@@ -351,7 +366,7 @@ export async function runAutomationAfterReview(
     settings.autoOpenPrAfterReview && ctx.mode === "build" && outcome === "accepted" && ticket
   ) {
     try {
-      const url = await openPullRequest(ctx.projectId, key, ticket);
+      const url = await openPullRequest(ctx.projectId, key, ticket, ctx.worktreeBranch);
       if (url) {
         await attachPullRequestUrl(ticket, url);
         result.prUrl = url;
@@ -399,6 +414,7 @@ export async function notifyAutomationAfterRun(run: Run): Promise<void> {
       cancelled: run.cancelled === true,
       pendingChanges,
       rejected: run.reviewRejected === true,
+      ...(run.worktreeBranch ? { worktreeBranch: run.worktreeBranch } : {}),
     });
     if (result.transitioned || result.prUrl) {
       log.debug("automation applied after review", {

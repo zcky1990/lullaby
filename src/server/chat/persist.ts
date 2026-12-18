@@ -17,6 +17,7 @@ import type { ChatChange, LlmProviderRow } from "../../db/db.ts";
 import { type DiffHunk, diffLines } from "../diff.ts";
 import { findRunByProject, getPendingReviewTtlMs, getRun, setRun } from "./state.ts";
 import type { PendingChange, Run } from "./types.ts";
+import { resolveRunWorkspace } from "./worktree.ts";
 
 /** Status baris `chat_runs`; `review` = run selesai tapi masih ada perubahan. */
 export type PersistedChatRunStatus = "running" | "review" | "interrupted";
@@ -157,6 +158,10 @@ export function runConfigForPersistence(run: Run): ChatRunConfigInput {
     skillId: run.skillName ?? null,
     maxSteps: run.maxSteps ?? null,
     temperature: run.temperature ?? null,
+    // NEXT-6: worktree terisolasi ikut dipersist supaya review/resume setelah
+    // restart tetap menunjuk root yang benar (bukan working tree utama).
+    worktreePath: run.worktreePath ?? null,
+    worktreeBranch: run.worktreeBranch ?? null,
   };
 }
 
@@ -166,7 +171,9 @@ export async function persistChatRun(
 ): Promise<void> {
   try {
     const changes = pendingChangesForPersistence(run);
-    if (changes.length === 0 && status !== "running") {
+    // NEXT-6: run ber-worktree tetap menyimpan record walau tanpa perubahan
+    // tertunda — record itulah yang menahan worktree-nya dari cleanup yatim.
+    if (changes.length === 0 && status !== "running" && !run.worktreePath) {
       await deleteChatRun(run.id);
       return;
     }
@@ -202,6 +209,7 @@ async function hydrateRow(row: ChatRunRow): Promise<Run | undefined> {
   const pending = parsePendingChanges(row.pending_changes);
   if (pending.size === 0) return undefined;
   const project = await getProject(row.project_id);
+  const worktreePath = row.worktree_path?.trim() ?? "";
   const createdAt = parseSqliteTime(row.created_at) ?? Date.now();
   const changes: ChatChange[] = [];
   for (const change of pending.values()) {
@@ -217,7 +225,10 @@ async function hydrateRow(row: ChatRunRow): Promise<Run | undefined> {
   const run: Run = {
     id: row.id,
     provider: PERSISTED_PROVIDER,
-    workspace: project?.workspace_path ?? null,
+    // NEXT-6: run ber-worktree me-review/menulis di root worktree, bukan workspace utama.
+    workspace: resolveRunWorkspace(project?.workspace_path ?? null, row.worktree_path),
+    ...(worktreePath ? { worktreePath } : {}),
+    ...(row.worktree_branch ? { worktreeBranch: row.worktree_branch } : {}),
     sessionId: row.session_id,
     turns: [],
     pendingBatch: [],

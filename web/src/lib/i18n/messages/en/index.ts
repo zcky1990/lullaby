@@ -24,6 +24,7 @@ import { terminal } from "./terminal";
 import { tests } from "./tests";
 import { tickets } from "./tickets";
 import { workflow } from "./workflow";
+import { worktree } from "./worktree";
 
 export const en: MessageDict = {
   ...common,
@@ -47,6 +48,7 @@ export const en: MessageDict = {
   ...tests,
   ...tickets,
   ...workflow,
+  ...worktree,
   ...api,
   ...preview,
   ...projectContext,

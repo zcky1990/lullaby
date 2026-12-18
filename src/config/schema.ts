@@ -156,6 +156,11 @@ export const ChatInput = z.object({
   mode: ChatMode.default("build"),
   // NEXT-3: mention konteks yang di-resolve server saat pesan dikirim.
   mentions: z.array(ChatContextMentionInput).max(10).optional(),
+  /**
+   * NEXT-6: jalankan Build di git worktree terisolasi
+   * (`{appDataDir}/agent-worktrees/...`) supaya working tree utama tidak tersentuh.
+   */
+  isolatedWorktree: z.boolean().optional(),
   // Session-centric: send only the new user turn(s). Server loads prior turns from DB.
   messages: z
     .array(
@@ -381,6 +386,8 @@ export type UiPreferencesInput = z.infer<typeof UiPreferencesInput>;
 export const AutomationSettingsInput = z.object({
   /** To Do → In Progress memulai Build chat otomatis. */
   autoBuildOnInProgress: z.boolean().default(false),
+  /** NEXT-6: auto-build dijalankan di worktree git terisolasi (Build paralel). */
+  autoBuildIsolatedWorktree: z.boolean().optional(),
   /** PROD-5: Build sukses + Review diterima → tiket pindah In Progress → Test (atau Done). */
   autoTransitionAfterBuild: z.boolean().optional(),
   /** PROD-5: setelah Review diterima, buka PR (PROD-4) dan tulis `pr_url` ke deskripsi tiket. */

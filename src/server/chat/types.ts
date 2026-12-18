@@ -208,6 +208,13 @@ export interface Run {
   compactionWatermark?: string | null;
   /** Automation pasca-review sudah dijalankan (idempotent per run). */
   automationDone?: boolean;
+  /**
+   * NEXT-6: root worktree terisolasi milik run ini. Saat di-set, `workspace`
+   * menunjuk path worktree (bukan `workspace_path` project).
+   */
+  worktreePath?: string;
+  /** NEXT-6: branch worktree (`agent/<label>`); dipakai panel worktree + PR. */
+  worktreeBranch?: string;
 }
 
 export interface PendingChange {

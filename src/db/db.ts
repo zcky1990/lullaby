@@ -335,6 +335,11 @@ function migrate(db: DatabaseSync): void {
   ensureColumn(db, "chat_runs", "max_steps", "max_steps INTEGER");
   ensureColumn(db, "chat_runs", "temperature", "temperature REAL");
 
+  // NEXT-6: worktree git terisolasi milik run (Build paralel / "Dream Mode").
+  // `worktree_path` = root worktree yang dipakai agent, `NULL` = working tree utama.
+  ensureColumn(db, "chat_runs", "worktree_path", "worktree_path TEXT");
+  ensureColumn(db, "chat_runs", "worktree_branch", "worktree_branch TEXT");
+
   try {
     db.exec(`
       CREATE INDEX IF NOT EXISTS idx_chat_sessions_project ON chat_sessions(project_id);
@@ -1711,6 +1716,9 @@ export interface ChatRunRow {
   skill_id: string | null;
   max_steps: number | null;
   temperature: number | null;
+  /** NEXT-6: worktree terisolasi milik run (`null` = working tree utama). */
+  worktree_path: string | null;
+  worktree_branch: string | null;
 }
 
 /** Konfigurasi run yang dipersist (BG-6). `undefined`/`null` = jangan menimpa nilai lama. */
@@ -1721,6 +1729,9 @@ export interface ChatRunConfigInput {
   skillId?: string | null;
   maxSteps?: number | null;
   temperature?: number | null;
+  /** NEXT-6: worktree terisolasi + branch-nya (dipakai resume & panel worktree). */
+  worktreePath?: string | null;
+  worktreeBranch?: string | null;
 }
 
 export async function upsertChatRun(input: {
@@ -1736,8 +1747,9 @@ export async function upsertChatRun(input: {
   const config = input.config ?? {};
   db.prepare(
     "INSERT INTO chat_runs (id, project_id, session_id, status, pending_changes, finished_at, " +
-      "provider_id, model, mode, skill_id, max_steps, temperature) " +
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, 'build'), ?, ?, ?) " +
+      "provider_id, model, mode, skill_id, max_steps, temperature, " +
+      "worktree_path, worktree_branch) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, 'build'), ?, ?, ?, ?, ?) " +
       "ON CONFLICT(id) DO UPDATE SET status = excluded.status, " +
       "pending_changes = excluded.pending_changes, finished_at = excluded.finished_at, " +
       "provider_id = COALESCE(excluded.provider_id, chat_runs.provider_id), " +
@@ -1745,7 +1757,9 @@ export async function upsertChatRun(input: {
       "mode = COALESCE(?, chat_runs.mode), " +
       "skill_id = COALESCE(excluded.skill_id, chat_runs.skill_id), " +
       "max_steps = COALESCE(excluded.max_steps, chat_runs.max_steps), " +
-      "temperature = COALESCE(excluded.temperature, chat_runs.temperature)",
+      "temperature = COALESCE(excluded.temperature, chat_runs.temperature), " +
+      "worktree_path = COALESCE(excluded.worktree_path, chat_runs.worktree_path), " +
+      "worktree_branch = COALESCE(excluded.worktree_branch, chat_runs.worktree_branch)",
   ).run(
     input.id,
     input.projectId,
@@ -1759,6 +1773,8 @@ export async function upsertChatRun(input: {
     config.skillId ?? null,
     config.maxSteps ?? null,
     config.temperature ?? null,
+    config.worktreePath ?? null,
+    config.worktreeBranch ?? null,
     // Parameter kedua untuk `mode` (dipakai ON CONFLICT: null = jangan timpa).
     config.mode ?? null,
   );
@@ -1793,6 +1809,40 @@ export async function listPendingChatRuns(): Promise<ChatRunRow[]> {
   );
 }
 
+/**
+ * NEXT-6: run yang punya worktree terisolasi. Dipakai panel worktree
+ * (`GET /api/projects/:id/worktrees`) dan cleanup worktree yatim saat start.
+ */
+export interface ChatRunWorktreeRow {
+  id: string;
+  project_id: string;
+  session_id: string;
+  status: string;
+  worktree_path: string;
+  worktree_branch: string | null;
+  created_at: string;
+  finished_at: string | null;
+}
+
+export async function listChatRunWorktrees(): Promise<ChatRunWorktreeRow[]> {
+  const db = await getDb();
+  return rows<ChatRunWorktreeRow>(
+    db
+      .prepare(
+        "SELECT id, project_id, session_id, status, worktree_path, worktree_branch, " +
+          "created_at, finished_at FROM chat_runs " +
+          "WHERE worktree_path IS NOT NULL AND worktree_path != '' ORDER BY created_at DESC",
+      )
+      .all(),
+  );
+}
+
+/** Path worktree yang masih dirujuk record run (jangan dibersihkan saat start). */
+export async function listChatRunWorktreePaths(): Promise<string[]> {
+  const list = await listChatRunWorktrees();
+  return [...new Set(list.map((row) => row.worktree_path).filter(Boolean))];
+}
+
 /** BG-6: run terputus yang journal-nya masih bisa dilanjutkan (per project). */
 export async function listResumableChatRuns(projectId: string): Promise<ChatRunRow[]> {
   const db = await getDb();
@@ -1818,7 +1868,9 @@ export async function deleteChatRun(id: string): Promise<void> {
  * Buang record review/interrupted lama milik project yang sudah tidak mungkin
  * dibuka UI (tab Review hanya menampilkan run terbaru). Tanpa ini, setelah run
  * terbaru di-Keep, record lama muncul kembali sebagai tab Review saat app
- * dibuka ulang. `status = 'resumable'` tidak disentuh (BG-6).
+ * dibuka ulang. `status = 'resumable'` tidak disentuh (BG-6), dan record yang
+ * masih memiliki worktree (NEXT-6) juga tidak — worktree-nya perlu tetap
+ * terdaftar supaya bisa di-merge dari panel Worktrees.
  */
 export async function pruneSupersededChatRuns(
   projectId: string,
@@ -1830,7 +1882,8 @@ export async function pruneSupersededChatRuns(
       db
         .prepare(
           "SELECT id FROM chat_runs WHERE project_id = ? AND id != ? " +
-            "AND status IN ('review','interrupted')",
+            "AND status IN ('review','interrupted') " +
+            "AND (worktree_path IS NULL OR worktree_path = '')",
         )
         .all(projectId, keepRunId ?? ""),
     );
