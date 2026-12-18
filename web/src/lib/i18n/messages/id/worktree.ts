@@ -19,6 +19,7 @@ export const worktree: MessageDict = {
   "worktree.files": "{count} file berubah",
   "worktree.dirty": "belum di-commit",
   "worktree.active": "run aktif",
+  "worktree.activeHint": "Hentikan run yang memakai worktree ini sebelum membuangnya.",
   "worktree.merged": "Selesai: {output}",
   "worktree.discarded": "Worktree dibuang ({branch}).",
   "worktree.error": "Gagal memproses worktree",

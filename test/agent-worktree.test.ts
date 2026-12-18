@@ -380,6 +380,60 @@ Deno.test("chat_runs: run tanpa worktree tetap tidak meninggalkan record", async
   }
 });
 
+Deno.test("worktree agent: buang worktree ditolak selama run masih memakainya", async () => {
+  const repo = await Deno.makeTempDir({ prefix: "agent-wt-live-" });
+  const live = join(worktree.agentWorktreeRoot(), "proj-live", "run-live");
+  const run = makeRun("proj-live", live);
+  run.worktreePath = live;
+  try {
+    setRun(run);
+    await rejects(() => worktree.discardAgentWorktree(repo, live), /run aktif|masih dipakai/i);
+    equal(await exists(live), false);
+  } finally {
+    deleteRun(run.id);
+    await Deno.remove(repo, { recursive: true });
+  }
+});
+
+Deno.test("chat_runs: dua run worktree paralel tetap punya record masing-masing", async () => {
+  const root = await Deno.makeTempDir({ prefix: "agent-wt-parallel-" });
+  try {
+    const project = await createProject({
+      id: crypto.randomUUID(),
+      name: "Agent Worktree Parallel",
+      workspacePath: root,
+    });
+    const first = makeRun(project.id, join(root, "wt-a"));
+    first.sessionId = "agent-worktree-par-a";
+    first.worktreePath = join(root, "wt-a");
+    first.worktreeBranch = "agent/local-par-a";
+    const second = makeRun(project.id, join(root, "wt-b"));
+    second.sessionId = "agent-worktree-par-b";
+    second.worktreePath = join(root, "wt-b");
+    second.worktreeBranch = "agent/local-par-b";
+
+    setRun(first);
+    await persistChatRun(first, "running");
+    setRun(second);
+    await persistChatRun(second, "running");
+
+    // Record run pertama tidak boleh dipangkas saat run kedua selesai: worktree-nya
+    // masih dirujuk record itu, kalau hilang cleanup yatim akan menghapusnya.
+    first.finishedAt = Date.now();
+    await persistChatRun(first, "review");
+    second.finishedAt = Date.now();
+    await persistChatRun(second, "review");
+
+    equal((await getChatRun(first.id))?.worktree_branch, "agent/local-par-a");
+    equal((await getChatRun(second.id))?.worktree_branch, "agent/local-par-b");
+
+    deleteRun(first.id);
+    deleteRun(second.id);
+  } finally {
+    await Deno.remove(root, { recursive: true });
+  }
+});
+
 Deno.test({
   name: "worktree agent: cleanup temp data dir",
   sanitizeResources: false,

@@ -231,7 +231,8 @@ export function WorktreePanel({ projectId }: { projectId: string | null }) {
                 variant="ghost"
                 className="h-7 gap-1 px-2 text-xs text-destructive"
                 onClick={() => void discard(worktree)}
-                disabled={busy !== null}
+                disabled={busy !== null || worktree.active}
+                title={worktree.active ? t("worktree.activeHint") : undefined}
               >
                 {discarding ? <Spinner /> : <Trash2 className="size-3" />}
                 {t("worktree.discard")}

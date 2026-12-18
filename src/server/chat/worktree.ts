@@ -161,10 +161,15 @@ async function worktreeStatus(path: string): Promise<WorktreeFileChange[]> {
   return files;
 }
 
-/** Worktree yang masih dipakai run hidup di memori proses ini. */
+/**
+ * Worktree yang masih dipakai **run berjalan** di proses ini. Run yang sudah
+ * selesai tapi menunggu review (`finishedAt` terisi) tidak lagi menulis ke
+ * worktree, jadi tidak dihitung aktif.
+ */
 function liveWorktreePaths(): Set<string> {
   const live = new Set<string>();
   for (const run of runs.values()) {
+    if (run.finishedAt !== undefined) continue;
     const path = run.worktreePath?.trim();
     if (path) live.add(resolve(path));
   }
@@ -351,6 +356,13 @@ export async function discardAgentWorktree(
   const dir = normalizeWorkspacePath(worktreePath);
   if (!isAgentWorktreePath(dir)) {
     throw new Error("Path bukan worktree agent (di luar app data dir aplikasi).");
+  }
+  // Build paralel: worktree yang masih dipakai run hidup tidak boleh dibuang —
+  // agent akan menulis ke folder yang sudah hilang.
+  if (liveWorktreePaths().has(resolve(dir))) {
+    throw new Error(
+      "Worktree masih dipakai run aktif. Hentikan run-nya dulu sebelum membuang worktree.",
+    );
   }
   const entries = await worktreeList(repo).catch(() => []);
   const entry = entries.find((item) => resolve(item.path) === resolve(dir));

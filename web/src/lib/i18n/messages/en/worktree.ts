@@ -20,6 +20,7 @@ export const worktree: MessageDict = {
   "worktree.files": "{count} changed files",
   "worktree.dirty": "uncommitted changes",
   "worktree.active": "run active",
+  "worktree.activeHint": "Stop the run that uses this worktree before discarding it.",
   "worktree.merged": "Done: {output}",
   "worktree.discarded": "Worktree discarded ({branch}).",
   "worktree.error": "Failed to process worktree",

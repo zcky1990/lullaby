@@ -286,6 +286,26 @@ Response chat: `done` | `approval_required` | `error` | `cancelled`.
   mencatat tombstone agent Cursor). UI: dialog "Kelola sesi" (`ChatSessionsManager`, dipasang dari
   `ChatBackgroundRunBanner` di footer composer chat).
 
+## Worktree agent (NEXT-6)
+
+Build paralel di git worktree terisolasi (_Dream Mode_). Implementasi
+`src/server/chat/worktree.ts` + `src/server/routes/worktrees.ts` (didaftarkan dari `main.ts`
+sebelum router inti), auth `app_token`. Detail: [features/agent-worktree.md](features/agent-worktree.md).
+
+| Method | Path                                          | Keterangan                                                     |
+| ------ | --------------------------------------------- | -------------------------------------------------------------- |
+| `GET`  | `/api/projects/:id/worktrees`                 | `{ workspace, worktrees: [{ path, branch, head, baseBranch, baseRef, commits, dirty, active, run }] }` |
+| `GET`  | `/api/projects/:id/worktrees/diff?path=`      | `{ worktree: { path, branch, baseBranch, baseRef, stat, diff, files, commits, truncated } }` |
+| `POST` | `/api/projects/:id/worktrees/merge`           | `{ path, mode?: "merge" \| "cherry-pick" }` → `{ ok, output, branch, mode, commit }` |
+| `POST` | `/api/projects/:id/worktrees/discard`         | `{ path }` → `{ ok, path, branch, branchDeleted }` (worktree remove + prune + hapus branch) |
+
+- Semua aksi git gagal (mis. konflik merge, path bukan worktree agent) dijawab
+  `400 { error }`; penghapusan hanya diizinkan untuk path di bawah
+  `{appDataDir}/agent-worktrees` dan ditolak bila worktree masih dipakai run aktif.
+- `POST /api/projects/:id/chat` menerima field opsional `isolatedWorktree: true` (hanya berlaku
+  untuk mode `build`): run dibuat di branch + worktree sementara, lalu `worktree_path` /
+  `worktree_branch` disimpan di `chat_runs`.
+
 ## Tray (menu native)
 
 Didaftarkan dari `main.ts` sebelum router inti (`src/server/routes/tray-workflows.ts`), auth `app_token`.

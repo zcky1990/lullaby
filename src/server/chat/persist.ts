@@ -186,7 +186,10 @@ export async function persistChatRun(
       finishedAt: status === "running" ? null : sqliteFromMs(run.finishedAt ?? Date.now()),
       config: runConfigForPersistence(run),
     });
-    if (status !== "running") {
+    // NEXT-6: run ber-worktree tidak memangkas record run lain. Dua Build paralel
+    // masing-masing punya worktree yang harus tetap dirujuk `chat_runs` supaya
+    // cleanup yatim (saat start) tidak menghapus pekerjaan yang belum di-merge.
+    if (status !== "running" && !run.worktreePath) {
       await pruneSupersededChatRuns(run.projectId, run.id);
     }
   } catch (error) {
