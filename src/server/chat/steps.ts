@@ -81,6 +81,15 @@ export function describeToolCall(call: ToolCall): string {
       const submit = args.submit !== false;
       return submit ? "Menjalankan perintah di terminal" : "Mengetik ke terminal";
     }
+    case "run_terminal_command": {
+      // Isi perintah tidak ditampilkan di judul langkah (bisa memuat token);
+      // detail terpotong tetap terlihat di panel langkah bila perlu.
+      const command = typeof args.command === "string"
+        ? args.command.replace(/\s+/g, " ").trim()
+        : "";
+      if (!command) return "Menjalankan perintah di isolate terminal";
+      return `Isolate: ${command.length > 48 ? `${command.slice(0, 48)}…` : command}`;
+    }
     case "use_skill":
       return typeof args.name === "string" ? `Memuat skill ${args.name}` : "Memuat skill";
     case "list_mcp_tools":

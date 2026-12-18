@@ -26,6 +26,8 @@ import type { ChatStepEvent, ChatTurn, Run, ToolCall } from "./types.ts";
 export const NON_IDEMPOTENT_TOOLS = new Set([
   // `write_terminal` bisa berisi `git commit`, `npm install`, `rm -rf`, ...
   "write_terminal",
+  // LOCAL-9E4116: perintah shell di isolate tidak boleh diulang otomatis.
+  "run_terminal_command",
   "terminal",
   // Ticket & integrasi: menjalankan dua kali = tiket/issue duplikat.
   "create_ticket",

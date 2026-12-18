@@ -31,7 +31,14 @@ const {
   validateDependencies,
   validateParentLink,
 } = await import("../src/tickets/graph.ts");
-const { parseBreakdownTickets } = await import("../src/tickets/breakdown.ts");
+const {
+  breakdownTicketsFromDocument,
+  EMPTY_BREAKDOWN_ERROR,
+  parseBreakdownTickets,
+  sanitizeBreakdownBatch,
+  UNREADABLE_BREAKDOWN_ERROR,
+} = await import("../src/tickets/breakdown.ts");
+type LlmProviderRow = import("../src/db/db.ts").LlmProviderRow;
 const { executeTool, TICKET_TOOL, toolsFor } = await import("../src/server/chat/tools.ts");
 const { matchTicketGraphRoute } = await import("../src/server/routes/ticket-graph.ts");
 
@@ -368,6 +375,299 @@ Deno.test("tiket lokal baru menyimpan depends_on default '[]'", async () => {
   const ticket = await createLocalTicket(project.id, { title: "Polos" });
   deepEqual(parseDependsOn(ticket.depends_on), []);
   equal(ticket.parent_id, null);
+});
+
+/**
+ * Regresi: "Model tidak mengembalikan daftar tiket JSON yang bisa dibaca."
+ * Parser harus menerima bentuk JSON yang lazim dipakai model (bersarang,
+ * terpotong, per baris, dibungkus prosa) tanpa membuang seluruh breakdown.
+ */
+Deno.test("breakdown PRD: parser toleran terhadap bentuk JSON yang tidak rapi", () => {
+  // 1. Bentuk bersarang: epic → stories → tasks (parentRef diturunkan otomatis)
+  const nested = JSON.stringify({
+    epics: [{
+      ref: "E1",
+      title: "Epic checkout",
+      type: "epic",
+      stories: [
+        {
+          ref: "S1",
+          title: "Story skema",
+          tasks: [{ ref: "T1", title: "Task migrasi", status: "in_progress" }],
+        },
+      ],
+    }],
+    risks: [{ title: "Bukan tiket, harus diabaikan", description: "x" }],
+  });
+  const nestedItems = parseBreakdownTickets(nested);
+  equal(nestedItems.length, 3);
+  equal(nestedItems[0].parentRef, null);
+  equal(nestedItems[0].type, "Story", "epic dinormalkan ke Story");
+  equal(nestedItems[1].parentRef, "E1");
+  equal(nestedItems[2].parentRef, "S1");
+  equal(nestedItems[2].status, "In Progress", "status snake_case dikenali");
+  ok(!nestedItems.some((item) => item.title.includes("Bukan tiket")));
+
+  // 2. Output terpotong (`finish_reason: length`): tiket yang utuh tetap dipakai
+  const truncated = '{"tickets":[{"ref":"E1","title":"Epic A","description":"isi"},' +
+    '{"ref":"T1","title":"Task B","parentRef":"E1","description":"terpotong di teng';
+  const truncatedItems = parseBreakdownTickets(truncated);
+  equal(truncatedItems.length, 1);
+  equal(truncatedItems[0].ref, "E1");
+
+  // 3. JSON per baris (JSONL) tanpa pembungkus
+  const jsonl = [
+    '{"ref":"A1","title":"Tiket A","type":"Bug","priority":"urgent"}',
+    '{"ref":"A2","title":"Tiket B","dependsOn":["A1"]}',
+  ].join("\n");
+  const jsonlItems = parseBreakdownTickets(jsonl);
+  equal(jsonlItems.length, 2);
+  equal(jsonlItems[0].type, "Bug");
+  equal(jsonlItems[0].priority, "Urgent");
+  deepEqual(jsonlItems[1].dependsOnRefs, ["A1"]);
+
+  // 4. Prosa tanpa JSON → kosong (bukan crash), dan pagar markdown tetap dibuang
+  equal(parseBreakdownTickets("Maaf, saya tidak bisa membantu.").length, 0);
+  equal(parseBreakdownTickets("").length, 0);
+  equal(
+    parseBreakdownTickets('```json\n[{"title":"Sendirian"}]\n```').length,
+    1,
+  );
+});
+
+Deno.test("breakdown PRD: sanitize memperbaiki relasi rusak sebelum validasi", () => {
+  const items = sanitizeBreakdownBatch([
+    { ref: "E1", title: "Epic" },
+    { ref: "S1", title: "Story", parentRef: "E1", dependsOnRefs: ["E1", "HILANG", "S1"] },
+    // parentRef tak dikenal + ref duplikat
+    { ref: "S1", title: "Story duplikat", parentRef: "TIDAK-ADA" },
+    // rantai terlalu dalam (level 4) → ditempel ke kakek supaya jadi level 3
+    { ref: "T1", title: "Task", parentRef: "S1" },
+    { ref: "T2", title: "Task dalam", parentRef: "T1" },
+    // siklus dependensi → edge yang membentuk siklus dibuang
+    { ref: "D1", title: "Dep 1", dependsOnRefs: ["D2"] },
+    { ref: "D2", title: "Dep 2", dependsOnRefs: ["D1"] },
+    // siklus parent → dilepas
+    { ref: "P1", title: "Parent 1", parentRef: "P2" },
+    { ref: "P2", title: "Parent 2", parentRef: "P1" },
+  ]);
+
+  const byRef = new Map(items.map((item) => [item.ref, item]));
+  equal(byRef.get("S1")?.title, "Story", "ref duplikat dibuat unik");
+  ok(byRef.has("S1-2"), "ref duplikat diberi suffix");
+  deepEqual(byRef.get("S1")?.dependsOnRefs, ["E1"], "dependensi asing/self dibuang");
+  equal(byRef.get("S1-2")?.parentRef, null, "parent tak dikenal dilepas");
+  equal(byRef.get("T2")?.parentRef, "S1", "rantai level 4 dinaikkan ke level 3");
+  const depEdges = [...byRef.values()].filter((item) => String(item.ref ?? "").startsWith("D"));
+  equal(
+    depEdges.reduce((total, item) => total + (item.dependsOnRefs ?? []).length, 0),
+    1,
+    "satu edge siklus dibuang, sisanya tetap ada",
+  );
+  equal(byRef.get("P1")?.parentRef, null, "satu sisi siklus parent dilepas");
+  equal(byRef.get("P2")?.parentRef, "P1", "relasi yang tersisa tetap sah");
+  equal(validateBreakdownBatch(items).ok, true, "hasil sanitize lolos validasi ketat");
+});
+
+type StubResponse = { status?: number; body: unknown };
+
+/**
+ * Stub provider LLM. `port: 0` bisa gagal (`AddrInUse`) di sebagian mesin,
+ * jadi port diacak lalu di-retry — pola yang sama dengan `test/integrations.test.ts`.
+ */
+function startStubLlm(
+  handler: (body: Record<string, unknown>, call: number) => StubResponse,
+): { port: Promise<number>; shutdown: () => Promise<void>; calls: Record<string, unknown>[] } {
+  const calls: Record<string, unknown>[] = [];
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const port = 20000 + Math.floor(Math.random() * 20000);
+    let resolvePort!: (bound: number) => void;
+    const portPromise = new Promise<number>((resolve) => (resolvePort = resolve));
+    try {
+      const server = Deno.serve(
+        { port, hostname: "127.0.0.1", onListen: ({ port: bound }) => resolvePort(bound) },
+        async (req) => {
+          const body = (await req.json()) as Record<string, unknown>;
+          calls.push(body);
+          const result = handler(body, calls.length);
+          return new Response(JSON.stringify(result.body), {
+            status: result.status ?? 200,
+            headers: { "content-type": "application/json" },
+          });
+        },
+      );
+      return { port: portPromise, shutdown: () => server.shutdown(), calls };
+    } catch (error) {
+      lastError = error;
+      if (!/Address already in use|AddrInUse/.test(String(error))) throw error;
+    }
+  }
+  throw lastError instanceof Error
+    ? lastError
+    : new Error("Tidak ada port lokal yang bebas untuk test.");
+}
+
+async function withStubLlm(
+  handler: (body: Record<string, unknown>, call: number) => StubResponse,
+  run: (baseUrl: string, calls: Record<string, unknown>[]) => Promise<void>,
+): Promise<void> {
+  const stub = startStubLlm(handler);
+  try {
+    await run(`http://127.0.0.1:${await stub.port}/v1`, stub.calls);
+  } finally {
+    await stub.shutdown();
+  }
+}
+
+function stubProvider(baseUrl: string): LlmProviderRow {
+  return {
+    id: "stub-provider",
+    name: "Stub",
+    provider: "openai",
+    base_url: baseUrl,
+    api_key: "stub-key",
+    model: "stub-model",
+  } as unknown as LlmProviderRow;
+}
+
+function chatCompletion(content: string, finishReason = "stop") {
+  return {
+    choices: [{ finish_reason: finishReason, message: { content } }],
+    usage: { prompt_tokens: 10, completion_tokens: 10, total_tokens: 20 },
+  };
+}
+
+/** Regresi utama: balasan pertama prosa → satu giliran perbaikan → tiket dibuat. */
+Deno.test({
+  name: "breakdown PRD: kirim ulang ke model saat balasan tidak bisa dibaca",
+  sanitizeResources: false,
+  sanitizeOps: false,
+  fn: async () => {
+    const stubProject = await createProject({ id: crypto.randomUUID(), name: "Breakdown Retry" });
+    await withStubLlm(
+      (_body, call) => ({
+        body: call === 1
+          ? chatCompletion("Berikut beberapa saran perbaikan untuk PRD Anda...")
+          : chatCompletion(
+            JSON.stringify({
+              tickets: [
+                { ref: "E1", title: "Epic checkout", type: "Story", priority: "High" },
+                {
+                  ref: "T1",
+                  title: "Task migrasi",
+                  parentRef: "E1",
+                  dependsOnRefs: ["E1"],
+                  status: "To Do",
+                },
+              ],
+            }),
+          ),
+      }),
+      async (baseUrl, calls) => {
+        const result = await breakdownTicketsFromDocument({
+          projectId: stubProject.id,
+          provider: stubProvider(baseUrl),
+          title: "PRD Checkout",
+          content: "# PRD\n\nTujuan: mempercepat checkout.",
+        });
+        equal(result.ok, true, result.message);
+        equal(result.tickets.length, 2);
+        equal(calls.length, 2, "satu panggilan awal + satu giliran perbaikan");
+        deepEqual(
+          (calls[0].response_format as { type?: string })?.type,
+          "json_object",
+          "percobaan pertama minta mode JSON",
+        );
+        const messages = calls[1].messages as Array<{ role: string; content: string }>;
+        ok(messages.some((turn) => turn.role === "assistant"), "balasan sebelumnya dikirim balik");
+        ok(
+          messages[messages.length - 1].content.includes('{"tickets":[...]}'),
+          "instruksi perbaikan menyebut skema",
+        );
+      },
+    );
+
+    const rows = await listLocalTickets(stubProject.id);
+    equal(rows.length, 2);
+    const epic = rows.find((row) => row.title === "Epic checkout")!;
+    const task = rows.find((row) => row.title === "Task migrasi")!;
+    equal(task.parent_id, epic.id);
+    deepEqual(parseDependsOn(task.depends_on), [epic.id]);
+  },
+});
+
+/** Provider yang menolak `response_format` (HTTP 400) harus diulang tanpa field itu. */
+Deno.test({
+  name: "breakdown PRD: provider menolak response_format → ulangi tanpa jsonMode",
+  sanitizeResources: false,
+  sanitizeOps: false,
+  fn: async () => {
+    const stubProject = await createProject({ id: crypto.randomUUID(), name: "Breakdown NoJson" });
+    await withStubLlm(
+      (body) =>
+        body.response_format
+          ? { status: 400, body: { error: { message: "Unsupported parameter: response_format" } } }
+          : {
+            body: chatCompletion(
+              '```json\n{"tickets":[{"ref":"E1","title":"Epic saja"}]}\n```',
+            ),
+          },
+      async (baseUrl, calls) => {
+        const result = await breakdownTicketsFromDocument({
+          projectId: stubProject.id,
+          provider: stubProvider(baseUrl),
+          title: "PRD",
+          content: "# PRD",
+        });
+        equal(result.ok, true, result.message);
+        equal(result.tickets.length, 1);
+        equal(calls.length, 2);
+        ok(calls[0].response_format, "percobaan pertama pakai response_format");
+        equal(calls[1].response_format, undefined, "percobaan kedua tanpa response_format");
+      },
+    );
+  },
+});
+
+/** Balasan kosong / prosa terus-menerus → pesan error jelas, tanpa tiket setengah jadi. */
+Deno.test({
+  name: "breakdown PRD: gagal total tetap memberi alasan + cuplikan balasan",
+  sanitizeResources: false,
+  sanitizeOps: false,
+  fn: async () => {
+    const stubProject = await createProject({ id: crypto.randomUUID(), name: "Breakdown Gagal" });
+    await withStubLlm(
+      (_body, call) => ({ body: chatCompletion(call === 1 ? "" : "Maaf, bukan JSON.") }),
+      async (baseUrl, calls) => {
+        const empty = await breakdownTicketsFromDocument({
+          projectId: stubProject.id,
+          provider: stubProvider(baseUrl),
+          title: "PRD",
+          content: "# PRD",
+        });
+        equal(empty.ok, false);
+        ok(empty.error?.includes(UNREADABLE_BREAKDOWN_ERROR), empty.error);
+        ok(empty.error?.includes("Maaf, bukan JSON."), "cuplikan balasan disertakan");
+        equal(calls.length, 2, "tetap dibatasi dua panggilan");
+        equal((await listLocalTickets(stubProject.id)).length, 0);
+      },
+    );
+
+    await withStubLlm(
+      () => ({ body: chatCompletion("") }),
+      async (baseUrl) => {
+        const result = await breakdownTicketsFromDocument({
+          projectId: stubProject.id,
+          provider: stubProvider(baseUrl),
+          title: "PRD",
+          content: "# PRD",
+        });
+        equal(result.ok, false);
+        ok(result.error?.includes(EMPTY_BREAKDOWN_ERROR), result.error);
+      },
+    );
+  },
 });
 
 Deno.test({

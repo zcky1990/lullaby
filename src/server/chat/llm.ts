@@ -10,6 +10,13 @@ export interface CompleteOptions {
   model?: string;
   temperature?: number;
   maxTokens?: number;
+  /**
+   * Minta provider OpenAI-compatible membalas JSON valid
+   * (`response_format: { type: "json_object" }`). Provider yang menolak field
+   * ini mengembalikan HTTP 400 — pemanggil wajib menyiapkan fallback tanpa
+   * `jsonMode` (lihat `breakdown.ts`). Anthropic mengabaikannya.
+   */
+  jsonMode?: boolean;
 }
 
 export interface CompleteResult {
@@ -20,6 +27,13 @@ export interface CompleteResult {
    * `undefined` bila provider tidak mengirim objek `usage`.
    */
   usage?: LlmUsage;
+  /**
+   * Alasan model berhenti (`length`/`max_tokens` = jawaban terpotong). Dipakai
+   * pemanggil yang butuh JSON utuh (breakdown PRD) untuk memutuskan retry.
+   */
+  finishReason?: string;
+  /** Teks penalaran model reasoning (`reasoning_content` / blok `thinking`). */
+  reasoning?: string;
 }
 
 function asCompleteOptions(
@@ -92,6 +106,7 @@ function openAiPayload(
   temperature?: number,
   maxTokens?: number,
   stream = false,
+  jsonMode = false,
 ): Record<string, unknown> {
   const body: Record<string, unknown> = {
     model: provider.model ?? "",
@@ -100,6 +115,7 @@ function openAiPayload(
   if (temperature !== undefined) body.temperature = temperature;
   if (maxTokens !== undefined) body.max_tokens = maxTokens;
   if (stream) body.stream = true;
+  if (jsonMode) body.response_format = { type: "json_object" };
   if (tools.length) {
     body.tools = tools.map((tool) => ({
       type: "function",
@@ -117,10 +133,11 @@ async function completeOpenAi(
   temperature?: number,
   maxTokens?: number,
   signal?: AbortSignal,
+  jsonMode = false,
 ): Promise<CompleteResult> {
   const base = (provider.base_url ?? "").replace(/\/+$/, "");
   if (!base) throw new Error("baseUrl provider LLM belum diisi.");
-  const body = openAiPayload(provider, turns, tools, temperature, maxTokens);
+  const body = openAiPayload(provider, turns, tools, temperature, maxTokens, false, jsonMode);
   const res = await request(`${base}/chat/completions`, {
     method: "POST",
     headers: {
@@ -133,8 +150,11 @@ async function completeOpenAi(
   if (!res.ok) throw new Error(`LLM HTTP ${res.status}: ${res.text.slice(0, 300)}`);
   const json = JSON.parse(res.text || "{}") as {
     choices?: Array<{
+      finish_reason?: string | null;
       message?: {
         content?: string | null;
+        reasoning_content?: string | null;
+        reasoning?: string | null;
         tool_calls?: Array<{
           id?: string;
           function?: { name?: string; arguments?: string };
@@ -143,7 +163,8 @@ async function completeOpenAi(
     }>;
     usage?: unknown;
   };
-  const message = json.choices?.[0]?.message;
+  const choice = json.choices?.[0];
+  const message = choice?.message;
   const toolCalls = (message?.tool_calls ?? []).map((call, index) => ({
     id: call.id ?? `call_${index}`,
     name: call.function?.name ?? "",
@@ -152,7 +173,24 @@ async function completeOpenAi(
   // NEXT-4: `usage` (prompt/completion/cached tokens) ikut dikembalikan supaya
   // bisa disimpan ke SQLite + dihitung estimasi biayanya.
   const usage = json.usage ? normalizeUsage(json.usage, "openai") : undefined;
-  return { text: message?.content ?? "", toolCalls, ...(usage ? { usage } : {}) };
+  // Model reasoning (DeepSeek-R1, o-series via gateway) menaruh penalaran di
+  // field terpisah dan kadang mengosongkan `content`; keduanya dikembalikan
+  // supaya pemanggil yang butuh JSON tetap bisa menyelamatkan jawaban.
+  const reasoning = typeof message?.reasoning_content === "string"
+    ? message.reasoning_content
+    : typeof message?.reasoning === "string"
+    ? message.reasoning
+    : "";
+  const finishReason = typeof choice?.finish_reason === "string" && choice.finish_reason
+    ? choice.finish_reason
+    : undefined;
+  return {
+    text: message?.content ?? "",
+    toolCalls,
+    ...(finishReason ? { finishReason } : {}),
+    ...(reasoning ? { reasoning } : {}),
+    ...(usage ? { usage } : {}),
+  };
 }
 
 function anthropicPayload(
@@ -262,13 +300,23 @@ async function completeAnthropic(
   }, 300_000);
   if (!res.ok) throw new Error(`LLM HTTP ${res.status}: ${res.text.slice(0, 300)}`);
   const json = JSON.parse(res.text || "{}") as {
-    content?: Array<{ type?: string; text?: string; id?: string; name?: string; input?: unknown }>;
+    stop_reason?: string | null;
+    content?: Array<{
+      type?: string;
+      text?: string;
+      thinking?: string;
+      id?: string;
+      name?: string;
+      input?: unknown;
+    }>;
     usage?: unknown;
   };
   let text = "";
+  let reasoning = "";
   const toolCalls: ToolCall[] = [];
   for (const block of json.content ?? []) {
     if (block.type === "text" && block.text) text += block.text;
+    if (block.type === "thinking" && block.thinking) reasoning += block.thinking;
     if (block.type === "tool_use") {
       toolCalls.push({
         id: block.id ?? `call_${toolCalls.length}`,
@@ -280,7 +328,16 @@ async function completeAnthropic(
   // Anthropic: `input_tokens` + `cache_read_input_tokens` + `cache_creation_input_tokens`
   // dinormalkan di `normalizeUsage` supaya konteks & biaya tetap utuh.
   const usage = json.usage ? normalizeUsage(json.usage, "anthropic") : undefined;
-  return { text, toolCalls, ...(usage ? { usage } : {}) };
+  const finishReason = typeof json.stop_reason === "string" && json.stop_reason
+    ? json.stop_reason
+    : undefined;
+  return {
+    text,
+    toolCalls,
+    ...(finishReason ? { finishReason } : {}),
+    ...(reasoning ? { reasoning } : {}),
+    ...(usage ? { usage } : {}),
+  };
 }
 
 export function complete(
@@ -298,7 +355,15 @@ export function complete(
   }
   return type === "anthropic"
     ? completeAnthropic(provider, turns, tools, temperature, maxTokens, options.signal)
-    : completeOpenAi(provider, turns, tools, temperature, maxTokens, options.signal);
+    : completeOpenAi(
+      provider,
+      turns,
+      tools,
+      temperature,
+      maxTokens,
+      options.signal,
+      options.jsonMode,
+    );
 }
 
 export const VARIANT_TEMPERATURE: Record<string, number | undefined> = {

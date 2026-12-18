@@ -35,7 +35,12 @@ import {
   LIST_MCP_TOOLS_NAME,
   listMcpToolsForChat,
 } from "./mcp-tools.ts";
-import { listTerminalsTool, readTerminalTool, writeTerminalTool } from "./terminal-tools.ts";
+import {
+  listTerminalsTool,
+  readTerminalTool,
+  runTerminalCommandTool,
+  writeTerminalTool,
+} from "./terminal-tools.ts";
 import {
   deleteTicketTool,
   getTicketTool,
@@ -198,6 +203,12 @@ export const CHAT_TOOL_CATALOG: ChatToolCatalogEntry[] = [
     name: "write_terminal",
     description: "Type into a live terminal session, optionally pressing Enter (submit).",
     requiresApproval: true,
+  },
+  {
+    name: "run_terminal_command",
+    description:
+      "Run a shell command in this chat session's own terminal isolate (no user terminal needed).",
+    requiresApproval: false,
   },
   {
     name: "use_skill",
@@ -638,6 +649,33 @@ const TERMINAL_WRITE_TOOLS: ToolDef[] = [
       required: ["input"],
     },
   },
+  {
+    name: "run_terminal_command",
+    description:
+      "Run a shell command in this chat session's own terminal isolate and get its output back " +
+      "in the same turn (exit code, stdout/stderr, duration). Does NOT use the user's terminal " +
+      "session: the isolate is provisioned for this chat session and torn down with it. The " +
+      "first call asks the user for terminal access unless a decision for this session already " +
+      "exists; a not-allow decision refuses the command and tells you why. Commands run " +
+      "non-interactively (stdin is closed) with a timeout.",
+    parameters: {
+      type: "object",
+      properties: {
+        command: {
+          type: "string",
+          description:
+            'Shell command to run in the isolate, e.g. "npm test" or "deno task verify".',
+        },
+        timeoutMs: {
+          type: "number",
+          description:
+            "Optional timeout in milliseconds (default 120000, max 600000). On timeout the " +
+            "command is killed and partial output is returned.",
+        },
+      },
+      required: ["command"],
+    },
+  },
 ];
 
 const USE_SKILL_TOOL: ToolDef = {
@@ -692,7 +730,7 @@ const SPAWN_AGENT_TOOL: ToolDef = {
 };
 
 const TERMINAL_TOOL_NAMES: ReadonlySet<string> = new Set(
-  ["list_terminals", "read_terminal", "write_terminal"],
+  ["list_terminals", "read_terminal", "write_terminal", "run_terminal_command"],
 );
 
 const TICKET_STATUSES = ["Backlog", "To Do", "In Progress", "Test", "Done"] as const;
@@ -822,6 +860,7 @@ export async function executeTool(run: Run, call: ToolCall): Promise<string> {
   if (TERMINAL_TOOL_NAMES.has(call.name)) {
     if (call.name === "list_terminals") return await listTerminalsTool(run.workspace);
     if (call.name === "read_terminal") return await readTerminalTool(run.workspace, args);
+    if (call.name === "run_terminal_command") return await runTerminalCommandTool(run, args);
     return await writeTerminalTool(run.workspace, args);
   }
 

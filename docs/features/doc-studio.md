@@ -40,6 +40,30 @@ disimpan sebagai file `.md` di *document workspace* project, sehingga langsung m
   `POST /api/projects/:id/ticket-breakdown` (`src/tickets/breakdown.ts`, satu batch
   epic/story/task + dependency).
 
+### Ketahanan breakdown (perbaikan "Model tidak mengembalikan daftar tiket JSON yang bisa dibaca")
+
+Jawaban model yang tidak rapi tidak lagi menggagalkan breakdown:
+
+1. **Mode JSON** — panggilan breakdown memakai `response_format: { type: "json_object" }` untuk
+   provider OpenAI-compatible; bila provider menolak (`400`/`response_format`), panggilan diulang
+   tanpa field itu (`completeBreakdownJson`).
+2. **Parser toleran** (`parseBreakdownTickets`) — menerima pagar markdown, prosa pembuka/penutup,
+   `tickets`/`items`/`issues`/`epics`/`tasks` atau array objek mana pun yang masuk akal, JSON per
+   baris (JSONL), bentuk bersarang (`epics → stories → tasks` ditautkan otomatis ke `parentRef`),
+   dan **JSON terpotong** (`finish_reason: length`) dengan menutup kontainer yang masih terbuka.
+   `status`/`type` longgar (`in_progress` → `In Progress`, `epic` → `Story`).
+3. **Sanitizer** (`sanitizeBreakdownBatch`) — ref duplikat dibuat unik, `parentRef` asing/siklik
+   dilepas, rantai level ≥ 4 dinaikkan ke level 3, edge `dependsOnRefs` yang membentuk siklus
+   dibuang. `validateBreakdownBatch` tetap penjaga terakhir sebelum DB ditulis.
+4. **Satu giliran perbaikan** — bila parse/validasi tetap gagal, balasan sebelumnya dikirim balik
+   sebagai giliran `assistant` + instruksi "hanya JSON" (menyebut batas output bila terpotong),
+   maksimal `BREAKDOWN_MAX_ATTEMPTS = 2` panggilan LLM. Kegagalan akhir menyertakan cuplikan
+   balasan model + membedakan balasan kosong (`EMPTY_BREAKDOWN_ERROR`) dari JSON tak terbaca.
+
+`complete()` (`src/server/chat/llm.ts`) kini mengembalikan `finishReason` dan `reasoning` (teks
+`reasoning_content`/blok `thinking`), dipakai untuk mendeteksi output terpotong dan menyelamatkan
+JSON dari model reasoning.
+
 ## Tipe dokumen bawaan
 
 | Id | Label | Outline (ringkas) |

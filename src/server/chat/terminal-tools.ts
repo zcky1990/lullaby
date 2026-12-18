@@ -9,6 +9,14 @@
  * - `write_terminal`  → kirim perintah (approval-gated, seperti tool tulis lain).
  */
 import {
+  createChatTerminalCommand,
+  finishChatTerminalCommand,
+  getChatTerminalAccess,
+  normalizeTerminalAccessDecision,
+  setChatTerminalAccess,
+} from "../../db/chat-terminal.ts";
+import { publish } from "../bus.ts";
+import {
   getTerminalSession,
   latestTerminalSession,
   listTerminalSessions,
@@ -19,6 +27,20 @@ import {
   waitForTerminalIdle,
   writeTerminalInput,
 } from "../terminal-sessions.ts";
+import { ensureTerminalAccess } from "./terminal-access.ts";
+import {
+  clampCommandTimeout,
+  DEFAULT_COMMAND_TIMEOUT_MS,
+  ensureChatIsolate,
+  MAX_COMMAND_OUTPUT_CHARS,
+  runCommandInIsolate,
+} from "./terminal-isolate.ts";
+import type { Run } from "./types.ts";
+
+/** Cap output yang dikirim balik ke model per field (record DB tetap lebih panjang). */
+const MAX_MODEL_STDOUT_CHARS = 8_000;
+const MAX_MODEL_STDERR_CHARS = 4_000;
+const MAX_MODEL_OUTPUT_CHARS = 12_000;
 
 const MAX_OUTPUT_CHARS = 20_000;
 const MAX_INPUT_CHARS = 4_000;
@@ -162,3 +184,151 @@ export async function writeTerminalTool(
     2,
   );
 }
+
+function tailForModel(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const dropped = text.length - max;
+  return `… (dipotong: ${dropped} karakter awal dibuang)\n${text.slice(dropped)}`;
+}
+
+function commandHint(status: string): string {
+  switch (status) {
+    case "done":
+      return "Perintah sukses (exit code 0). Lanjutkan langkah berikutnya (perintah lain atau edit kode).";
+    case "failed":
+      return "Exit code bukan 0 — baca stdout/stderr, perbaiki, lalu jalankan lagi bila perlu.";
+    case "timeout":
+      return "Perintah dihentikan karena timeout. Naikkan timeoutMs (maks 600000) atau pecah jadi langkah lebih kecil.";
+    case "canceled":
+      return "Chat dihentikan saat perintah berjalan.";
+    default:
+      return "Perintah gagal dijalankan di isolate; baca field error.";
+  }
+}
+
+/**
+ * LOCAL-9E4116: `run_terminal_command` — AI meminta eksekusi perintah di
+ * isolate terminal milik sesi chat ini (bukan terminal pengguna).
+ *
+ * Alur:
+ * 1. gate izin (`terminal-access.ts`): keputusan tersimpan → prompt izin →
+ *    tolak. Penolakan tidak pernah mengeksekusi apa pun.
+ * 2. isolate sesi diambil/dibuat (`terminal-isolate.ts`); isolate yang sudah
+ *    terminated otomatis dibuat ulang.
+ * 3. perintah dijalankan dengan timeout + streaming (`chat.terminal.output`),
+ *    lalu exit code/stdout/stderr/durasi dicatat di `chat_terminal_commands`.
+ */
+export async function runTerminalCommandTool(
+  run: Run,
+  args: Record<string, unknown>,
+): Promise<string> {
+  const workspace = run.workspace;
+  if (!workspace) return "Error: workspace belum diatur untuk project ini.";
+  const sessionId = (run.sessionId ?? "").trim();
+  if (!sessionId) {
+    return "Error: isolate terminal terikat ke sesi chat, tetapi run ini tidak punya sessionId.";
+  }
+  const command = typeof args.command === "string" ? args.command.trim() : "";
+  if (!command) return "Error: perintah (`command`) wajib diisi.";
+
+  const gate = await ensureTerminalAccess({
+    sessionId,
+    label: `Menjalankan perintah di isolate terminal: ${command.slice(0, 120)}`,
+    read: async (id) => {
+      const row = await getChatTerminalAccess(id);
+      return row ? normalizeTerminalAccessDecision(row.decision) : null;
+    },
+    write: async (id, decision, reason) => {
+      await setChatTerminalAccess(id, decision, { actor: "user", reason });
+    },
+    prompt: run.requestTerminalAccess ?? null,
+  });
+
+  const { isolate, recreated } = ensureChatIsolate({
+    sessionId,
+    projectId: run.projectId,
+    workspace,
+  });
+
+  if (!gate.allowed) {
+    // Penolakan ikut dicatat supaya jejaknya bisa diinspeksi ("kenapa tidak jalan").
+    const rejected = await createChatTerminalCommand({
+      sessionId,
+      projectId: run.projectId,
+      isolateId: isolate.id,
+      command,
+      cwd: workspace,
+      status: "rejected",
+      output: gate.message,
+      error: gate.message,
+    });
+    return `Error: ${gate.message} (akses terminal sesi ini: ${
+      gate.decision ?? "belum ditentukan"
+    }; isolate ${isolate.id}${recreated ? " (dibuat ulang)" : ""}; catatan ${rejected.id})`;
+  }
+
+  const timeoutMs = clampCommandTimeout(args.timeoutMs);
+  const record = await createChatTerminalCommand({
+    sessionId,
+    projectId: run.projectId,
+    isolateId: isolate.id,
+    command,
+    cwd: workspace,
+  });
+
+  const result = await runCommandInIsolate(isolate, {
+    command,
+    timeoutMs,
+    maxOutputChars: MAX_COMMAND_OUTPUT_CHARS,
+    signal: run.abort?.signal,
+    onOutput: (chunk) => {
+      publish({
+        type: "chat.terminal.output",
+        payload: {
+          sessionId,
+          isolateId: isolate.id,
+          commandId: record.id,
+          stream: chunk.stream,
+          text: chunk.text,
+        },
+      });
+    },
+  });
+
+  await finishChatTerminalCommand(record.id, {
+    status: result.status,
+    exitCode: result.exitCode,
+    durationMs: result.durationMs,
+    stdout: result.stdout,
+    stderr: result.stderr,
+    output: result.output,
+    error: result.error ?? null,
+    truncated: result.truncated,
+  });
+
+  return JSON.stringify(
+    {
+      command: result.command,
+      cwd: result.cwd,
+      isolate: result.isolateId,
+      session: sessionId,
+      access: gate.decision,
+      status: result.status,
+      exitCode: result.exitCode,
+      durationMs: result.durationMs,
+      timedOut: result.timedOut,
+      truncated: result.truncated,
+      stdout: tailForModel(result.stdout, MAX_MODEL_STDOUT_CHARS),
+      stderr: tailForModel(result.stderr, MAX_MODEL_STDERR_CHARS),
+      output: tailForModel(result.output, MAX_MODEL_OUTPUT_CHARS),
+      ...(result.error ? { error: result.error } : {}),
+      recordId: record.id,
+      hint: commandHint(result.status),
+    },
+    null,
+    2,
+  );
+}
+
+/** Timeout default tool (diekspor untuk test/dokumentasi). */
+export const RUN_TERMINAL_COMMAND_DEFAULT_TIMEOUT_MS = DEFAULT_COMMAND_TIMEOUT_MS;

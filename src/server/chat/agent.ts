@@ -43,6 +43,7 @@ import { addAutoApprovedTool, type ChatToolsSettings, readChatToolsSettings } fr
 import { scheduleSkillLearn } from "./skill-learn.ts";
 import { describeToolCall, emitChatStep, summarizeToolResult } from "./steps.ts";
 import { deleteRun, getRun, isRunActive, pruneRuns, setRun } from "./state.ts";
+import { requestToolPermission } from "./permission.ts";
 import {
   dropIncompleteAssistantTurn,
   hashText,
@@ -78,15 +79,7 @@ import {
   toolsFor,
   WRITE_TOOLS,
 } from "./tools.ts";
-import type {
-  ChatResponse,
-  ChatStep,
-  ChatTurn,
-  Run,
-  ToolCall,
-  ToolPermissionDecision,
-  VisibleMessage,
-} from "./types.ts";
+import type { ChatResponse, ChatStep, ChatTurn, Run, ToolCall, VisibleMessage } from "./types.ts";
 
 const CODE_REVIEW_SKILL = "code-review";
 
@@ -145,7 +138,7 @@ const SPAWN_AGENT_HINT =
   `not for the entire user request. Nested spawn_agent is not available. Writes from the child ` +
   `are applied and queued on your Review.`;
 
-const PERMISSION_TIMEOUT_MS = 10 * 60_000;
+const RUN_TERMINAL_COMMAND_TOOL_NAME = "run_terminal_command";
 
 /** Thin wrapper: the policy itself lives in `approval.ts` (unit tested). */
 function needsToolPermission(
@@ -158,31 +151,6 @@ function needsToolPermission(
     disabledTools: settings.disabledTools,
     autoApproveTools: settings.autoApproveTools,
     allowedTools: run.allowedTools,
-  });
-}
-
-function requestToolPermission(
-  run: Run,
-  toolName: string,
-  label: string,
-): Promise<{ id: string; decision: ToolPermissionDecision }> {
-  const id = crypto.randomUUID();
-  return new Promise((resolve) => {
-    function settle(decision: ToolPermissionDecision) {
-      clearTimeout(timer);
-      if (run.pendingPermission?.id === id) run.pendingPermission = undefined;
-      resolve({ id, decision });
-    }
-    const timer = setTimeout(() => settle("deny"), PERMISSION_TIMEOUT_MS);
-    run.pendingPermission = { id, toolName, resolve: settle };
-    emitChatStep(run, {
-      id,
-      kind: "permission",
-      status: "running",
-      title: `Butuh izin: ${label}`,
-      detail: "Pilih Allow once, Always allow, atau No.",
-      toolName,
-    });
   });
 }
 
@@ -222,6 +190,40 @@ async function ensureToolPermission(
     toolName: call.name,
   });
   return { outcome: "allowed", id };
+}
+
+/**
+ * LOCAL-9E4116: kanal prompt izin akses terminal untuk sesi chat. Dipakai
+ * `run_terminal_command` saat belum ada keputusan allow/not-allow tersimpan:
+ * run berhenti sejenak menunggu jawaban Allow once / Always allow / No.
+ */
+function terminalAccessRequester(run: Run): (label: string) => Promise<"allow" | "deny"> {
+  return async (label) => {
+    const { id, decision } = await requestToolPermission(
+      run,
+      RUN_TERMINAL_COMMAND_TOOL_NAME,
+      label,
+    );
+    if (isCancelled(run) || decision === "deny") {
+      emitChatStep(run, {
+        id,
+        kind: "permission",
+        status: "error",
+        title: `Ditolak: ${label}`,
+        detail: "Perintah terminal tidak dijalankan.",
+        toolName: RUN_TERMINAL_COMMAND_TOOL_NAME,
+      });
+      return "deny";
+    }
+    emitChatStep(run, {
+      id,
+      kind: "permission",
+      status: "done",
+      title: decision === "always" ? `Selalu diizinkan: ${label}` : `Diizinkan: ${label}`,
+      toolName: RUN_TERMINAL_COMMAND_TOOL_NAME,
+    });
+    return "allow";
+  };
 }
 
 function isCancelled(run: Run): boolean {
@@ -1025,6 +1027,8 @@ export async function startChat(
   // BG-6: journal percakapan awal (system + pesan user) supaya resume bisa
   // membangun ulang `turns` tanpa bergantung pada UI.
   run.toolHashes = new Map();
+  // LOCAL-9E4116: kanal prompt izin terminal untuk sesi chat ini.
+  run.requestTerminalAccess = terminalAccessRequester(run);
   for (const turn of run.turns) await journalTurn(run, turn);
   setRun(run);
   await persistChatRun(run, "running");
@@ -1105,6 +1109,8 @@ export async function resumeChatRun(runId: string): Promise<ChatResponse> {
     resumable: true,
   };
   restoreRunStream(run, journal.steps);
+  // LOCAL-9E4116: run yang dilanjutkan tetap bisa meminta izin terminal.
+  run.requestTerminalAccess = terminalAccessRequester(run);
   setRun(run);
   await persistChatRun(run, "running");
   return await advance(run);

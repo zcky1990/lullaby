@@ -20,8 +20,7 @@ const MAX_TOOL_RESULT = 24_000;
 export const DOC_STUDIO_READ_TOOLS: ToolDef[] = [
   {
     name: "list_files",
-    description:
-      "List files and directories at a path relative to the workspace root (read-only).",
+    description: "List files and directories at a path relative to the workspace root (read-only).",
     parameters: {
       type: "object",
       properties: { path: { type: "string", description: "Relative path (default root)." } },

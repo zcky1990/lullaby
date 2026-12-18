@@ -136,6 +136,9 @@ function makeChildRun(
     createdAt: Date.now(),
     parentRunId: parent.id,
     abort: parent.abort,
+    // LOCAL-9E4116: child berada di sesi chat yang sama, jadi izin terminal
+    // (allow/not-allow per sesi) ikut memakai kanal prompt parent.
+    requestTerminalAccess: parent.requestTerminalAccess ?? null,
   };
 }
 

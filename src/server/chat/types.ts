@@ -181,6 +181,12 @@ export interface Run {
     resolve: (decision: ToolPermissionDecision) => void;
   };
   /**
+   * LOCAL-9E4116: kanal prompt izin akses terminal sesi chat. Diisi `agent.ts`
+   * untuk run interaktif; `null`/undefined berarti tidak ada UI yang bisa
+   * ditanya (mis. run headless) sehingga perintah ditolak.
+   */
+  requestTerminalAccess?: ((label: string) => Promise<"allow" | "deny">) | null;
+  /**
    * PROD-5: tiket milik run ini. Opsional — bila kosong, automation membaca
    * key tiket dari prompt auto-build (`Kerjakan tiket LOCAL-xxxxxx: …`).
    */

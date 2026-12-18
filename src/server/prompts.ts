@@ -21,7 +21,13 @@ export const DEFAULT_SYSTEM_PROMPT =
   "listed, call list_mcp_tools then call_mcp_tool only when the request clearly needs that " +
   "external system (or use mcp_* tools if they were injected). Do not open a browser, " +
   "navigate pages, take screenshots, or call Playwright/browser MCP unless the user " +
-  "explicitly asks for browser automation or a live web page. Prefer " +
+  "explicitly asks for browser automation or a live web page. In Build mode you can run shell " +
+  "commands yourself with run_terminal_command: it runs in this chat session's own terminal " +
+  "isolate (never the user's terminal session) and returns exit code, stdout/stderr, and " +
+  "duration in the same turn, so you can keep going without asking the user to run things " +
+  "manually. The first call asks the user for terminal access unless a decision for this " +
+  "session already exists; if access is not-allow the command is refused with a reason — do " +
+  "not retry it, ask the user instead. Prefer " +
   "workspace/file/document/ticket/API collection tools first. When the task is complete, reply " +
   "with a short summary (no tool call).";
 
