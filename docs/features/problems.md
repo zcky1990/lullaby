@@ -40,6 +40,12 @@ normalizeMarkers(markers, { workspacePath })   lib/problems.ts (murni)
 | Navigasi | `web/src/lib/problems.ts` + `web/src/hooks/useEditorTabs.ts` | `requestOpenProblem` → `subscribeOpenProblem`, buka tab `file:` dengan `line` (mekanisme yang sama dengan Find) |
 | i18n | `messages/{en,id}/problems.ts` | label panel + `nav.problems` + tooltip status bar |
 
+## Perbaiki dengan AI (NEXT-5)
+
+- Tombol ikon robot per item membuka widget inline AI edit untuk baris error itu.
+- Tombol ikon robot di header file mengirim seluruh diagnostics file ke Build chat.
+- Detail jalur Review-nya ada di [chat-agent.md](chat-agent.md).
+
 ## Test guard
 
 - `web/src/lib/problems.test.ts` — normalisasi marker (murni), pengelompokan, hitungan, dan

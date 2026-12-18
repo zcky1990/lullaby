@@ -1,13 +1,22 @@
 import { useMemo, type ComponentType } from "react";
-import { CircleX, FileCode2, Info, Lightbulb, TriangleAlert } from "lucide-react";
+import { Bot, CircleX, FileCode2, Info, Lightbulb, TriangleAlert } from "lucide-react";
 import { PanelHeader } from "@/components/PanelHeader";
 import { useI18n } from "@/lib/i18n";
 import {
   countProblems,
   groupProblems,
   useProblems,
+  type Problem,
   type ProblemSeverity,
 } from "@/lib/problems";
+import { readActiveProjectId } from "@/lib/active-project";
+import { dispatchAutoBuild } from "@/lib/auto-build-events";
+import { requestChatOpen } from "@/lib/chat-drag";
+import {
+  buildProblemFixInstruction,
+  buildProblemsFixPrompt,
+  requestInlineQuickFix,
+} from "@/lib/inline-ai-edit";
 import { cn } from "@/lib/utils";
 
 export interface ProblemsTabProps {
@@ -40,6 +49,34 @@ export function ProblemsTab({ onOpenFile }: ProblemsTabProps) {
   const problems = useProblems();
   const counts = useMemo(() => countProblems(problems), [problems]);
   const groups = useMemo(() => groupProblems(problems), [problems]);
+
+  /**
+   * NEXT-5: Quick Fix per item — buka file di baris masalah lalu minta widget
+   * inline AI edit (`Cmd/Ctrl+K`) untuk baris itu. Instruksinya membawa path,
+   * baris, kolom, dan pesan diagnostic; kode sekitarnya diambil server dari
+   * buffer editor.
+   */
+  const fixWithInlineAi = (problem: Problem) => {
+    onOpenFile(problem.path, problem.line);
+    requestInlineQuickFix({
+      path: problem.path,
+      line: problem.line,
+      instruction: buildProblemFixInstruction(problem),
+    });
+  };
+
+  /** NEXT-5: Quick Fix per file — Build chat dengan seluruh diagnostic file. */
+  const fixFileWithAi = (path: string, items: Problem[]) => {
+    const projectId = readActiveProjectId();
+    if (!projectId) return;
+    requestChatOpen();
+    dispatchAutoBuild({
+      projectId,
+      key: `PROBLEM ${path}`,
+      summary: path,
+      prompt: buildProblemsFixPrompt({ path, problems: items }),
+    });
+  };
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -78,35 +115,63 @@ export function ProblemsTab({ onOpenFile }: ProblemsTabProps) {
                     <FileCode2 className="size-3.5 shrink-0 text-muted-foreground" />
                     <span className="truncate">{group.path}</span>
                     <span className="text-muted-foreground">({group.problems.length})</span>
+                    <button
+                      type="button"
+                      onClick={() => fixFileWithAi(group.path, group.problems)}
+                      title={t("problems.fixAiFile")}
+                      aria-label={t("problems.fixAiFileAt", { path: group.path })}
+                      data-problems-fix-file
+                      className="ml-auto shrink-0 rounded p-0.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                    >
+                      <Bot className="size-3.5" aria-hidden />
+                    </button>
                   </div>
                   {group.problems.map((problem, index) => {
                     const Icon = SEVERITY_ICON[problem.severity];
                     return (
-                      <button
+                      <div
                         key={`${problem.path}:${problem.line}:${problem.column}:${index}`}
-                        type="button"
-                        onClick={() => onOpenFile(problem.path, problem.line)}
-                        title={problem.message}
-                        aria-label={t("problems.openAt", {
-                          path: problem.path,
-                          line: problem.line,
-                          message: problem.message,
-                        })}
-                        className="flex items-start gap-2 rounded-md px-2 py-1 text-left text-xs transition-colors hover:bg-accent"
+                        className="flex items-start gap-1 rounded-md transition-colors hover:bg-accent"
                       >
-                        <Icon
-                          className={cn(
-                            "mt-0.5 size-3.5 shrink-0",
-                            SEVERITY_CLASS[problem.severity],
-                          )}
-                          aria-hidden
-                        />
-                        <span className="min-w-0 flex-1 truncate">{problem.message}</span>
-                        <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
-                          {problem.source ? `${problem.source} ` : ""}
-                          {problem.line}:{problem.column}
-                        </span>
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => onOpenFile(problem.path, problem.line)}
+                          title={problem.message}
+                          aria-label={t("problems.openAt", {
+                            path: problem.path,
+                            line: problem.line,
+                            message: problem.message,
+                          })}
+                          className="flex min-w-0 flex-1 items-start gap-2 px-2 py-1 text-left text-xs"
+                        >
+                          <Icon
+                            className={cn(
+                              "mt-0.5 size-3.5 shrink-0",
+                              SEVERITY_CLASS[problem.severity],
+                            )}
+                            aria-hidden
+                          />
+                          <span className="min-w-0 flex-1 truncate">{problem.message}</span>
+                          <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
+                            {problem.source ? `${problem.source} ` : ""}
+                            {problem.line}:{problem.column}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => fixWithInlineAi(problem)}
+                          title={t("problems.fixAi")}
+                          aria-label={t("problems.fixAiAt", {
+                            path: problem.path,
+                            line: problem.line,
+                            message: problem.message,
+                          })}
+                          data-problems-fix-item
+                          className="mt-0.5 shrink-0 rounded p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                        >
+                          <Bot className="size-3.5" aria-hidden />
+                        </button>
+                      </div>
                     );
                   })}
                 </div>

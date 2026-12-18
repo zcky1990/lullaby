@@ -75,6 +75,7 @@ import { handleGithubPrRequest } from "./src/server/routes/github-pr.ts";
 import { handleGitActionRequest } from "./src/server/routes/git-actions.ts";
 import { handleGitCommitMessageRequest } from "./src/server/routes/git-commit-message.ts";
 import { handleGitFileViewRequest } from "./src/server/routes/git-file-view.ts";
+import { handleInlineEditRequest } from "./src/server/routes/inline-edit.ts";
 import { handleLlmCatalogRequest } from "./src/server/routes/llm-catalog.ts";
 import { handlePreviewRequest } from "./src/server/routes/preview.ts";
 import { handleProjectContextRequest } from "./src/server/routes/project-context.ts";
@@ -486,6 +487,11 @@ const server = Deno.serve(
     // dependensi + jalur kritis) dan `POST /api/projects/:id/ticket-breakdown`
     // (PRD → epic/story dalam satu batch transaksional).
     //
+    // INLINE EDIT (NEXT-5): `POST /api/projects/:id/inline-edit` — edit kode
+    // inline (`Cmd/Ctrl+K`) + Quick Fix dari panel Problems. Hasilnya masuk
+    // antrean Review yang sudah ada (`/api/chat/change-all`), bukan tulis
+    // langsung ke disk.
+    //
     // APP-TERMINAL: `/api/app-terminal` (WS) + `/api/app-terminals[/:id]` +
     // `/api/settings/app-terminal` — sesi terminal milik aplikasi (tanpa project),
     // dimatikan kecuali sakelar `app_terminal_enabled` aktif.
@@ -511,6 +517,7 @@ const server = Deno.serve(
       (await handleAppTerminalRequest(req)) ??
       (await handleBackupRequest(req)) ??
       (await handleGitCommitMessageRequest(req)) ??
+      (await handleInlineEditRequest(req)) ??
       (await handleGitActionRequest(req)) ??
       (await handleGitFileViewRequest(req)) ??
       (await handleGithubPrRequest(req)) ??

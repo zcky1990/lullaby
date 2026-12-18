@@ -57,6 +57,10 @@ GET  /api/projects/:id/github/pulls/12/checks                       # checks + c
 - **Daftar** (`pulls`) memanggil `GET /repos/:org/:repo/pulls` lalu mengagregasi
   `check-runs` per commit head (`head.sha`) — `checks.state` =
   `success`/`failure`/`pending`/`none`. `checks=0` mematikan panggilan check-run.
+  Respons daftar sering berisi `mergeable: null` (GitHub menghitungnya asinkron),
+  jadi setelah PR dipilih `GitPrInbox` memakai `mergeable`/`mergeableState` dari
+  `GET /pulls/:n/checks` lewat `applyMergeDetail()` (`web/src/lib/pr-inbox.ts`)
+  sebelum menilai `canMergePullRequest` — tanpa itu tombol Merge tetap terkunci.
 - **Merge** memakai `PUT /repos/:org/:repo/pulls/:n/merge`: 405 (belum bisa
   di-merge) dan 409 (head bergeser) diteruskan sebagai kegagalan upstream (502)
   dengan pesan GitHub. Aksi dicatat sebagai `github.pr_merged`.

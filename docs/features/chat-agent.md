@@ -121,6 +121,19 @@ setelah `closeDb()`, batas jumlah/relevansi, hapus memori).
 
 Event UI: `web/src/lib/review-events.ts`.
 
+## Inline AI edit (`Cmd/Ctrl+K`, NEXT-5)
+
+`POST /api/projects/:id/inline-edit` — `src/server/inline-edit.ts`.
+
+- Satu panggilan `complete()` tanpa tool untuk mengganti rentang baris buffer editor.
+- Hasilnya **tidak** ditulis ke disk: pending hunk di run ephemeral (`inline-edit:<id>`).
+- Accept/Reject lewat API Review yang sudah ada (`POST /api/chat/change-all`), sama seperti chat.
+- Prompt bisa di-override lewat `app_settings.inline_edit_prompt`.
+- UI: widget `InlineAiEditWidget` di `MonacoViewer` + diff sementara (Accept/Reject/Follow-up).
+- Quick Fix panel Problems memakai jalur ini per item; per file lewat Build chat.
+
+Tests: `test/inline-edit.test.ts` + `web/src/lib/inline-ai-edit.test.ts`.
+
 ## Permission prompt
 
 Selain Review, chat punya mekanisme izin per tool (`run.pendingPermission`, tombol *Allow once /

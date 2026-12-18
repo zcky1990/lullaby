@@ -49,4 +49,7 @@ export const common: MessageDict = {
   "common.language": "Bahasa",
   "common.notConfigured": "Belum dikonfigurasi",
   "common.unknown": "Tidak diketahui",
+  "common.accept": "Accept",
+  "common.reject": "Reject",
+  "common.followUp": "Follow-up",
 };

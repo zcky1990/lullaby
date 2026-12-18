@@ -56,6 +56,33 @@ export function canMergePullRequest(pr: GithubPullRequestRow): boolean {
   return ciBadgeState(pr.checks) !== "failed";
 }
 
+export interface PrMergeDetail {
+  mergeable: boolean | null;
+  mergeableState: string;
+}
+
+/**
+ * Timpa `mergeable`/`mergeableState` baris daftar dengan nilai dari detail PR
+ * (`GET /github/pulls/:n/checks`).
+ *
+ * `GET /repos/:org/:repo/pulls` (daftar) sering mengembalikan `mergeable: null`
+ * karena GitHub menghitungnya asinkron; hanya detail yang memberi nilai
+ * sebenarnya. Tanpa ini tombol Merge tetap terkunci (`canMergePullRequest`
+ * butuh `mergeable === true`) walau PR sudah bersih.
+ */
+export function applyMergeDetail(
+  pr: GithubPullRequestRow,
+  detail: PrMergeDetail | undefined,
+  checks?: GithubChecksSummary,
+): GithubPullRequestRow {
+  return {
+    ...pr,
+    mergeable: typeof detail?.mergeable === "boolean" ? detail.mergeable : pr.mergeable,
+    mergeableState: detail?.mergeableState || pr.mergeableState,
+    checks: checks ?? pr.checks,
+  };
+}
+
 const CLIP_MARKER = "\n…(dipotong)";
 
 function clip(text: string, max: number): string {

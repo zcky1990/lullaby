@@ -122,6 +122,13 @@ Kesimpulan singkat: **belum setara VS Code.** Yang sudah dekat adalah editing in
 | Settings sync (akun)                           | **Belum** (backup global lokal ada)           |
 | Tema ekstensi/marketplace                      | **Sebagian** (preset tema + gaya ikon bawaan) |
 
+## 8. Interaksi AI di editor
+
+- **Inline AI edit (`Cmd/Ctrl+K`) — Ada (NEXT-5)**: diff sementara + Accept/Reject/Follow-up.
+- Accept menulis file lewat antrean Review (`/api/chat/change-all`); Reject tanpa menyentuh file.
+- Panel Problems: tombol **Perbaiki dengan AI** per item (inline) dan per file (Build chat).
+- Prompt inline bisa di-override lewat `app_settings.inline_edit_prompt`.
+
 ## Prioritas perbaikan
 
 | Prioritas | Item                                                                                                 | Alasan                                                                                                             |
@@ -154,6 +161,8 @@ grep -rn "ProblemsPanel\|formatOnSave\|editor_format_on_save" web/src src/server
 grep -rn "onDidChangeMarkers\|useProblems(" web/src/lib/problems.ts web/src/components | head
 # VSX-4: alur format on save
 grep -rn "formatContentForSave\|registerFormatTarget" web/src | head
+# NEXT-5: inline AI edit + Quick Fix panel Problems
+grep -rn "inline-ai-edit\|requestInlineQuickFix" web/src src/server | head
 ```
 
 Test guard yang relevan: `web/src/lib/monaco-features.test.ts`, `web/src/lib/git-hunks.test.ts` +
@@ -166,6 +175,8 @@ gutter, dekorasi Monaco, guard lazy diff editor), `web/src/lib/monaco-editor-opt
 langganan `workspace.fs` tetap satu), `web/src/lib/tests-parse.test.ts` +
 `web/src/lib/tests-panel-lazy.test.ts` + `test/tests-runner.test.ts` (NEXT-14: parser output test,
 guard lazy panel Tests, deteksi runner workspace).
+
+`web/src/lib/inline-ai-edit.test.ts` + `test/inline-edit.test.ts` (NEXT-5).
 
 ## Terkait
 

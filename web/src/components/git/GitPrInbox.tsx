@@ -30,6 +30,7 @@ import {
 } from "@/lib/github-pr-api";
 import { useI18n } from "@/lib/i18n";
 import {
+  applyMergeDetail,
   buildFailedChecksPrompt,
   buildReviewCommentsPrompt,
   canMergePullRequest,
@@ -69,6 +70,14 @@ export function GitPrInbox({ projectId, currentBranch, onCheckedOut }: GitPrInbo
   const [comments, setComments] = useState<GithubReviewComment[]>([]);
   const [failed, setFailed] = useState<GithubCheckRunDetail[]>([]);
   const [detailChecks, setDetailChecks] = useState<GithubChecksSummary | undefined>();
+  /**
+   * `mergeable` dari detail PR (`GET /pulls/:n/checks`). Daftar PR GitHub
+   * sering mengirim `null`, jadi nilai ini yang dipakai untuk mengaktifkan
+   * tombol Merge setelah PR dipilih.
+   */
+  const [detailMergeable, setDetailMergeable] = useState<
+    { mergeable: boolean | null; mergeableState: string } | undefined
+  >();
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | undefined>();
   const [busy, setBusy] = useState<string | null>(null);
@@ -102,6 +111,7 @@ export function GitPrInbox({ projectId, currentBranch, onCheckedOut }: GitPrInbo
     setComments([]);
     setFailed([]);
     setDetailChecks(undefined);
+    setDetailMergeable(undefined);
     setSelected(null);
     void load();
   }, [load]);
@@ -116,6 +126,7 @@ export function GitPrInbox({ projectId, currentBranch, onCheckedOut }: GitPrInbo
     setComments([]);
     setFailed([]);
     setDetailChecks(undefined);
+    setDetailMergeable(undefined);
     Promise.all([
       fetchGithubPullRequestComments(projectId, selected),
       fetchGithubFailedChecks(projectId, selected),
@@ -125,6 +136,10 @@ export function GitPrInbox({ projectId, currentBranch, onCheckedOut }: GitPrInbo
         setComments(commentRes.comments);
         setFailed(checkRes.failed);
         setDetailChecks(checkRes.checks);
+        setDetailMergeable({
+          mergeable: checkRes.mergeable,
+          mergeableState: checkRes.mergeableState,
+        });
       })
       .catch((e) => {
         if (!cancelled) setDetailError((e as Error).message);
@@ -136,6 +151,15 @@ export function GitPrInbox({ projectId, currentBranch, onCheckedOut }: GitPrInbo
       cancelled = true;
     };
   }, [projectId, selected]);
+
+  /**
+   * PR terpilih + `mergeable`/`checks` hasil detail. Daftar PR GitHub sering
+   * mengirim `mergeable: null`, jadi nilai boolean dari detail yang dipakai
+   * supaya tombol Merge tidak terkunci.
+   */
+  const effectivePr: GithubPullRequestRow | null = selectedPr
+    ? applyMergeDetail(selectedPr, detailMergeable, detailChecks)
+    : null;
 
   const merge = async (method: GithubMergeMethod) => {
     if (!projectId || !selectedPr || busy) return;
@@ -215,7 +239,7 @@ export function GitPrInbox({ projectId, currentBranch, onCheckedOut }: GitPrInbo
     );
   }
 
-  const checks = detailChecks ?? selectedPr?.checks;
+  const checks = effectivePr?.checks;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -295,7 +319,7 @@ export function GitPrInbox({ projectId, currentBranch, onCheckedOut }: GitPrInbo
           </div>
 
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-            {selectedPr
+            {selectedPr && effectivePr
               ? (
                 <>
                   <div className="flex shrink-0 flex-col gap-1.5 border-b bg-muted/30 px-3 py-2">
@@ -322,7 +346,7 @@ export function GitPrInbox({ projectId, currentBranch, onCheckedOut }: GitPrInbo
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">
                       <Badge variant="outline" className="h-5 text-[10px]">
-                        {t(mergeableBadgeKey(selectedPr))}
+                        {t(mergeableBadgeKey(effectivePr))}
                       </Badge>
                       <Badge variant="outline" className="h-5 text-[10px]">
                         {t(ciBadgeKey(checks))}
@@ -347,7 +371,7 @@ export function GitPrInbox({ projectId, currentBranch, onCheckedOut }: GitPrInbo
                           size="sm"
                           variant={method === "merge" ? "default" : "outline"}
                           className="h-7 text-xs"
-                          disabled={!canMergePullRequest(selectedPr) || Boolean(busy)}
+                          disabled={!canMergePullRequest(effectivePr) || Boolean(busy)}
                           onClick={() => void merge(method)}
                           data-icon="inline-start"
                           title={t(`git.pr.inbox.mergeHint.${method}`)}

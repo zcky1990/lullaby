@@ -212,21 +212,26 @@ export function fetchGithubPullRequestComments(
   );
 }
 
-export function fetchGithubFailedChecks(
-  projectId: string,
-  number: number,
-): Promise<{
+/**
+ * `GET /github/pulls/:n/checks` — ringkasan check + `mergeable` **detail** PR.
+ *
+ * Daftar PR (`GET /github/pulls`) sering mengembalikan `mergeable: null`
+ * (GitHub menghitungnya asinkron), jadi `mergeable`/`mergeableState` di sini
+ * yang dipakai untuk mengaktifkan tombol Merge setelah PR dipilih.
+ */
+export interface GithubPullRequestChecksReport {
   ok: true;
   checks: GithubChecksSummary;
   mergeable: boolean | null;
+  mergeableState: string;
   failed: GithubCheckRunDetail[];
-}> {
-  return requestJson<{
-    ok: true;
-    checks: GithubChecksSummary;
-    mergeable: boolean | null;
-    failed: GithubCheckRunDetail[];
-  }>(
+}
+
+export function fetchGithubFailedChecks(
+  projectId: string,
+  number: number,
+): Promise<GithubPullRequestChecksReport> {
+  return requestJson<GithubPullRequestChecksReport>(
     `/api/projects/${encodeURIComponent(projectId)}/github/pulls/${number}/checks`,
   );
 }

@@ -6,6 +6,7 @@ import type {
   GithubReviewComment,
 } from "./github-pr-api";
 import {
+  applyMergeDetail,
   buildFailedChecksPrompt,
   buildReviewCommentsPrompt,
   canMergePullRequest,
@@ -100,6 +101,38 @@ describe("canMergePullRequest", () => {
     expect(canMergePullRequest(pr({ mergeable: false }))).toBe(false);
     expect(canMergePullRequest(pr({ merged: true }))).toBe(false);
     expect(canMergePullRequest(pr({ state: "closed" }))).toBe(false);
+  });
+});
+
+describe("applyMergeDetail", () => {
+  it("unlocks merge when the list gave mergeable: null but the detail is clean", () => {
+    const row = pr({ mergeable: null, mergeableState: "unknown" });
+    expect(canMergePullRequest(row)).toBe(false);
+
+    const merged = applyMergeDetail(row, { mergeable: true, mergeableState: "clean" });
+    expect(merged.mergeable).toBe(true);
+    expect(merged.mergeableState).toBe("clean");
+    expect(mergeableBadge(merged)).toBe("clean");
+    expect(canMergePullRequest(merged)).toBe(true);
+  });
+
+  it("keeps list values when detail is missing and applies fresh checks", () => {
+    expect(applyMergeDetail(pr(), undefined).mergeable).toBe(true);
+
+    const blocked = applyMergeDetail(
+      pr(),
+      { mergeable: false, mergeableState: "dirty" },
+    );
+    expect(mergeableBadge(blocked)).toBe("conflict");
+    expect(canMergePullRequest(blocked)).toBe(false);
+
+    const red = applyMergeDetail(
+      pr(),
+      { mergeable: true, mergeableState: "clean" },
+      checks("failure"),
+    );
+    expect(red.checks.state).toBe("failure");
+    expect(canMergePullRequest(red)).toBe(false);
   });
 });
 

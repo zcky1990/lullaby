@@ -11,4 +11,8 @@ export const problems: MessageDict = {
   "problems.status.title": "Problems: {errors} errors, {warnings} warnings (Ctrl+Shift+M)",
   "problems.status.errors": "Errors: {count}",
   "problems.status.warnings": "Warnings: {count}",
+  "problems.fixAi": "Fix with AI",
+  "problems.fixAiAt": "Fix with AI: {path} line {line} — {message}",
+  "problems.fixAiFile": "Fix all problems in this file with AI",
+  "problems.fixAiFileAt": "Fix all problems in {path} with AI",
 };

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Editor from "@monaco-editor/react";
 import type { editor as MonacoEditor } from "monaco-editor";
 import type * as MonacoNS from "monaco-editor";
@@ -32,6 +32,22 @@ import type { GitLineRange } from "@/lib/git-hunks";
 import { useDirtyPaths } from "@/hooks/useDirtyPaths";
 import { useI18n } from "@/lib/i18n";
 import { GitCompareArrows } from "lucide-react";
+// NEXT-5 (LOCAL-C20B45): widget inline AI edit (`Cmd/Ctrl+K`) + Quick Fix
+// Problems. Perubahan hasil AI masuk antrean Review (`api.chatChangeAll`),
+// bukan ditulis langsung ke disk.
+import { InlineAiEditWidget, type InlineAiEditPhase } from "@/components/InlineAiEditWidget";
+import { api } from "@/lib/api";
+import { dispatchChangesApplied } from "@/lib/review-events";
+import {
+  consumeInlineQuickFix,
+  decideInlineEditApply,
+  inlineEditDiffLines,
+  inlineEditSummary,
+  subscribeInlineQuickFix,
+  type InlineDiffLine,
+  type InlineQuickFixRequest,
+} from "@/lib/inline-ai-edit";
+import { requestInlineEdit, type InlineEditResponse } from "@/lib/inline-edit-api";
 
 export interface MonacoLspConfig {
   projectId: string;
@@ -62,6 +78,35 @@ function lspSessionKey(lsp: MonacoLspConfig | undefined, languageId: string): st
     init = "";
   }
   return `${lsp.projectId}|${lsp.workspacePath}|${lsp.absolutePath}|${languageId}|${init}`;
+}
+
+interface InlineEditState {
+  phase: InlineAiEditPhase;
+  /** Rentang baris (1-based, inklusif) yang diganti AI. */
+  range: { startLine: number; endLine: number };
+  instruction: string;
+  /** true = instruksi lanjutan untuk percobaan sebelumnya. */
+  followUp: boolean;
+  /** Diff sementara dari hunk Review (belum ada yang ditulis ke disk). */
+  diff: InlineDiffLine[];
+  summary?: string;
+  error?: string;
+  busy?: boolean;
+  pending?: InlineEditResponse;
+  attempt?: { instruction: string; replacement: string };
+  anchor: { top: number; left: number };
+}
+
+/** Posisi widget di atas baris target (relatif ke pembungkus editor). */
+function inlineEditAnchor(
+  editor: MonacoEditor.IStandaloneCodeEditor,
+  startLine: number,
+): { top: number; left: number } {
+  const info = editor.getLayoutInfo();
+  const visible = editor.getScrolledVisiblePosition({ lineNumber: startLine, column: 1 });
+  const top = Math.max(4, Math.min((visible?.top ?? 0) + 26, Math.max(4, info.height - 190)));
+  const left = Math.max(8, Math.min(visible?.left ?? 8, Math.max(8, info.width - 340)));
+  return { top, left };
 }
 
 export default function MonacoViewer({
@@ -106,6 +151,15 @@ export default function MonacoViewer({
   const [gutterRanges, setGutterRanges] = useState<GitLineRange[]>([]);
   const gutterDecorationsRef = useRef<MonacoEditor.IEditorDecorationsCollection | null>(null);
   const [diffOpen, setDiffOpen] = useState(false);
+
+  // NEXT-5: widget inline AI edit (`Cmd/Ctrl+K` / Quick Fix panel Problems).
+  const [inlineEdit, setInlineEdit] = useState<InlineEditState | null>(null);
+  const inlineEditRef = useRef<InlineEditState | null>(null);
+  inlineEditRef.current = inlineEdit;
+  const inlineEditDisposeRef = useRef<{ dispose(): void } | null>(null);
+  const tRef = useRef(t);
+  tRef.current = t;
+  const inlineOpen = inlineEdit !== null;
 
   // PERF-3: tunggu registrasi layanan bahasa sebelum model pertama dibuat,
   // supaya model tidak jatuh ke plaintext saat layanan TypeScript dimatikan.
@@ -303,6 +357,232 @@ export default function MonacoViewer({
     });
   }, [editorReady, path, languageId]);
 
+  /**
+   * NEXT-5: buka widget inline AI edit. Rentang default = seleksi aktif (kursor
+   * tanpa seleksi = barisnya sendiri); Quick Fix panel Problems mengoper rentang
+   * + instruksi eksplisit lewat `lib/inline-ai-edit`.
+   */
+  const openInlineEdit = useCallback(
+    (
+      options: {
+        range?: { startLine: number; endLine: number };
+        instruction?: string;
+      } = {},
+    ) => {
+      const editor = editorRef.current;
+      const model = editor?.getModel();
+      if (!editor || !model) return;
+      const selection = editor.getSelection();
+      const startLine = options.range?.startLine ?? selection?.startLineNumber ?? 1;
+      const endLine = options.range?.endLine ?? selection?.endLineNumber ?? startLine;
+      const range = {
+        startLine: Math.min(startLine, model.getLineCount()),
+        endLine: Math.min(Math.max(endLine, startLine), model.getLineCount()),
+      };
+      editor.revealLineInCenterIfOutsideViewport(range.startLine);
+      setInlineEdit({
+        phase: "input",
+        range,
+        instruction: options.instruction ?? "",
+        followUp: false,
+        diff: [],
+        anchor: inlineEditAnchor(editor, range.startLine),
+      });
+      requestAnimationFrame(() => {
+        document.querySelector<HTMLInputElement>("[data-inline-ai-edit-input]")?.focus();
+      });
+    },
+    [],
+  );
+
+  /** Minta edit ke server (belum menulis apa pun) lalu tampilkan diff sementara. */
+  const submitInlineEdit = useCallback(async () => {
+    const state = inlineEditRef.current;
+    const editor = editorRef.current;
+    const model = editor?.getModel();
+    if (!state || !editor || !model) return;
+    const instruction = state.instruction.trim();
+    if (!instruction) return;
+    const projectId = lspRef.current?.projectId ?? readActiveProjectId();
+    if (!projectId) {
+      setInlineEdit({ ...state, error: tRef.current("review.inline.error.noProject") });
+      return;
+    }
+    const followUp = state.followUp && state.attempt ? state.attempt : undefined;
+    setInlineEdit({ ...state, phase: "loading", busy: true, error: undefined });
+    if (state.pending) {
+      // Follow-up: buang pending change sebelumnya supaya antrean Review bersih.
+      await api.chatChangeAll({ runId: state.pending.runId, accept: false }).catch(() => undefined);
+    }
+    try {
+      const response = await requestInlineEdit(projectId, {
+        path,
+        instruction,
+        startLine: state.range.startLine,
+        endLine: state.range.endLine,
+        content: model.getValue(),
+        ...(followUp ? { followUp } : {}),
+      });
+      setInlineEdit({
+        ...state,
+        phase: "diff",
+        busy: false,
+        instruction: "",
+        error: undefined,
+        pending: response,
+        attempt: { instruction, replacement: response.replacement },
+        diff: inlineEditDiffLines(response.hunks),
+        summary: inlineEditSummary(response.added, response.removed),
+      });
+    } catch (error) {
+      setInlineEdit({
+        ...state,
+        phase: "input",
+        busy: false,
+        error: (error as Error).message,
+      });
+    }
+  }, [path]);
+
+  /**
+   * Accept: perubahan di-approve lewat API Review (`chatChangeAll`) — server
+   * yang menulis file — lalu buffer Monaco disamakan (kalau belum tersinkron
+   * oleh auto-reload VSX-3).
+   */
+  const acceptInlineEdit = useCallback(async () => {
+    const state = inlineEditRef.current;
+    const editor = editorRef.current;
+    const pending = state?.pending;
+    if (!state || !editor || !pending) return;
+    setInlineEdit({ ...state, busy: true, error: undefined });
+    try {
+      const response = await api.chatChangeAll({ runId: pending.runId, accept: true });
+      if (response.status === "error") {
+        setInlineEdit({ ...state, busy: false, error: response.error });
+        return;
+      }
+    } catch (error) {
+      setInlineEdit({ ...state, busy: false, error: (error as Error).message });
+      return;
+    }
+    const model = editor.getModel();
+    if (model) {
+      const decision = decideInlineEditApply({
+        current: model.getValue(),
+        before: pending.before,
+        after: pending.after,
+      });
+      if (decision === "apply") {
+        const endLine = Math.min(pending.endLine, model.getLineCount());
+        const startLine = Math.min(pending.startLine, endLine);
+        editor.pushUndoStop();
+        editor.executeEdits("lullaby.inline-ai-edit", [{
+          range: {
+            startLineNumber: startLine,
+            startColumn: 1,
+            endLineNumber: endLine,
+            endColumn: model.getLineMaxColumn(endLine),
+          },
+          text: pending.replacement,
+          forceMoveMarkers: true,
+        }]);
+        editor.pushUndoStop();
+      }
+    }
+    // Sama seperti Review chat: shell me-reload tab dari disk (isi + baseline
+    // dirty ikut sinkron, jadi penanda "belum disimpan" hilang).
+    dispatchChangesApplied([path]);
+    setInlineEdit(null);
+  }, [path]);
+
+  /** Reject / tutup: pending change ditolak di Review, buffer tidak disentuh. */
+  const rejectInlineEdit = useCallback(async () => {
+    const pending = inlineEditRef.current?.pending;
+    setInlineEdit(null);
+    if (!pending) return;
+    await api.chatChangeAll({ runId: pending.runId, accept: false }).catch(() => undefined);
+  }, []);
+
+  const followUpInlineEdit = useCallback(() => {
+    setInlineEdit((state) =>
+      state ? { ...state, phase: "input", followUp: true, instruction: "" } : state
+    );
+    requestAnimationFrame(() => {
+      document.querySelector<HTMLInputElement>("[data-inline-ai-edit-input]")?.focus();
+    });
+  }, []);
+
+  /** `Cmd/Ctrl+K` → widget inline edit (aksi ini menggantikan chord bawaan). */
+  useEffect(() => {
+    if (!editorReady) return;
+    const editor = editorRef.current;
+    const monacoApi = monacoRef.current;
+    if (!editor || !monacoApi) return;
+    inlineEditDisposeRef.current?.dispose();
+    inlineEditDisposeRef.current = editor.addAction({
+      id: "lullaby.inlineAiEdit",
+      label: tRef.current("review.inline.action.open"),
+      keybindings: [monacoApi.KeyMod.CtrlCmd | monacoApi.KeyCode.KeyK],
+      contextMenuGroupId: "1_modification",
+      run: () => {
+        openInlineEdit();
+      },
+    });
+    // Monaco memakai `Ctrl+K` sebagai prefiks chord (mis. `Ctrl+K Ctrl+C`), jadi
+    // listener capture di DOM editor menjamin shortcut tetap membuka widget.
+    const dom = editor.getDomNode();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return;
+      if (event.key.toLowerCase() !== "k") return;
+      event.preventDefault();
+      event.stopPropagation();
+      openInlineEdit();
+    };
+    dom?.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      dom?.removeEventListener("keydown", onKeyDown, true);
+      inlineEditDisposeRef.current?.dispose();
+      inlineEditDisposeRef.current = null;
+    };
+  }, [editorReady, openInlineEdit]);
+
+  /** Quick Fix dari panel Problems: buka widget untuk file + baris masalah itu. */
+  useEffect(() => {
+    if (!editorReady) return;
+    const handle = (request: InlineQuickFixRequest) => {
+      if (request.path !== path) return;
+      const pending = consumeInlineQuickFix(request.path);
+      if (!pending) return;
+      openInlineEdit({
+        range: { startLine: pending.line, endLine: pending.endLine ?? pending.line },
+        instruction: pending.instruction,
+      });
+    };
+    const pending = consumeInlineQuickFix(path);
+    if (pending) {
+      openInlineEdit({
+        range: { startLine: pending.line, endLine: pending.endLine ?? pending.line },
+        instruction: pending.instruction,
+      });
+    }
+    return subscribeInlineQuickFix(handle);
+  }, [editorReady, path, openInlineEdit]);
+
+  /** Widget ikut posisi baris saat editor di-scroll selama widget terbuka. */
+  useEffect(() => {
+    if (!editorReady || !inlineOpen) return;
+    const editor = editorRef.current;
+    if (!editor) return;
+    const subscription = editor.onDidScrollChange(() => {
+      const range = inlineEditRef.current?.range;
+      if (!range) return;
+      setInlineEdit((state) =>
+        state ? { ...state, anchor: inlineEditAnchor(editor, range.startLine) } : state
+      );
+    });
+    return () => subscription.dispose();
+  }, [editorReady, inlineOpen]);
+
   // Opsi statis + opsi user; objek stabil supaya `Editor` tidak memanggil
   // `updateOptions` di setiap render (perubahan opsi ditangani efek di atas).
   const options = useMemo(
@@ -374,6 +654,29 @@ export default function MonacoViewer({
         open={diffOpen}
         onOpenChange={setDiffOpen}
       />
+      {inlineEdit
+        ? (
+          <InlineAiEditWidget
+            path={path}
+            range={inlineEdit.range}
+            phase={inlineEdit.phase}
+            instruction={inlineEdit.instruction}
+            onInstructionChange={(value) =>
+              setInlineEdit((state) => (state ? { ...state, instruction: value } : state))}
+            onSubmit={() => void submitInlineEdit()}
+            onAccept={() => void acceptInlineEdit()}
+            onReject={() => void rejectInlineEdit()}
+            onFollowUp={followUpInlineEdit}
+            onClose={() => void rejectInlineEdit()}
+            diff={inlineEdit.diff}
+            summary={inlineEdit.summary}
+            error={inlineEdit.error}
+            busy={inlineEdit.busy}
+            followUpMode={inlineEdit.followUp}
+            style={{ top: inlineEdit.anchor.top, left: inlineEdit.anchor.left }}
+          />
+        )
+        : null}
     </div>
   );
 }
