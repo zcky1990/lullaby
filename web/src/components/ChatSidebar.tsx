@@ -1,11 +1,12 @@
 import {
+  type PointerEvent as ReactPointerEvent,
   startTransition,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
-  type PointerEvent as ReactPointerEvent,
 } from "react";
 import {
   FileCode2,
@@ -23,14 +24,21 @@ import {
 import { ChatBackgroundRunBanner } from "@/components/ChatBackgroundRunBanner";
 import { CliAgentBadge, CliProviderIcon } from "@/components/cli/CliAgentIcon";
 import { ChatIsolateActivity } from "@/components/chat/ChatIsolateActivity";
+import { ChatSessionsMenu } from "@/components/chat/ChatSessionsMenu";
 import {
-  ChatMessageList,
   type ChatEntry,
+  ChatMessageList,
   type DisplayAttachment,
 } from "@/components/chat/ChatMessageList";
 import { ContextUsageBar } from "@/components/chat/ContextUsageBar";
-import { SkillMentionMenu, type SkillOption } from "@/components/SkillMentionMenu";
-import { ContextMentionMenu, MentionKindIcon } from "@/components/ContextMentionMenu";
+import {
+  SkillMentionMenu,
+  type SkillOption,
+} from "@/components/SkillMentionMenu";
+import {
+  ContextMentionMenu,
+  MentionKindIcon,
+} from "@/components/ContextMentionMenu";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -45,7 +53,6 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import {
   api,
-  isCliLlmProvider,
   type ChatAttachment,
   type ChatMentionRef,
   type ChatMode,
@@ -53,6 +60,7 @@ import {
   type ChatResponse,
   type ChatSession,
   type ChatStep,
+  isCliLlmProvider,
   type LlmProvider,
   type PendingFileChange,
   type Role,
@@ -65,7 +73,10 @@ import {
 } from "@/lib/add-to-chat-events";
 import {
   CHAT_SESSION_OPEN_EVENT,
+  CHAT_SIDEBAR_TAB_EVENT,
   type ChatSessionOpenDetail,
+  type ChatSidebarTab,
+  type ChatSidebarTabDetail,
 } from "@/lib/cli-session-events";
 import {
   AUTO_BUILD_EVENT,
@@ -77,10 +88,10 @@ import {
   type ChatContextAttachment,
 } from "@/lib/chat-context";
 import {
+  type ChatDragPayload,
   isChatDragType,
   readChatDragData,
   WORKSPACE_PATH_MIME,
-  type ChatDragPayload,
 } from "@/lib/chat-drag";
 import {
   buildPlanImplementPrompt,
@@ -93,15 +104,19 @@ import { describeDeferredReview, readDeferredReview } from "@/lib/chat-review";
 import { fetchProjectChatReview } from "@/lib/chat-review-api";
 import { shouldApplyChatSessionLoad } from "@/lib/chat-sessions-load";
 import {
+  type EditorSnippet,
   insertSnippetToken,
   matchEditorSnippet,
   snippetLabel,
-  type EditorSnippet,
 } from "@/lib/editor-snippet";
 import { useEventSubscription } from "@/lib/events-provider";
 import { useI18n } from "@/lib/i18n";
 import { PLAN_BUILD_EVENT, type PlanBuildDetail } from "@/lib/plan-events";
-import { CHAT_RESPONSE_EVENT, dispatchChangesApplied, dispatchReview } from "@/lib/review-events";
+import {
+  CHAT_RESPONSE_EVENT,
+  dispatchChangesApplied,
+  dispatchReview,
+} from "@/lib/review-events";
 import {
   AUTOSKILL_COMMAND,
   AUTOSKILL_OPTION,
@@ -113,14 +128,14 @@ import {
 import { buildAutoBuildPrompt } from "@/lib/ticket-columns";
 import {
   addMention,
+  type ContextMention,
   detectMentionQuery,
   mentionChipLabel,
+  type MentionKind,
+  type MentionOption,
   mentionPrefixFor,
   replaceMentionToken,
   restoreMentions,
-  type ContextMention,
-  type MentionKind,
-  type MentionOption,
 } from "@/lib/context-mention";
 import {
   buildMentionOptions,
@@ -170,7 +185,8 @@ function readChatWidth(): number {
   try {
     const value = Number(localStorage.getItem(CHAT_WIDTH_KEY));
     if (
-      Number.isFinite(value) && value >= CHAT_MIN_WIDTH && value <= CHAT_MAX_WIDTH
+      Number.isFinite(value) && value >= CHAT_MIN_WIDTH &&
+      value <= CHAT_MAX_WIDTH
     ) {
       return value;
     }
@@ -183,13 +199,20 @@ function readChatWidth(): number {
 const TEXT_FILE =
   /\.(txt|md|markdown|json|jsonc|ts|tsx|js|jsx|mjs|cjs|css|scss|html|xml|yml|yaml|toml|ini|env|rb|py|go|rs|java|kt|swift|php|sh|bash|zsh|sql|csv|log|diff|patch)$/i;
 
-const SAFE_IMAGE_MIME = new Set(["image/png", "image/jpeg", "image/jpg", "image/gif", "image/webp"]);
+const SAFE_IMAGE_MIME = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/jpg",
+  "image/gif",
+  "image/webp",
+]);
 
 function readAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result ?? ""));
-    reader.onerror = () => reject(reader.error ?? new Error("Gagal membaca file."));
+    reader.onerror = () =>
+      reject(reader.error ?? new Error("Gagal membaca file."));
     reader.readAsDataURL(file);
   });
 }
@@ -200,7 +223,9 @@ async function readAttachment(file: File): Promise<AttachmentDraft> {
   const isText = mime.startsWith("text/") || TEXT_FILE.test(file.name);
   if (!isImage && !isText) {
     if (mime.startsWith("image/")) {
-      throw new Error(`Tipe gambar tidak didukung (pakai PNG/JPEG/GIF/WebP): ${file.name}`);
+      throw new Error(
+        `Tipe gambar tidak didukung (pakai PNG/JPEG/GIF/WebP): ${file.name}`,
+      );
     }
     throw new Error(`Tipe file tidak didukung: ${file.name}`);
   }
@@ -256,7 +281,9 @@ export function ChatSidebar({
   });
   const [mode, setMode] = useState<ChatMode>(() => {
     try {
-      return localStorage.getItem("rnd.chatMode:v1") === "plan" ? "plan" : "build";
+      return localStorage.getItem("rnd.chatMode:v1") === "plan"
+        ? "plan"
+        : "build";
     } catch {
       return "build";
     }
@@ -274,6 +301,12 @@ export function ChatSidebar({
     }
   });
   const [sessionId, setSessionId] = useState<string | null>(null);
+  const [sidebarTab, setSidebarTab] = useState<ChatSidebarTab>("chat");
+  const chatTabRef = useRef<HTMLButtonElement>(null);
+  const sessionTabRef = useRef<HTMLButtonElement>(null);
+  const chatPanelRef = useRef<HTMLDivElement>(null);
+  const sessionPanelRef = useRef<HTMLDivElement>(null);
+  const hiddenRef = useRef(hidden);
   /** LOCAL-67BE3F: panel aktivitas isolate terminal AI untuk sesi aktif. */
   const [isolateOpen, setIsolateOpen] = useState(false);
   const [sessions, setSessions] = useState<ChatSession[]>([]);
@@ -308,7 +341,9 @@ export function ChatSidebar({
   const [mentionKind, setMentionKind] = useState<MentionKind | null>(null);
   const [mentionQuery, setMentionQuery] = useState("");
   const [mentionActiveIndex, setMentionActiveIndex] = useState(0);
-  const [mentionSources, setMentionSources] = useState<MentionSources>(EMPTY_MENTION_SOURCES);
+  const [mentionSources, setMentionSources] = useState<MentionSources>(
+    EMPTY_MENTION_SOURCES,
+  );
   const [mentionLoading, setMentionLoading] = useState(false);
   const mentionLoadedRef = useRef<Set<MentionKind>>(new Set());
   const { chatFont, chatFontSize } = useTheme();
@@ -352,24 +387,26 @@ export function ChatSidebar({
   };
 
   const enabledSkills = useMemo(
-    () => skills.filter((skill) => skill.enabled).map((skill) => ({
-      name: skill.name,
-      description: skill.description,
-      source: skill.source,
-    })),
+    () =>
+      skills.filter((skill) => skill.enabled).map((skill) => ({
+        name: skill.name,
+        description: skill.description,
+        source: skill.source,
+      })),
     [skills],
   );
 
   const filteredSkills = useMemo(() => {
     const query = skillQuery.trim().toLowerCase();
-    const commandMatches = matchesAutoskillQuery(query) ? [AUTOSKILL_OPTION] : [];
-    const skills = !query
-      ? enabledSkills.slice(0, 11)
-      : enabledSkills
-        .filter((skill) =>
-          skill.name.includes(query) || skill.description.toLowerCase().includes(query)
-        )
-        .slice(0, 11);
+    const commandMatches = matchesAutoskillQuery(query)
+      ? [AUTOSKILL_OPTION]
+      : [];
+    const skills = !query ? enabledSkills.slice(0, 11) : enabledSkills
+      .filter((skill) =>
+        skill.name.includes(query) ||
+        skill.description.toLowerCase().includes(query)
+      )
+      .slice(0, 11);
     return [...commandMatches, ...skills].slice(0, 12);
   }, [enabledSkills, skillQuery]);
 
@@ -378,13 +415,15 @@ export function ChatSidebar({
   }, [providers, providerId]);
 
   const activeRole = roles.find((role) => role.id === roleId) ?? null;
-  const roleProviderId =
-    activeRole?.providerId && providers.some((provider) => provider.id === activeRole.providerId)
-      ? activeRole.providerId
-      : null;
+  const roleProviderId = activeRole?.providerId &&
+      providers.some((provider) => provider.id === activeRole.providerId)
+    ? activeRole.providerId
+    : null;
 
   useEffect(() => {
-    if (roleId && roles.length > 0 && !roles.some((role) => role.id === roleId)) {
+    if (
+      roleId && roles.length > 0 && !roles.some((role) => role.id === roleId)
+    ) {
       setRoleId(null);
     }
   }, [roles, roleId]);
@@ -445,7 +484,9 @@ export function ChatSidebar({
       if (!shouldApplyChatSessionLoad(id, projectIdRef.current)) return;
       // Jangan kosongkan daftar yang sudah tampil pada refresh gagal (mis. setelah kirim).
     } finally {
-      if (shouldApplyChatSessionLoad(id, projectIdRef.current)) setSessionsLoading(false);
+      if (shouldApplyChatSessionLoad(id, projectIdRef.current)) {
+        setSessionsLoading(false);
+      }
     }
   }, []);
 
@@ -557,7 +598,12 @@ export function ChatSidebar({
 
     if (option.kind === "category") {
       const kind = option.value as MentionKind;
-      const insertion = replaceMentionToken(input, start, end, mentionPrefixFor(kind));
+      const insertion = replaceMentionToken(
+        input,
+        start,
+        end,
+        mentionPrefixFor(kind),
+      );
       setInput(insertion.text);
       setMentionKind(kind);
       setMentionQuery("");
@@ -626,7 +672,9 @@ export function ChatSidebar({
     const load = async (attempt: number): Promise<void> => {
       try {
         const result = await api.listChatSessions(loadId);
-        if (!shouldApplyChatSessionLoad(loadId, projectIdRef.current, cancelled)) return;
+        if (
+          !shouldApplyChatSessionLoad(loadId, projectIdRef.current, cancelled)
+        ) return;
         setSessions(result.sessions);
         setSessionsLoading(false);
         const pending = pendingOpenRef.current;
@@ -635,11 +683,15 @@ export function ChatSidebar({
           void selectSession(pending.sessionId);
         }
       } catch (error) {
-        if (!shouldApplyChatSessionLoad(loadId, projectIdRef.current, cancelled)) return;
+        if (
+          !shouldApplyChatSessionLoad(loadId, projectIdRef.current, cancelled)
+        ) return;
         // Satu retry singkat: race/timeout di server kadang gagal sekali.
         if (attempt < 1) {
           await new Promise((resolve) => setTimeout(resolve, 400));
-          if (!shouldApplyChatSessionLoad(loadId, projectIdRef.current, cancelled)) return;
+          if (
+            !shouldApplyChatSessionLoad(loadId, projectIdRef.current, cancelled)
+          ) return;
           return load(attempt + 1);
         }
         console.error(error);
@@ -658,6 +710,7 @@ export function ChatSidebar({
     const onOpen = (event: Event) => {
       const detail = (event as CustomEvent<ChatSessionOpenDetail>).detail;
       if (!detail?.projectId || !detail.sessionId) return;
+      setSidebarTab("chat");
       pendingOpenRef.current = detail;
       if (projectIdRef.current === detail.projectId && !sessionsLoading) {
         pendingOpenRef.current = null;
@@ -670,13 +723,55 @@ export function ChatSidebar({
   }, [refreshSessions, sessionsLoading]);
 
   useEffect(() => {
+    const onTab = (event: Event) => {
+      const detail = (event as CustomEvent<ChatSidebarTabDetail>).detail;
+      if (detail?.tab === "session" || detail?.tab === "chat") {
+        setSidebarTab(detail.tab);
+      }
+    };
+    window.addEventListener(CHAT_SIDEBAR_TAB_EVENT, onTab);
+    return () => window.removeEventListener(CHAT_SIDEBAR_TAB_EVENT, onTab);
+  }, []);
+
+  useEffect(() => {
+    if (hidden && !hiddenRef.current) setSidebarTab("chat");
+    hiddenRef.current = hidden;
+  }, [hidden]);
+
+  useLayoutEffect(() => {
+    const apply = (panel: HTMLDivElement | null, inactive: boolean) => {
+      if (!panel) return;
+      if (inactive) panel.setAttribute("hidden", "until-found");
+      else panel.removeAttribute("hidden");
+    };
+    apply(chatPanelRef.current, sidebarTab !== "chat");
+    apply(sessionPanelRef.current, sidebarTab !== "session");
+  }, [sidebarTab]);
+
+  useEffect(() => {
+    const chatPanel = chatPanelRef.current;
+    const sessionPanel = sessionPanelRef.current;
+    const onChatMatch = () => setSidebarTab("chat");
+    const onSessionMatch = () => setSidebarTab("session");
+    chatPanel?.addEventListener("beforematch", onChatMatch);
+    sessionPanel?.addEventListener("beforematch", onSessionMatch);
+    return () => {
+      chatPanel?.removeEventListener("beforematch", onChatMatch);
+      sessionPanel?.removeEventListener("beforematch", onSessionMatch);
+    };
+  }, []);
+
+  useEffect(() => {
     let cancelled = false;
     if (!projectId) return;
     fetchProjectChatReview(projectId)
       .then((stored) => {
         if (cancelled || !stored || stored.pendingChanges.length === 0) return;
         setReviewOffer({ runId: stored.runId, changes: stored.pendingChanges });
-        dispatchReview(stored.runId, stored.pendingChanges, { applied: true, focus: false });
+        dispatchReview(stored.runId, stored.pendingChanges, {
+          applied: true,
+          focus: false,
+        });
       })
       .catch(() => {
         // abaikan: tab Review tetap bisa dibuka manual dari state chat
@@ -740,7 +835,11 @@ export function ChatSidebar({
   /** Tambahkan dokumen/tiket (hasil drag) sebagai lampiran teks. */
   const addContextAttachment = (attachment: ChatContextAttachment) => {
     setError(undefined);
-    if (attachments.some((item) => item.type === "text" && item.name === attachment.name)) {
+    if (
+      attachments.some((item) =>
+        item.type === "text" && item.name === attachment.name
+      )
+    ) {
       return;
     }
     if (attachments.length >= MAX_ATTACHMENTS) {
@@ -771,7 +870,9 @@ export function ChatSidebar({
     const name = snippetLabel(snippet);
     setError(undefined);
     setAttachments((current) => {
-      if (current.some((item) => item.type === "text" && item.name === name)) return current;
+      if (current.some((item) => item.type === "text" && item.name === name)) {
+        return current;
+      }
       if (current.length >= MAX_ATTACHMENTS) {
         setError(`Maksimal ${MAX_ATTACHMENTS} lampiran per pesan.`);
         return current;
@@ -861,7 +962,9 @@ export function ChatSidebar({
 
   useEffect(() => {
     return () => {
-      if (stepFrameRef.current !== null) cancelAnimationFrame(stepFrameRef.current);
+      if (stepFrameRef.current !== null) {
+        cancelAnimationFrame(stepFrameRef.current);
+      }
       stepFrameRef.current = null;
       stepBufferRef.current.clear();
     };
@@ -887,7 +990,10 @@ export function ChatSidebar({
       const deferred = readDeferredReview(response);
       setReviewOffer(deferred);
       if (deferred) {
-        dispatchReview(deferred.runId, deferred.changes, { applied: true, focus: false });
+        dispatchReview(deferred.runId, deferred.changes, {
+          applied: true,
+          focus: false,
+        });
       } else {
         dispatchReview(null, null);
       }
@@ -930,7 +1036,9 @@ export function ChatSidebar({
     setReviewOffer(null);
     setPending(null);
     dispatchReview(null, null);
-    setError(response.status === "error" ? response.error : "Terjadi kesalahan.");
+    setError(
+      response.status === "error" ? response.error : "Terjadi kesalahan.",
+    );
   };
 
   const responseRef = useRef(handleResponse);
@@ -963,8 +1071,13 @@ export function ChatSidebar({
   const reloadTranscript = useCallback(
     async (targetProjectId: string, targetSessionId: string) => {
       try {
-        const detail = await api.getChatSession(targetProjectId, targetSessionId);
-        if (!shouldApplyChatSessionLoad(targetProjectId, projectIdRef.current)) return;
+        const detail = await api.getChatSession(
+          targetProjectId,
+          targetSessionId,
+        );
+        if (
+          !shouldApplyChatSessionLoad(targetProjectId, projectIdRef.current)
+        ) return;
         setEntries(
           detail.messages.map((message) => ({
             id: crypto.randomUUID(),
@@ -1016,7 +1129,10 @@ export function ChatSidebar({
         const deferred = response ? readDeferredReview(response) : null;
         setReviewOffer(deferred);
         if (deferred) {
-          dispatchReview(deferred.runId, deferred.changes, { applied: true, focus: false });
+          dispatchReview(deferred.runId, deferred.changes, {
+            applied: true,
+            focus: false,
+          });
         }
       }
       void reloadTranscript(activeProjectId, activeSessionId);
@@ -1112,14 +1228,18 @@ export function ChatSidebar({
             roleId: roleIdRef.current ?? undefined,
             variant: variantRef.current,
             mode: "build",
-            ...(automation?.autoBuildIsolatedWorktree ? { isolatedWorktree: true } : {}),
+            ...(automation?.autoBuildIsolatedWorktree
+              ? { isolatedWorktree: true }
+              : {}),
             messages: [{ role: "user", content }],
           }, { onStep: mergeStep, signal: controller.signal });
           responseRef.current(response);
         } catch (e) {
           if (!controller.signal.aborted) setError(formatApiError(e));
         } finally {
-          if (streamAbortRef.current === controller) streamAbortRef.current = null;
+          if (streamAbortRef.current === controller) {
+            streamAbortRef.current = null;
+          }
           setSending(false);
         }
       })();
@@ -1200,7 +1320,9 @@ export function ChatSidebar({
         } catch (e) {
           if (!controller.signal.aborted) setError(formatApiError(e));
         } finally {
-          if (streamAbortRef.current === controller) streamAbortRef.current = null;
+          if (streamAbortRef.current === controller) {
+            streamAbortRef.current = null;
+          }
           setSending(false);
         }
       })();
@@ -1224,7 +1346,9 @@ export function ChatSidebar({
       ].join("\n");
       setError(undefined);
       setAttachments((current) => {
-        if (current.some((item) => item.type === "text" && item.name === name)) {
+        if (
+          current.some((item) => item.type === "text" && item.name === name)
+        ) {
           return current;
         }
         if (current.length >= MAX_ATTACHMENTS) {
@@ -1315,7 +1439,8 @@ export function ChatSidebar({
       {
         id: runningId,
         role: "assistant",
-        content: "Menjalankan `npx autoskills` di workspace… (bisa beberapa menit)",
+        content:
+          "Menjalankan `npx autoskills` di workspace… (bisa beberapa menit)",
       },
     ]);
     setSending(true);
@@ -1326,16 +1451,24 @@ export function ChatSidebar({
         ? [
           result.dryRun ? "Dry-run selesai." : "Autoskills selesai.",
           names.length
-            ? `Skill workspace (${names.length}): ${names.map((name) => `/${name}`).join(", ")}`
+            ? `Skill workspace (${names.length}): ${
+              names.map((name) => `/${name}`).join(", ")
+            }`
             : "Tidak ada skill workspace baru terdeteksi (cek output CLI).",
-          result.output ? `\n\`\`\`\n${result.output.slice(0, 2500)}\n\`\`\`` : "",
+          result.output
+            ? `\n\`\`\`\n${result.output.slice(0, 2500)}\n\`\`\``
+            : "",
         ].filter(Boolean).join("\n")
         : [
           `Gagal: ${result.error ?? "autoskills error"}`,
-          result.output ? `\n\`\`\`\n${result.output.slice(0, 2500)}\n\`\`\`` : "",
+          result.output
+            ? `\n\`\`\`\n${result.output.slice(0, 2500)}\n\`\`\``
+            : "",
         ].filter(Boolean).join("\n");
       setEntries((current) =>
-        current.map((entry) => (entry.id === runningId ? { ...entry, content: body } : entry))
+        current.map((
+          entry,
+        ) => (entry.id === runningId ? { ...entry, content: body } : entry))
       );
       if (result.ok) await refreshSkills();
     } catch (e) {
@@ -1354,7 +1487,8 @@ export function ChatSidebar({
   const send = async () => {
     const text = input.trim();
     if (
-      (!text && attachments.length === 0 && !selectedSkill && mentions.length === 0) ||
+      (!text && attachments.length === 0 && !selectedSkill &&
+        mentions.length === 0) ||
       sending || pending
     ) return;
     if (!projectId) {
@@ -1385,17 +1519,20 @@ export function ChatSidebar({
       : parsed.skillName
       ? parsed.text
       : text;
-    const content = bodyText.trim() || (skillName ? `Ikuti skill /${skillName}.` : "Lihat lampiran.");
+    const content = bodyText.trim() ||
+      (skillName ? `Ikuti skill /${skillName}.` : "Lihat lampiran.");
     const effectiveMode: ChatMode = skillName === "code-review" ? "plan" : mode;
     if (skillName === "code-review" && mode !== "plan") setMode("plan");
     lastModeRef.current = effectiveMode;
     const outgoing: ChatAttachment[] = attachments.map((item) =>
-      item.type === "workspace" ? { type: "workspace", name: item.name, path: item.path ?? "" } : {
-        type: item.type,
-        name: item.name,
-        mime: item.mime,
-        data: item.data ?? "",
-      }
+      item.type === "workspace"
+        ? { type: "workspace", name: item.name, path: item.path ?? "" }
+        : {
+          type: item.type,
+          name: item.name,
+          mime: item.mime,
+          data: item.data ?? "",
+        }
     );
     /**
      * NEXT-3: mention dikirim sebagai referensi mentah; backend yang membaca
@@ -1407,7 +1544,9 @@ export function ChatSidebar({
       kind: mention.kind,
       value: mention.value,
       ...(mention.source ? { source: mention.source } : {}),
-      ...(mention.kind === "problems" ? { problems: collectProblemsSnapshot() } : {}),
+      ...(mention.kind === "problems"
+        ? { problems: collectProblemsSnapshot() }
+        : {}),
     }));
     const shown: DisplayAttachment[] = attachments.map((item) => ({
       name: item.name,
@@ -1455,7 +1594,9 @@ export function ChatSidebar({
         variant,
         ...(mentionPayload.length ? { mentions: mentionPayload } : {}),
         // NEXT-6: Build di worktree terisolasi (opsional, default mati).
-        ...(effectiveMode === "build" && isolatedWorktree ? { isolatedWorktree: true } : {}),
+        ...(effectiveMode === "build" && isolatedWorktree
+          ? { isolatedWorktree: true }
+          : {}),
         mode: effectiveMode,
         messages: [{
           role: "user",
@@ -1474,9 +1615,13 @@ export function ChatSidebar({
          * dikembalikan supaya mention yang invalid bisa langsung diperbaiki.
          */
         if (e instanceof ApiError && e.status === 400) {
-          setEntries((current) => current.filter((entry) => entry.id !== optimisticId));
+          setEntries((current) =>
+            current.filter((entry) => entry.id !== optimisticId)
+          );
           setInput((current) => (current.trim() ? current : failedDraftText));
-          setMentions((current) => restoreMentions(current, failedDraftMentions));
+          setMentions((current) =>
+            restoreMentions(current, failedDraftMentions)
+          );
           if (failedDraftSkill) {
             setSelectedSkill((current) => current ?? failedDraftSkill);
           }
@@ -1584,7 +1729,7 @@ export function ChatSidebar({
       data-chat-sidebar
       style={{ width }}
       className={cn(
-        "relative flex shrink-0 flex-col border-l border-border/50 bg-[var(--sidebar)]/70 backdrop-blur-xl",
+        "relative flex min-h-0 shrink-0 flex-col border-l border-border/50 bg-[var(--sidebar)]/70 backdrop-blur-xl",
         hidden && "hidden",
         resizing && "select-none",
       )}
@@ -1602,7 +1747,9 @@ export function ChatSidebar({
         setDragging(true);
       }}
       onDragLeave={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false);
+        if (
+          !event.currentTarget.contains(event.relatedTarget as Node | null)
+        ) setDragging(false);
       }}
       onDrop={(event) => {
         event.preventDefault();
@@ -1617,7 +1764,11 @@ export function ChatSidebar({
           handleWorkspacePath(workspacePath);
           return;
         }
-        if (event.dataTransfer.files.length) void handleFiles(Array.from(event.dataTransfer.files));
+        if (event.dataTransfer.files.length) {
+          void handleFiles(
+            Array.from(event.dataTransfer.files),
+          );
+        }
       }}
     >
       <div
@@ -1631,572 +1782,781 @@ export function ChatSidebar({
       {dragging
         ? (
           <div className="pointer-events-none absolute inset-2 z-10 flex items-center justify-center rounded-lg border-2 border-dashed border-primary/60 bg-background/85">
-            <p className="text-xs font-medium">Lepaskan file, dokumen, atau tiket di sini</p>
+            <p className="text-xs font-medium">
+              Lepaskan file, dokumen, atau tiket di sini
+            </p>
           </div>
         )
         : null}
 
-      <div className="flex items-center justify-between gap-3 border-b py-2 max-h-[35px] h-[35px] px-2">
-        <div className="flex items-center justify-between gap-1 w-full">
-          <Select
-            value={sessionId ?? "new"}
-            onValueChange={selectSession}
-            disabled={!!pending || sessionsLoading}
-          >
-            <SelectTrigger
-              size="sm"
-              className="h-7 min-w-0 flex-1 border-0 bg-transparent px-1 text-xs shadow-none focus-visible:ring-0 data-[size=sm]:h-7"
-              aria-label="Sesi chat"
-              aria-busy={sessionsLoading || undefined}
-            >
-              <SelectValue
-                placeholder={sessionsLoading ? "Memuat sesi…" : "Chat baru"}
-                className="text-xs"
-              />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                <SelectItem value="new">
-                  <div className="flex items-center gap-2 text-xs">
-                    <Plus size={12}/>
-                    Chat baru
-                  </div>
-                </SelectItem>
-                {sessions.map((session) => (
-                  <SelectItem key={session.id} value={session.id}>
-                    <div className="flex min-w-0 items-center gap-2 text-xs">
-                      <span className="truncate">{session.title}</span>
-                      {session.source === "cursor" ? (
-                        <CliAgentBadge
-                          kind="cursor"
-                          label="Cursor"
-                          className="shrink-0 text-[10px]"
-                        />
-                      ) : null}
-                    </div>
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-          <Button
-            size="icon"
-            variant={isolateOpen ? "secondary" : "ghost"}
-            onClick={() => setIsolateOpen((open) => !open)}
-            aria-label={t("terminal.isolate.open")}
-            title={t("terminal.isolate.open")}
-            aria-expanded={isolateOpen}
-            aria-controls="chat-isolate-activity"
-          >
-            <SquareTerminal />
-          </Button>
-          <Button
-            size="icon"
-            variant="ghost"
-            onClick={removeSession}
-            disabled={!sessionId || !!pending}
-            aria-label="Hapus sesi chat"
-          >
-            <Trash2 />
-          </Button>
-        </div>
+      <div
+        className="chat-sidebar-tabs"
+        role="tablist"
+        aria-label={t("chat.sidebar.tabsAria")}
+        onKeyDown={(event) => {
+          if (
+            event.key !== "ArrowLeft" && event.key !== "ArrowRight" &&
+            event.key !== "Home" && event.key !== "End"
+          ) {
+            return;
+          }
+          event.preventDefault();
+          const next = event.key === "Home" ||
+              (event.key === "ArrowLeft" && sidebarTab === "session") ||
+              (event.key === "ArrowRight" && sidebarTab === "session")
+            ? "chat"
+            : "session";
+          setSidebarTab(next);
+          (next === "chat" ? chatTabRef : sessionTabRef).current?.focus();
+        }}
+      >
+        <button
+          ref={chatTabRef}
+          type="button"
+          role="tab"
+          id="chat-sidebar-tab-chat"
+          className="chat-sidebar-tab"
+          aria-selected={sidebarTab === "chat"}
+          tabIndex={sidebarTab === "chat" ? 0 : -1}
+          onClick={() => setSidebarTab("chat")}
+          onFocus={() => setSidebarTab("chat")}
+        >
+          {t("chat.sidebar.tab.chat")}
+        </button>
+        <button
+          ref={sessionTabRef}
+          type="button"
+          role="tab"
+          id="chat-sidebar-tab-session"
+          className="chat-sidebar-tab"
+          aria-selected={sidebarTab === "session"}
+          tabIndex={sidebarTab === "session" ? 0 : -1}
+          onClick={() => setSidebarTab("session")}
+          onFocus={() => setSidebarTab("session")}
+        >
+          {t("chat.sidebar.tab.session")}
+        </button>
       </div>
 
-      {isolateOpen
-        ? (
-          <ChatIsolateActivity
-            projectId={projectId}
-            sessionId={sessionId}
-            enabled={!hidden}
-            onClose={() => setIsolateOpen(false)}
-          />
-        )
-        : null}
-
-      <ChatMessageList
-        entries={entries}
-        steps={steps}
-        sending={sending}
-        permissionBusy={permissionBusy}
-        fontFamily={chatFontFamily}
-        fontSize={chatFontSize}
-        projectId={projectId}
-        onOpenFile={openChangedFile}
-        onDecidePermission={decidePermission}
-      />
-
-      <div className="flex flex-col gap-2 border-t p-3">
-        <ChatBackgroundRunBanner
-          projectId={projectId}
-          sessionId={sessionId}
-          enabled={!hidden && !sending && !pending}
-          onStep={mergeStep}
-          onAttachSession={handleAttachRunSession}
-          onEnd={handleBackgroundRunEnd}
-        />
-
-        {pending && pending.changes.length > 0
-          ? (
-            <div className="flex flex-col gap-2 rounded-md border bg-card p-3">
-              <p className="text-xs font-medium">Perubahan menunggu review</p>
-              <p className="text-xs text-muted-foreground">
-                Diff dan tombol accept/reject tersedia di tab editor.
-              </p>
-              <Button
-                size="sm"
-                variant="outline"
-                className="self-start"
-                onClick={() => dispatchReview(pending.runId, pending.changes)}
-              >
-                Buka review
-              </Button>
-            </div>
-          )
-          : null}
-
-        {reviewOffer && reviewOffer.changes.length > 0
-          ? (
-            <div className="flex flex-col gap-1.5 rounded-md border border-primary/30 bg-primary/5 p-3">
-              <div className="flex items-start justify-between gap-2">
-                <p className="text-xs font-medium">Perubahan sudah diterapkan</p>
-                <button
-                  type="button"
-                  className="text-muted-foreground hover:text-foreground"
-                  onClick={() => setReviewOffer(null)}
-                  aria-label="Tutup review perubahan"
+      <div className="chat-sidebar-panels">
+        <div
+          ref={chatPanelRef}
+          className="chat-sidebar-panel"
+          role="tabpanel"
+          aria-labelledby="chat-sidebar-tab-chat"
+        >
+          <div className="flex min-h-0 flex-1 flex-col">
+            <div className="flex items-center justify-between gap-3 border-b py-2 max-h-[35px] h-[35px] px-2">
+              <div className="flex items-center justify-between gap-1 w-full">
+                <Select
+                  value={sessionId ?? "new"}
+                  onValueChange={selectSession}
+                  disabled={!!pending || sessionsLoading}
                 >
-                  <X className="size-3" />
-                </button>
-              </div>
-              <p className="text-xs text-muted-foreground">
-                {describeDeferredReview(reviewOffer.changes)} · chat tetap bisa dilanjutkan
-              </p>
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-7 self-start text-xs"
-                onClick={() =>
-                  dispatchReview(reviewOffer.runId, reviewOffer.changes, { applied: true })}
-              >
-                Review &amp; revert
-              </Button>
-            </div>
-          )
-          : null}
-
-        {contextLoading ? (
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <Spinner className="size-3" />
-            Membaca dokumen/tiket…
-          </div>
-        ) : null}
-
-        {error ? <p className="text-xs text-destructive">{error}</p> : null}
-
-        <div className="border-input focus-within:border-ring focus-within:ring-ring/50 flex flex-col rounded-md border bg-transparent shadow-xs focus-within:ring-[3px]">
-          {attachments.length
-            ? (
-              <div className="flex flex-wrap gap-1.5 px-2 pt-2">
-                {attachments.map((item) => (
-                  <div
-                    key={item.id}
-                    className="flex max-w-full items-center gap-1.5 rounded-md border bg-muted/40 px-1.5 py-1 text-xs"
+                  <SelectTrigger
+                    size="sm"
+                    className="h-7 min-w-0 flex-1 border-0 bg-transparent px-1 text-xs shadow-none focus-visible:ring-0 data-[size=sm]:h-7"
+                    aria-label="Sesi chat"
+                    aria-busy={sessionsLoading || undefined}
                   >
-                    {item.type === "image" && item.data
-                      ? <img src={item.data} alt="" className="size-6 rounded object-cover" />
-                      : item.type === "workspace"
-                      ? <FileCode2 className="size-3.5 text-muted-foreground" />
-                      : <FileText className="size-3.5 text-muted-foreground" />}
-                    <span className="max-w-40 truncate" title={item.path ?? item.name}>
-                      {item.type === "workspace" ? item.path : item.name}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setAttachments((current) => current.filter((a) => a.id !== item.id))}
-                      aria-label={`Hapus ${item.name}`}
-                      className="text-muted-foreground hover:text-foreground"
-                    >
-                      <X className="size-3" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )
-            : null}
-          <div className="flex items-center gap-2 px-2 pt-2">
-            <span className="w-9 shrink-0 text-[11px] text-muted-foreground">Role</span>
-            <Select
-              value={roleId ?? "none"}
-              onValueChange={(value) => {
-                const next = value === "none" ? null : value;
-                setRoleId(next);
-                const role = roles.find((item) => item.id === next);
-                if (
-                  role?.providerId &&
-                  providers.some((provider) => provider.id === role.providerId)
-                ) {
-                  setProviderId(role.providerId);
-                }
-              }}
-              disabled={!!pending}
-            >
-              <SelectTrigger
-                size="sm"
-                className="h-7 min-w-0 flex-1 border-0 bg-transparent px-1 text-xs shadow-none focus-visible:ring-0 data-[size=sm]:h-7"
-                aria-label="Role chat"
-              >
-                <SelectValue placeholder="Tanpa role" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  <SelectItem value="none" className="text-xs">Tanpa role</SelectItem>
-                  {roles.map((role) => (
-                    <SelectItem key={role.id} value={role.id} className="text-xs">
-                      {role.name}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-            {roleProviderId
-              ? (
-                <Badge variant="outline" className="h-5 shrink-0 px-1.5 text-[10px]">
-                  LLM role
-                </Badge>
-              )
-              : null}
-            {mode === "build"
-              ? (
+                    <SelectValue
+                      placeholder={sessionsLoading
+                        ? "Memuat sesi…"
+                        : "Chat baru"}
+                      className="text-xs"
+                    />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      <SelectItem value="new">
+                        <div className="flex items-center gap-2 text-xs">
+                          <Plus size={12} />
+                          Chat baru
+                        </div>
+                      </SelectItem>
+                      {sessions.map((session) => (
+                        <SelectItem key={session.id} value={session.id}>
+                          <div className="flex min-w-0 items-center gap-2 text-xs">
+                            <span className="truncate">{session.title}</span>
+                            {session.source === "cursor"
+                              ? (
+                                <CliAgentBadge
+                                  kind="cursor"
+                                  label="Cursor"
+                                  className="shrink-0 text-[10px]"
+                                />
+                              )
+                              : null}
+                          </div>
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
                 <Button
-                  type="button"
-                  size="sm"
-                  variant={isolatedWorktree ? "secondary" : "ghost"}
-                  className="h-7 shrink-0 gap-1 px-2 text-[10px]"
-                  aria-pressed={isolatedWorktree}
-                  aria-label="Run in isolated worktree"
-                  onClick={() => setIsolatedWorktree((current) => !current)}
-                  title="Run in isolated worktree — Build berjalan di branch + worktree sementara, working tree utama tidak tersentuh."
+                  size="icon"
+                  variant={isolateOpen ? "secondary" : "ghost"}
+                  onClick={() => setIsolateOpen((open) => !open)}
+                  aria-label={t("terminal.isolate.open")}
+                  title={t("terminal.isolate.open")}
+                  aria-expanded={isolateOpen}
+                  aria-controls="chat-isolate-activity"
                 >
-                  <GitBranch className="size-3" />
-                  Worktree
+                  <SquareTerminal />
                 </Button>
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  onClick={removeSession}
+                  disabled={!sessionId || !!pending}
+                  aria-label="Hapus sesi chat"
+                >
+                  <Trash2 />
+                </Button>
+              </div>
+            </div>
+
+            {isolateOpen
+              ? (
+                <ChatIsolateActivity
+                  projectId={projectId}
+                  sessionId={sessionId}
+                  enabled={!hidden}
+                  onClose={() => setIsolateOpen(false)}
+                />
               )
               : null}
-          </div>
-          <div className="relative">
-            {skillMenuOpen ? (
-              <SkillMentionMenu
-                skills={filteredSkills}
-                activeIndex={Math.min(skillActiveIndex, Math.max(filteredSkills.length - 1, 0))}
-                onHover={setSkillActiveIndex}
-                onSelect={applySkillMention}
-              />
-            ) : null}
 
-            {mentionMenuOpen && !skillMenuOpen ? (
-              <ContextMentionMenu
-                options={mentionOptions}
-                activeIndex={Math.min(
-                  mentionActiveIndex,
-                  Math.max(mentionOptions.length - 1, 0),
-                )}
-                loading={mentionLoading}
-                onHover={setMentionActiveIndex}
-                onSelect={applyMentionOption}
-              />
-            ) : null}
-            {selectedSkill ? (
-              <div className="flex items-center gap-1 px-3 pt-2">
-                <Badge variant="secondary" className="gap-1 font-mono text-[10px]">
-                  <Sparkles className="size-3" />
-                  /{selectedSkill.name}
-                  <button
-                    type="button"
-                    className="ml-0.5 rounded-sm opacity-70 hover:opacity-100"
-                    aria-label="Hapus skill"
-                    onClick={() => setSelectedSkill(null)}
-                  >
-                    <X className="size-3" />
-                  </button>
-                </Badge>
-              </div>
-            ) : null}
+            <ChatMessageList
+              entries={entries}
+              steps={steps}
+              sending={sending}
+              permissionBusy={permissionBusy}
+              fontFamily={chatFontFamily}
+              fontSize={chatFontSize}
+              projectId={projectId}
+              onOpenFile={openChangedFile}
+              onDecidePermission={decidePermission}
+            />
 
-            {mentions.length ? (
-              <div className="flex flex-wrap gap-1.5 px-3 pt-2">
-                {mentions.map((mention) => (
-                  <Badge
-                    key={mention.id}
-                    variant="secondary"
-                    className="gap-1 text-[10px]"
-                    title={mention.title ?? mentionChipLabel(mention)}
-                  >
-                    <MentionKindIcon kind={mention.kind} className="size-3" />
-                    <span className="max-w-40 truncate font-mono">
-                      {mentionChipLabel(mention)}
-                    </span>
-                    <button
-                      type="button"
-                      className="ml-0.5 rounded-sm opacity-70 hover:opacity-100"
-                      aria-label={`Hapus konteks ${mention.label}`}
+            <div className="flex flex-col gap-2 border-t p-3">
+              <ChatBackgroundRunBanner
+                projectId={projectId}
+                sessionId={sessionId}
+                enabled={!hidden && !sending && !pending}
+                onStep={mergeStep}
+                onAttachSession={handleAttachRunSession}
+                onEnd={handleBackgroundRunEnd}
+              />
+
+              {pending && pending.changes.length > 0
+                ? (
+                  <div className="flex flex-col gap-2 rounded-md border bg-card p-3">
+                    <p className="text-xs font-medium">
+                      Perubahan menunggu review
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      Diff dan tombol accept/reject tersedia di tab editor.
+                    </p>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="self-start"
                       onClick={() =>
-                        setMentions((current) =>
-                          current.filter((item) => item.id !== mention.id)
-                        )}
+                        dispatchReview(pending.runId, pending.changes)}
                     >
-                      <X className="size-3" />
-                    </button>
-                  </Badge>
-                ))}
+                      Buka review
+                    </Button>
+                  </div>
+                )
+                : null}
+
+              {reviewOffer && reviewOffer.changes.length > 0
+                ? (
+                  <div className="flex flex-col gap-1.5 rounded-md border border-primary/30 bg-primary/5 p-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="text-xs font-medium">
+                        Perubahan sudah diterapkan
+                      </p>
+                      <button
+                        type="button"
+                        className="text-muted-foreground hover:text-foreground"
+                        onClick={() => setReviewOffer(null)}
+                        aria-label="Tutup review perubahan"
+                      >
+                        <X className="size-3" />
+                      </button>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      {describeDeferredReview(reviewOffer.changes)}{" "}
+                      · chat tetap bisa dilanjutkan
+                    </p>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-7 self-start text-xs"
+                      onClick={() =>
+                        dispatchReview(reviewOffer.runId, reviewOffer.changes, {
+                          applied: true,
+                        })}
+                    >
+                      Review &amp; revert
+                    </Button>
+                  </div>
+                )
+                : null}
+
+              {contextLoading
+                ? (
+                  <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                    <Spinner className="size-3" />
+                    Membaca dokumen/tiket…
+                  </div>
+                )
+                : null}
+
+              {error
+                ? <p className="text-xs text-destructive">{error}</p>
+                : null}
+
+              <div className="border-input focus-within:border-ring focus-within:ring-ring/50 flex flex-col rounded-md border bg-transparent shadow-xs focus-within:ring-[3px]">
+                {attachments.length
+                  ? (
+                    <div className="flex flex-wrap gap-1.5 px-2 pt-2">
+                      {attachments.map((item) => (
+                        <div
+                          key={item.id}
+                          className="flex max-w-full items-center gap-1.5 rounded-md border bg-muted/40 px-1.5 py-1 text-xs"
+                        >
+                          {item.type === "image" && item.data
+                            ? (
+                              <img
+                                src={item.data}
+                                alt=""
+                                className="size-6 rounded object-cover"
+                              />
+                            )
+                            : item.type === "workspace"
+                            ? (
+                              <FileCode2 className="size-3.5 text-muted-foreground" />
+                            )
+                            : (
+                              <FileText className="size-3.5 text-muted-foreground" />
+                            )}
+                          <span
+                            className="max-w-40 truncate"
+                            title={item.path ?? item.name}
+                          >
+                            {item.type === "workspace" ? item.path : item.name}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setAttachments((current) =>
+                                current.filter((a) => a.id !== item.id)
+                              )}
+                            aria-label={`Hapus ${item.name}`}
+                            className="text-muted-foreground hover:text-foreground"
+                          >
+                            <X className="size-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )
+                  : null}
+                <div className="flex items-center gap-2 px-2 pt-2">
+                  <span className="w-9 shrink-0 text-[11px] text-muted-foreground">
+                    Role
+                  </span>
+                  <Select
+                    value={roleId ?? "none"}
+                    onValueChange={(value) => {
+                      const next = value === "none" ? null : value;
+                      setRoleId(next);
+                      const role = roles.find((item) => item.id === next);
+                      if (
+                        role?.providerId &&
+                        providers.some((provider) =>
+                          provider.id === role.providerId
+                        )
+                      ) {
+                        setProviderId(role.providerId);
+                      }
+                    }}
+                    disabled={!!pending}
+                  >
+                    <SelectTrigger
+                      size="sm"
+                      className="h-7 min-w-0 flex-1 border-0 bg-transparent px-1 text-xs shadow-none focus-visible:ring-0 data-[size=sm]:h-7"
+                      aria-label="Role chat"
+                    >
+                      <SelectValue placeholder="Tanpa role" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectGroup>
+                        <SelectItem value="none" className="text-xs">
+                          Tanpa role
+                        </SelectItem>
+                        {roles.map((role) => (
+                          <SelectItem
+                            key={role.id}
+                            value={role.id}
+                            className="text-xs"
+                          >
+                            {role.name}
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
+                  {roleProviderId
+                    ? (
+                      <Badge
+                        variant="outline"
+                        className="h-5 shrink-0 px-1.5 text-[10px]"
+                      >
+                        LLM role
+                      </Badge>
+                    )
+                    : null}
+                  {mode === "build"
+                    ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={isolatedWorktree ? "secondary" : "ghost"}
+                        className="h-7 shrink-0 gap-1 px-2 text-[10px]"
+                        aria-pressed={isolatedWorktree}
+                        aria-label="Run in isolated worktree"
+                        onClick={() =>
+                          setIsolatedWorktree((current) => !current)}
+                        title="Run in isolated worktree — Build berjalan di branch + worktree sementara, working tree utama tidak tersentuh."
+                      >
+                        <GitBranch className="size-3" />
+                        Worktree
+                      </Button>
+                    )
+                    : null}
+                </div>
+                <div className="relative">
+                  {skillMenuOpen
+                    ? (
+                      <SkillMentionMenu
+                        skills={filteredSkills}
+                        activeIndex={Math.min(
+                          skillActiveIndex,
+                          Math.max(filteredSkills.length - 1, 0),
+                        )}
+                        onHover={setSkillActiveIndex}
+                        onSelect={applySkillMention}
+                      />
+                    )
+                    : null}
+
+                  {mentionMenuOpen && !skillMenuOpen
+                    ? (
+                      <ContextMentionMenu
+                        options={mentionOptions}
+                        activeIndex={Math.min(
+                          mentionActiveIndex,
+                          Math.max(mentionOptions.length - 1, 0),
+                        )}
+                        loading={mentionLoading}
+                        onHover={setMentionActiveIndex}
+                        onSelect={applyMentionOption}
+                      />
+                    )
+                    : null}
+                  {selectedSkill
+                    ? (
+                      <div className="flex items-center gap-1 px-3 pt-2">
+                        <Badge
+                          variant="secondary"
+                          className="gap-1 font-mono text-[10px]"
+                        >
+                          <Sparkles className="size-3" />
+                          /{selectedSkill.name}
+                          <button
+                            type="button"
+                            className="ml-0.5 rounded-sm opacity-70 hover:opacity-100"
+                            aria-label="Hapus skill"
+                            onClick={() => setSelectedSkill(null)}
+                          >
+                            <X className="size-3" />
+                          </button>
+                        </Badge>
+                      </div>
+                    )
+                    : null}
+
+                  {mentions.length
+                    ? (
+                      <div className="flex flex-wrap gap-1.5 px-3 pt-2">
+                        {mentions.map((mention) => (
+                          <Badge
+                            key={mention.id}
+                            variant="secondary"
+                            className="gap-1 text-[10px]"
+                            title={mention.title ?? mentionChipLabel(mention)}
+                          >
+                            <MentionKindIcon
+                              kind={mention.kind}
+                              className="size-3"
+                            />
+                            <span className="max-w-40 truncate font-mono">
+                              {mentionChipLabel(mention)}
+                            </span>
+                            <button
+                              type="button"
+                              className="ml-0.5 rounded-sm opacity-70 hover:opacity-100"
+                              aria-label={`Hapus konteks ${mention.label}`}
+                              onClick={() =>
+                                setMentions((current) =>
+                                  current.filter((item) =>
+                                    item.id !== mention.id
+                                  )
+                                )}
+                            >
+                              <X className="size-3" />
+                            </button>
+                          </Badge>
+                        ))}
+                      </div>
+                    )
+                    : null}
+                  <textarea
+                    ref={textareaRef}
+                    value={input}
+                    onChange={(event) => {
+                      const value = event.target.value;
+                      setInput(value);
+                      const parsed = parseSlashSkill(value);
+                      if (parsed.skillName) {
+                        const match = enabledSkills.find((skill) =>
+                          skill.name === parsed.skillName
+                        );
+                        if (match) setSelectedSkill(match);
+                      }
+                      syncSkillMenu(value, event.target.selectionStart);
+                      syncMentionMenu(value, event.target.selectionStart);
+                    }}
+                    onKeyDown={(event) => {
+                      // NEXT-3: navigasi popover `@` — sama dengan SkillMentionMenu.
+                      if (
+                        mentionMenuOpen && !skillMenuOpen &&
+                        mentionOptions.length > 0
+                      ) {
+                        if (event.key === "ArrowDown") {
+                          event.preventDefault();
+                          setMentionActiveIndex((index) =>
+                            (index + 1) % mentionOptions.length
+                          );
+                          return;
+                        }
+                        if (event.key === "ArrowUp") {
+                          event.preventDefault();
+                          setMentionActiveIndex(
+                            (index) => (index - 1 + mentionOptions.length) %
+                              mentionOptions.length,
+                          );
+                          return;
+                        }
+                        if (event.key === "Enter" || event.key === "Tab") {
+                          event.preventDefault();
+                          applyMentionOption(
+                            mentionOptions[
+                              Math.min(
+                                mentionActiveIndex,
+                                mentionOptions.length - 1,
+                              )
+                            ],
+                          );
+                          return;
+                        }
+                        if (event.key === "Escape") {
+                          event.preventDefault();
+                          setMentionMenuOpen(false);
+                          return;
+                        }
+                      }
+                      if (skillMenuOpen && filteredSkills.length > 0) {
+                        if (event.key === "ArrowDown") {
+                          event.preventDefault();
+                          setSkillActiveIndex((index) =>
+                            (index + 1) % filteredSkills.length
+                          );
+                          return;
+                        }
+                        if (event.key === "ArrowUp") {
+                          event.preventDefault();
+                          setSkillActiveIndex((index) =>
+                            (index - 1 + filteredSkills.length) %
+                            filteredSkills.length
+                          );
+                          return;
+                        }
+                        if (event.key === "Enter" || event.key === "Tab") {
+                          event.preventDefault();
+                          const option = filteredSkills[
+                            Math.min(
+                              skillActiveIndex,
+                              filteredSkills.length - 1,
+                            )
+                          ];
+                          if (
+                            event.key === "Enter" &&
+                            input.trim().toLowerCase() ===
+                              `/${option.name}`.toLowerCase()
+                          ) {
+                            void send();
+                            return;
+                          }
+                          applySkillMention(option);
+                          return;
+                        }
+                        if (event.key === "Escape") {
+                          event.preventDefault();
+                          setSkillMenuOpen(false);
+                          return;
+                        }
+                      }
+                      if (event.key === "Enter" && !event.shiftKey) {
+                        event.preventDefault();
+                        void send();
+                      }
+                    }}
+                    onPaste={(event) => {
+                      const files = Array.from(event.clipboardData.files);
+                      if (files.length) {
+                        event.preventDefault();
+                        void handleFiles(files);
+                        return;
+                      }
+                      // Opt-out: Shift+Paste selalu menempel teks mentah.
+                      if (event.shiftKey) return;
+
+                      /**
+                       * Paste ringkas: seleksi baris yang baru disalin dari tab editor
+                       * ditempel sebagai `path/file.ts:1-10` saja, bukan puluhan baris
+                       * kode. Isi kode tetap ikut sebagai lampiran teks (chip di atas
+                       * composer) supaya model menerima bagian yang diblok.
+                       */
+                      const snippet = matchEditorSnippet(
+                        event.clipboardData.getData("text/plain"),
+                      );
+                      if (!snippet) return;
+                      const label = snippetLabel(snippet);
+                      const attached = attachments.some((item) =>
+                        item.type === "text" && item.name === label
+                      );
+                      // Kuota lampiran habis: biarkan paste mentah supaya kode tidak hilang.
+                      if (
+                        !attached && attachments.length >= MAX_ATTACHMENTS
+                      ) return;
+
+                      event.preventDefault();
+                      const element = textareaRef.current;
+                      const start = element?.selectionStart ?? input.length;
+                      const end = element?.selectionEnd ?? start;
+                      const insertion = insertSnippetToken(
+                        input,
+                        start,
+                        end,
+                        label,
+                      );
+                      setInput(insertion.text);
+                      addSnippetAttachment(snippet);
+                      requestAnimationFrame(() => {
+                        const node = textareaRef.current;
+                        if (!node) return;
+                        node.focus();
+                        node.setSelectionRange(
+                          insertion.caret,
+                          insertion.caret,
+                        );
+                      });
+                    }}
+                    placeholder={pending
+                      ? "Selesaikan persetujuan dulu…"
+                      : "Tulis pesan… /skill-name · Enter kirim"}
+                    disabled={!!pending}
+                    rows={3}
+                    className="chat-composer-input w-full resize-none border-0 bg-transparent px-3 py-2 outline-none disabled:opacity-60"
+                    style={{
+                      fontFamily: chatFontFamily,
+                      fontSize: `${chatFontSize}px`,
+                    }}
+                  />
+                </div>
+                {/* NEXT-4: indikator context window + tombol Compact session. */}
+                <ContextUsageBar
+                  projectId={projectId}
+                  sessionId={sessionId}
+                  refreshKey={`${entries.length}-${
+                    sending ? "sending" : "idle"
+                  }`}
+                  disabled={sending || !!pending}
+                />
+                <div className="flex items-center gap-1 px-2 pb-2">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    multiple
+                    accept="image/png,image/jpeg,image/gif,image/webp,text/*,.md,.markdown,.json,.jsonc,.ts,.tsx,.js,.jsx,.mjs,.cjs,.css,.scss,.html,.xml,.yml,.yaml,.toml,.ini,.env,.rb,.py,.go,.rs,.java,.kt,.swift,.php,.sh,.bash,.zsh,.sql,.csv,.log,.diff,.patch"
+                    className="hidden"
+                    onChange={(event) => {
+                      const files = event.target.files;
+                      if (files) void handleFiles(Array.from(files));
+                      event.target.value = "";
+                    }}
+                  />
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    className="size-7 shrink-0"
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={!!pending}
+                    aria-label="Lampirkan file"
+                    title="Lampirkan gambar/file — atau seret file dari Explorer"
+                  >
+                    <Paperclip />
+                  </Button>
+                  <Select
+                    value={mode}
+                    onValueChange={(value) => setMode(value as ChatMode)}
+                    disabled={!!pending}
+                  >
+                    <SelectTrigger
+                      size="sm"
+                      className="h-7 w-[4.75rem] shrink-0 border-0 bg-transparent px-1 text-xs shadow-none focus-visible:ring-0 data-[size=sm]:h-7"
+                      aria-label="Mode chat"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectGroup>
+                        <SelectItem value="plan" className="text-xs">
+                          Plan
+                        </SelectItem>
+                        <SelectItem value="build" className="text-xs">
+                          Build
+                        </SelectItem>
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
+                  <Select
+                    value={providerId || undefined}
+                    onValueChange={setProviderId}
+                    disabled={providers.length === 0 || !!pending ||
+                      !!roleProviderId}
+                  >
+                    <SelectTrigger
+                      size="sm"
+                      className="h-7 min-w-0 flex-1 border-0 bg-transparent px-1 text-xs shadow-none focus-visible:ring-0 data-[size=sm]:h-7"
+                      aria-label="Pilih provider / model"
+                      title={roleProviderId
+                        ? "Provider ditentukan oleh role"
+                        : undefined}
+                    >
+                      <SelectValue placeholder="Provider" />
+                    </SelectTrigger>
+                    <SelectContent className="min-w-[14rem]">
+                      {providers.map((provider) => (
+                        <SelectGroup key={provider.id}>
+                          <SelectLabel className="text-xs">
+                            {provider.name}
+                          </SelectLabel>
+                          <SelectItem value={provider.id} className="text-xs">
+                            <span className="flex items-center gap-2">
+                              <CliProviderIcon
+                                provider={provider.provider}
+                                className="size-3.5"
+                              />
+                              <span>
+                                {provider.model
+                                  ? provider.model
+                                  : provider.name}
+                                {isCliLlmProvider(provider)
+                                  ? ` ${t("settings.llm.cli.badgeParen")}`
+                                  : ""}
+                              </span>
+                            </span>
+                          </SelectItem>
+                        </SelectGroup>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Select
+                    value={variant}
+                    onValueChange={setVariant}
+                    disabled={!!pending}
+                  >
+                    <SelectTrigger
+                      size="sm"
+                      className="h-7 w-20 shrink-0 border-0 bg-transparent px-1 text-xs shadow-none focus-visible:ring-0 data-[size=sm]:h-7"
+                      aria-label="Variant model"
+                    >
+                      <SelectValue placeholder="Variant" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectGroup>
+                        {VARIANTS.map((item) => (
+                          <SelectItem
+                            key={item.id}
+                            value={item.id}
+                            className="text-xs"
+                          >
+                            {item.label}
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
+                  <Button
+                    type="button"
+                    size="icon"
+                    className="ml-auto size-7 shrink-0"
+                    onClick={sending ? stop : send}
+                    disabled={!sending && (!!pending ||
+                      (!input.trim() && attachments.length === 0 &&
+                        !selectedSkill) ||
+                      providers.length === 0)}
+                    aria-label={sending ? "Hentikan" : "Kirim"}
+                    title={sending ? "Hentikan" : "Kirim"}
+                  >
+                    {sending ? <Square /> : <Send />}
+                  </Button>
+                </div>
               </div>
-            ) : null}
-            <textarea
-              ref={textareaRef}
-              value={input}
-              onChange={(event) => {
-                const value = event.target.value;
-                setInput(value);
-                const parsed = parseSlashSkill(value);
-                if (parsed.skillName) {
-                  const match = enabledSkills.find((skill) => skill.name === parsed.skillName);
-                  if (match) setSelectedSkill(match);
-                }
-                syncSkillMenu(value, event.target.selectionStart);
-                syncMentionMenu(value, event.target.selectionStart);
-              }}
-              onKeyDown={(event) => {
-                // NEXT-3: navigasi popover `@` — sama dengan SkillMentionMenu.
-                if (mentionMenuOpen && !skillMenuOpen && mentionOptions.length > 0) {
-                  if (event.key === "ArrowDown") {
-                    event.preventDefault();
-                    setMentionActiveIndex((index) => (index + 1) % mentionOptions.length);
-                    return;
-                  }
-                  if (event.key === "ArrowUp") {
-                    event.preventDefault();
-                    setMentionActiveIndex(
-                      (index) => (index - 1 + mentionOptions.length) % mentionOptions.length,
-                    );
-                    return;
-                  }
-                  if (event.key === "Enter" || event.key === "Tab") {
-                    event.preventDefault();
-                    applyMentionOption(
-                      mentionOptions[Math.min(mentionActiveIndex, mentionOptions.length - 1)],
-                    );
-                    return;
-                  }
-                  if (event.key === "Escape") {
-                    event.preventDefault();
-                    setMentionMenuOpen(false);
-                    return;
-                  }
-                }
-                if (skillMenuOpen && filteredSkills.length > 0) {
-                  if (event.key === "ArrowDown") {
-                    event.preventDefault();
-                    setSkillActiveIndex((index) => (index + 1) % filteredSkills.length);
-                    return;
-                  }
-                  if (event.key === "ArrowUp") {
-                    event.preventDefault();
-                    setSkillActiveIndex((index) =>
-                      (index - 1 + filteredSkills.length) % filteredSkills.length
-                    );
-                    return;
-                  }
-                  if (event.key === "Enter" || event.key === "Tab") {
-                    event.preventDefault();
-                    const option =
-                      filteredSkills[Math.min(skillActiveIndex, filteredSkills.length - 1)];
-                    if (
-                      event.key === "Enter" &&
-                      input.trim().toLowerCase() === `/${option.name}`.toLowerCase()
-                    ) {
-                      void send();
-                      return;
-                    }
-                    applySkillMention(option);
-                    return;
-                  }
-                  if (event.key === "Escape") {
-                    event.preventDefault();
-                    setSkillMenuOpen(false);
-                    return;
-                  }
-                }
-                if (event.key === "Enter" && !event.shiftKey) {
-                  event.preventDefault();
-                  void send();
-                }
-              }}
-              onPaste={(event) => {
-                const files = Array.from(event.clipboardData.files);
-                if (files.length) {
-                  event.preventDefault();
-                  void handleFiles(files);
-                  return;
-                }
-                // Opt-out: Shift+Paste selalu menempel teks mentah.
-                if (event.shiftKey) return;
-
-                /**
-                 * Paste ringkas: seleksi baris yang baru disalin dari tab editor
-                 * ditempel sebagai `path/file.ts:1-10` saja, bukan puluhan baris
-                 * kode. Isi kode tetap ikut sebagai lampiran teks (chip di atas
-                 * composer) supaya model menerima bagian yang diblok.
-                 */
-                const snippet = matchEditorSnippet(event.clipboardData.getData("text/plain"));
-                if (!snippet) return;
-                const label = snippetLabel(snippet);
-                const attached = attachments.some((item) =>
-                  item.type === "text" && item.name === label
-                );
-                // Kuota lampiran habis: biarkan paste mentah supaya kode tidak hilang.
-                if (!attached && attachments.length >= MAX_ATTACHMENTS) return;
-
-                event.preventDefault();
-                const element = textareaRef.current;
-                const start = element?.selectionStart ?? input.length;
-                const end = element?.selectionEnd ?? start;
-                const insertion = insertSnippetToken(input, start, end, label);
-                setInput(insertion.text);
-                addSnippetAttachment(snippet);
-                requestAnimationFrame(() => {
-                  const node = textareaRef.current;
-                  if (!node) return;
-                  node.focus();
-                  node.setSelectionRange(insertion.caret, insertion.caret);
-                });
-              }}
-              placeholder={pending
-                ? "Selesaikan persetujuan dulu…"
-                : "Tulis pesan… /skill-name · Enter kirim"}
-              disabled={!!pending}
-              rows={3}
-              className="chat-composer-input w-full resize-none border-0 bg-transparent px-3 py-2 outline-none disabled:opacity-60"
-              style={{ fontFamily: chatFontFamily, fontSize: `${chatFontSize}px` }}
-            />
+            </div>
           </div>
-          {/* NEXT-4: indikator context window + tombol Compact session. */}
-          <ContextUsageBar
+        </div>
+
+        <div
+          ref={sessionPanelRef}
+          className="chat-sidebar-panel"
+          role="tabpanel"
+          aria-labelledby="chat-sidebar-tab-session"
+        >
+          <ChatSessionsMenu
             projectId={projectId}
-            sessionId={sessionId}
-            refreshKey={`${entries.length}-${sending ? "sending" : "idle"}`}
-            disabled={sending || !!pending}
+            currentSessionId={sessionId}
+            disabled={!!pending || sending}
+            active={!hidden && sidebarTab === "session"}
+            onDeleted={(ids) => {
+              void refreshSessions();
+              if (sessionId && ids.includes(sessionId)) {
+                void selectSession("new");
+              }
+            }}
+            onOpenSession={(id) => {
+              void selectSession(id);
+              setSidebarTab("chat");
+            }}
+            onResumed={() => setSidebarTab("chat")}
           />
-          <div className="flex items-center gap-1 px-2 pb-2">
-            <input
-              ref={fileInputRef}
-              type="file"
-              multiple
-              accept="image/png,image/jpeg,image/gif,image/webp,text/*,.md,.markdown,.json,.jsonc,.ts,.tsx,.js,.jsx,.mjs,.cjs,.css,.scss,.html,.xml,.yml,.yaml,.toml,.ini,.env,.rb,.py,.go,.rs,.java,.kt,.swift,.php,.sh,.bash,.zsh,.sql,.csv,.log,.diff,.patch"
-              className="hidden"
-              onChange={(event) => {
-                const files = event.target.files;
-                if (files) void handleFiles(Array.from(files));
-                event.target.value = "";
-              }}
-            />
-            <Button
-              type="button"
-              size="icon"
-              variant="ghost"
-              className="size-7 shrink-0"
-              onClick={() => fileInputRef.current?.click()}
-              disabled={!!pending}
-              aria-label="Lampirkan file"
-              title="Lampirkan gambar/file — atau seret file dari Explorer"
-            >
-              <Paperclip />
-            </Button>
-            <Select
-              value={mode}
-              onValueChange={(value) => setMode(value as ChatMode)}
-              disabled={!!pending}
-            >
-              <SelectTrigger
-                size="sm"
-                className="h-7 w-[4.75rem] shrink-0 border-0 bg-transparent px-1 text-xs shadow-none focus-visible:ring-0 data-[size=sm]:h-7"
-                aria-label="Mode chat"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  <SelectItem value="plan" className="text-xs">Plan</SelectItem>
-                  <SelectItem value="build" className="text-xs">Build</SelectItem>
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-            <Select
-              value={providerId || undefined}
-              onValueChange={setProviderId}
-              disabled={providers.length === 0 || !!pending || !!roleProviderId}
-            >
-              <SelectTrigger
-                size="sm"
-                className="h-7 min-w-0 flex-1 border-0 bg-transparent px-1 text-xs shadow-none focus-visible:ring-0 data-[size=sm]:h-7"
-                aria-label="Pilih provider / model"
-                title={roleProviderId ? "Provider ditentukan oleh role" : undefined}
-              >
-                <SelectValue placeholder="Provider" />
-              </SelectTrigger>
-              <SelectContent className="min-w-[14rem]">
-                {providers.map((provider) => (
-                  <SelectGroup key={provider.id}>
-                    <SelectLabel className="text-xs">{provider.name}</SelectLabel>
-                    <SelectItem value={provider.id} className="text-xs">
-                      <span className="flex items-center gap-2">
-                        <CliProviderIcon
-                          provider={provider.provider}
-                          className="size-3.5"
-                        />
-                        <span>
-                          {provider.model ? provider.model : provider.name}
-                          {isCliLlmProvider(provider)
-                            ? ` ${t("settings.llm.cli.badgeParen")}`
-                            : ""}
-                        </span>
-                      </span>
-                    </SelectItem>
-                  </SelectGroup>
-                ))}
-              </SelectContent>
-            </Select>
-            <Select value={variant} onValueChange={setVariant} disabled={!!pending}>
-              <SelectTrigger
-                size="sm"
-                className="h-7 w-20 shrink-0 border-0 bg-transparent px-1 text-xs shadow-none focus-visible:ring-0 data-[size=sm]:h-7"
-                aria-label="Variant model"
-              >
-                <SelectValue placeholder="Variant" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  {VARIANTS.map((item) => (
-                    <SelectItem key={item.id} value={item.id} className="text-xs">
-                      {item.label}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-            <Button
-              type="button"
-              size="icon"
-              className="ml-auto size-7 shrink-0"
-              onClick={sending ? stop : send}
-              disabled={!sending && (!!pending ||
-                (!input.trim() && attachments.length === 0 && !selectedSkill) ||
-                providers.length === 0)}
-              aria-label={sending ? "Hentikan" : "Kirim"}
-              title={sending ? "Hentikan" : "Kirim"}
-            >
-              {sending ? <Square /> : <Send />}
-            </Button>
-          </div>
         </div>
       </div>
     </aside>

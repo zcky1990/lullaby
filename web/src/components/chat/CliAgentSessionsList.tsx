@@ -53,6 +53,7 @@ import { useI18n } from "@/lib/i18n";
 interface Props {
   projectId: string | null;
   open: boolean;
+  fill?: boolean;
   onResumed: () => void;
 }
 
@@ -62,7 +63,12 @@ const SCOPE_KEY: Record<CliSessionScope, string> = {
   all: "cliSessions.scope.all",
 };
 
-export function CliAgentSessionsList({ projectId, open, onResumed }: Props) {
+export function CliAgentSessionsList({
+  projectId,
+  open,
+  fill = false,
+  onResumed,
+}: Props) {
   const { t } = useI18n();
   const [scope, setScope] = useState<CliSessionScope>(
     projectId ? "workspace" : "all",
@@ -145,7 +151,10 @@ export function CliAgentSessionsList({ projectId, open, onResumed }: Props) {
     : t("cliSessions.empty");
 
   return (
-    <div className="flex flex-col" data-cli-sessions-menu>
+    <div
+      className={fill ? "flex min-h-0 flex-1 flex-col" : "flex flex-col"}
+      data-cli-sessions-menu
+    >
       <div className="flex flex-col gap-2 px-2 py-2">
         <FieldSet className="gap-2">
           <FieldLegend variant="label">
@@ -220,7 +229,11 @@ export function CliAgentSessionsList({ projectId, open, onResumed }: Props) {
         </Button>
       </div>
       <Separator />
-      <div className="max-h-72 overflow-y-auto px-1 py-1">
+      <div
+        className={fill
+          ? "min-h-0 flex-1 overflow-y-auto px-1 py-1"
+          : "max-h-72 overflow-y-auto px-1 py-1"}
+      >
         {loading
           ? (
             <div className="flex flex-col gap-2 p-2" aria-busy="true">

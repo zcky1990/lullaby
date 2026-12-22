@@ -1,14 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import {
   Maximize2,
+  MessageSquare,
   Minimize2,
   Minus,
   PanelLeft,
   Settings,
   X,
 } from "lucide-react";
-import { ChatSessionsMenu } from "@/components/chat/ChatSessionsMenu";
-import { readActiveProjectId } from "@/lib/active-project";
 import { syncWindowTitle } from "@/lib/bindings";
 import { CHAT_OPEN_REQUEST_EVENT } from "@/lib/chat-drag";
 import { publishChromeState, subscribeChromeCommand } from "@/lib/chrome";
@@ -59,12 +58,8 @@ const CHROME_CLOSE =
  * permukaan bar (termasuk area kosong di antara tombol kanan) bisa dipakai
  * memindahkan window dan klik ganda untuk maximize/restore.
  *
- * Kontrol **Chat** di title bar digabung dengan menu sesi (`ChatSessionsMenu`):
- * ikon Chat membuka/menutup panel, panah membuka dropdown sesi chat dan agent
- * Cursor/Antigravity. `projectId` dibaca dari `readActiveProjectId()`
- * (localStorage) supaya `App.tsx` tidak perlu prop baru — nilainya diambil
- * ulang setiap render, dan bar ini ikut ter-render ulang saat `projectName`
- * berganti.
+ * Tombol **Chat** membuka/menutup sidebar kanan. Kelola sesi ada di tab
+ * **Sesi** pada sidebar itu, bukan dropdown title bar.
  */
 export function TitleBar({
   chatOpen,
@@ -81,8 +76,6 @@ export function TitleBar({
   const [caps, setCaps] = useState<WindowCapabilities>(NO_WINDOW_CAPABILITIES);
   /** Drag window + klik ganda maximize untuk seluruh area bar. */
   const { onPointerDown } = useTitlebarDrag();
-  /** Project aktif untuk menu sesi chat (dibaca ulang tiap render). */
-  const activeProjectId = readActiveProjectId();
 
   const chatOpenRef = useRef(chatOpen);
   chatOpenRef.current = chatOpen;
@@ -222,12 +215,16 @@ export function TitleBar({
           {focusMode ? <Minimize2 /> : <Maximize2 />}
         </button>
 
-        <ChatSessionsMenu
-          projectId={activeProjectId}
-          variant="titlebar"
-          chatOpen={chatOpen}
-          onToggleChat={onToggleChat}
-        />
+        <button
+          type="button"
+          onClick={onToggleChat}
+          className={cn(CHROME_BUTTON, chatOpen ? CHROME_ACTIVE : CHROME_IDLE)}
+          aria-label={t("toolbar.chat")}
+          aria-pressed={chatOpen}
+          title={chatOpen ? t("toolbar.chat.close") : t("toolbar.chat")}
+        >
+          <MessageSquare />
+        </button>
 
         <button
           type="button"

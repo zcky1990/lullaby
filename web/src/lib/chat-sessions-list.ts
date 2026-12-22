@@ -1,5 +1,5 @@
 /**
- * Helper murni untuk daftar sesi chat (menu **Kelola sesi chat** di title bar).
+ * Helper murni untuk daftar sesi chat (tab **Sesi** di sidebar kanan).
  *
  * Semua logika yang tidak butuh React/DOM dipisah ke sini supaya bisa diuji
  * tanpa merender komponen: filter pencarian, seleksi banyak (toggle / pilih
@@ -82,7 +82,9 @@ export function toggleAllSessionSelection(
  */
 export function formatSessionWhen(value?: string | null): string {
   if (!value) return "";
-  const normalized = value.includes("T") ? value : `${value.replace(" ", "T")}Z`;
+  const normalized = value.includes("T")
+    ? value
+    : `${value.replace(" ", "T")}Z`;
   const date = new Date(normalized);
   if (Number.isNaN(date.getTime())) return "";
   try {

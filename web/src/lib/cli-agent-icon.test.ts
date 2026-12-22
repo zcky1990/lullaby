@@ -19,12 +19,14 @@ describe("ikon agent CLI", () => {
   });
 
   it("menyimpan aset hitam/putih untuk tema terang dan gelap", () => {
-    for (const name of [
-      "cursor-black.png",
-      "cursor-white.png",
-      "antigravity-black.png",
-      "antigravity-white.png",
-    ]) {
+    for (
+      const name of [
+        "cursor-black.png",
+        "cursor-white.png",
+        "antigravity-black.png",
+        "antigravity-white.png",
+      ]
+    ) {
       expect(existsSync(join(ASSET_DIR, name)), name).toBe(true);
     }
     const icon = read("../components/cli/CliAgentIcon.tsx");
@@ -47,7 +49,9 @@ describe("ikon agent CLI", () => {
     expect(read("../components/llm/LlmCliProviderForm.tsx")).toContain(
       'CliAgentIcon kind="antigravity"',
     );
-    expect(read("../components/RolesSettings.tsx")).toContain("CliProviderIcon");
+    expect(read("../components/RolesSettings.tsx")).toContain(
+      "CliProviderIcon",
+    );
     expect(read("../components/chat/CliAgentSessionsList.tsx")).toContain(
       "CliAgentIcon",
     );
@@ -57,6 +61,7 @@ describe("ikon agent CLI", () => {
     expect(read("../components/chat/ChatSessionsMenu.tsx")).toContain(
       "CliAgentBadge",
     );
+    expect(read("../components/ChatSidebar.tsx")).toContain("ChatSessionsMenu");
     expect(read("../components/ChatSidebar.tsx")).toContain("CliAgentBadge");
   });
 });

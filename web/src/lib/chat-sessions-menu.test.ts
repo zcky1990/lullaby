@@ -11,8 +11,8 @@ import {
 import { messages } from "@/lib/i18n/messages";
 
 /**
- * Guard menu **Kelola sesi chat** (VSX-7): panel dropdown di title bar,
- * pengganti dialog `ChatSessionsManager` yang dulu dipasang di footer composer.
+ * Guard panel **Kelola sesi chat**: tab Sesi di sidebar kanan,
+ * pengganti dropdown title bar / dialog `ChatSessionsManager`.
  */
 const read = (path: string) =>
   readFileSync(new URL(path, import.meta.url), "utf8");
@@ -20,6 +20,7 @@ const read = (path: string) =>
 const menu = read("../components/chat/ChatSessionsMenu.tsx");
 const legacyManager = read("../components/chat/ChatSessionsManager.tsx");
 const titleBar = read("../components/TitleBar.tsx");
+const sidebar = read("../components/ChatSidebar.tsx");
 const banner = read("../components/ChatBackgroundRunBanner.tsx");
 
 const rows = [
@@ -78,11 +79,9 @@ describe("chat-sessions-list: helper murni", () => {
     expect([...selected]).toEqual(["s2"]);
     expect(allRowsSelected(visible, selected)).toBe(true);
 
-    // Baris yang disembunyikan filter tidak ikut terhapus dari pilihan.
     const hidden = new Set(["s3"]);
     const afterAll = toggleAllSessionSelection(visible, hidden);
     expect([...afterAll].sort()).toEqual(["s2", "s3"]);
-    // Klik lagi = kosongkan hanya baris yang terlihat.
     const cleared = toggleAllSessionSelection(visible, afterAll);
     expect([...cleared]).toEqual(["s3"]);
   });
@@ -96,16 +95,16 @@ describe("chat-sessions-list: helper murni", () => {
   });
 });
 
-describe("menu Kelola sesi chat", () => {
-  it("berupa menu dropdown, bukan dialog", () => {
-    expect(menu).toContain("DropdownMenu");
-    expect(menu).toContain("DropdownMenuTrigger");
-    expect(menu).toContain("DropdownMenuContent");
+describe("panel Kelola sesi chat", () => {
+  it("berupa panel sidebar, bukan dialog atau dropdown", () => {
+    expect(menu).toContain("data-chat-sessions-panel");
+    expect(menu).not.toContain("DropdownMenu");
     expect(menu).not.toContain("Dialog");
     expect(menu).not.toContain('from "@/components/ui/dialog"');
+    expect(menu).not.toContain('from "@/components/ui/dropdown-menu"');
   });
 
-  it("menyediakan cari, hapus satu baris, dan hapus banyak", () => {
+  it("menyediakan cari, buka, hapus satu baris, dan hapus banyak", () => {
     expect(menu).toContain("filterSessionRows");
     expect(menu).toContain("toggleAllSessionSelection");
     expect(menu).toContain('t("chat.sessions.searchPlaceholder")');
@@ -113,6 +112,7 @@ describe("menu Kelola sesi chat", () => {
     expect(menu).toContain('t("chat.sessions.deleteSelected"');
     expect(menu).toContain('t("chat.sessions.view.agent")');
     expect(menu).toContain("CliAgentSessionsList");
+    expect(menu).toContain("onOpenSession");
   });
 
   it("semua penghapusan lewat bulk-delete transaksional", () => {
@@ -122,31 +122,28 @@ describe("menu Kelola sesi chat", () => {
     expect(menu).toContain("onDeleted?.(");
   });
 
-  it("trigger tidak memulai drag window di title bar", () => {
-    expect(menu).toContain("data-no-window-drag");
+  it("sidebar kanan menampilkan tab Chat dan Sesi", () => {
+    expect(sidebar).toContain('role="tablist"');
+    expect(sidebar).toContain('t("chat.sidebar.tab.chat")');
+    expect(sidebar).toContain('t("chat.sidebar.tab.session")');
+    expect(sidebar).toContain("<ChatSessionsMenu");
+    expect(sidebar).toContain("CHAT_SIDEBAR_TAB_EVENT");
+    expect(sidebar).toContain('setAttribute("hidden", "until-found")');
   });
 
-  it("menggabungkan toggle Chat dengan menu sesi di title bar", () => {
-    expect(menu).toContain("ButtonGroup");
-    expect(menu).toContain("onToggleChat");
-    expect(menu).toContain("MessageSquare");
-    expect(menu).toContain("ChevronDown");
-    expect(menu).toContain('t("toolbar.chat")');
-    expect(menu).toContain("aria-pressed={chatOpen}");
-  });
-
-  it("dipasang di title bar antara Focus dan Settings", () => {
-    expect(titleBar).toContain('from "@/components/chat/ChatSessionsMenu"');
-    expect(titleBar).toContain("<ChatSessionsMenu");
-    expect(titleBar).toContain("readActiveProjectId()");
-    expect(titleBar).toContain("onToggleChat={onToggleChat}");
-    expect(titleBar).not.toContain("MessageSquare");
+  it("title bar hanya toggle Chat, tanpa menu sesi", () => {
+    expect(titleBar).toContain("MessageSquare");
+    expect(titleBar).toContain("onToggleChat");
+    expect(titleBar).toContain('t("toolbar.chat")');
+    expect(titleBar).toContain("aria-pressed={chatOpen}");
+    expect(titleBar).not.toContain("ChatSessionsMenu");
+    expect(titleBar).not.toContain("readActiveProjectId");
     const focus = titleBar.indexOf('t("toolbar.focus.on")');
-    const manage = titleBar.indexOf("<ChatSessionsMenu");
+    const chat = titleBar.indexOf('t("toolbar.chat")');
     const settings = titleBar.indexOf('t("toolbar.settings")');
     expect(focus).toBeGreaterThan(-1);
-    expect(manage).toBeGreaterThan(focus);
-    expect(settings).toBeGreaterThan(manage);
+    expect(chat).toBeGreaterThan(focus);
+    expect(settings).toBeGreaterThan(chat);
   });
 
   it("footer composer tidak lagi merender tombol/dialog Kelola sesi", () => {
@@ -164,6 +161,9 @@ describe("menu Kelola sesi chat", () => {
 
   it("kunci i18n menu ada di kedua bahasa", () => {
     const keys = [
+      "chat.sidebar.tab.chat",
+      "chat.sidebar.tab.session",
+      "chat.sidebar.tabsAria",
       "chat.sessions.count",
       "chat.sessions.searchPlaceholder",
       "chat.sessions.searchAria",

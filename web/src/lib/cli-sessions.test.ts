@@ -57,12 +57,15 @@ describe("daftar sesi CLI", () => {
 });
 
 describe("wiring menu sesi CLI", () => {
-  it("sesi agent ada di menu title bar, bukan activity bar", () => {
+  it("sesi agent ada di tab Sesi sidebar chat, bukan activity bar", () => {
     expect(read("../components/ActivityBar.tsx")).not.toContain(
       'id: "sessions"',
     );
     expect(read("../App.tsx")).not.toContain('openSingleton("sessions"');
     expect(read("../App.tsx")).not.toContain("<SessionsPanel");
+    expect(read("../components/ChatSidebar.tsx")).toContain(
+      "<ChatSessionsMenu",
+    );
     expect(read("../components/chat/ChatSessionsMenu.tsx")).toContain(
       "CliAgentSessionsList",
     );

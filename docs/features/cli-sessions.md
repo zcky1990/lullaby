@@ -3,8 +3,8 @@
 Lullaby bisa membaca sesi agent yang tersimpan di disk oleh **Cursor** dan **Antigravity**, lalu
 menampilkannya dengan cakupan yang sama seperti Orca: **Workspace**, **Project**, dan **All**.
 
-Sesi Lullaby dan sesi agent Cursor/Antigravity dikelola dari menu title bar
-**Kelola sesi chat** ([chat-sessions.md](chat-sessions.md)).
+Sesi Lullaby dan sesi agent Cursor/Antigravity dikelola dari tab **Sesi**
+di sidebar kanan ([chat-sessions.md](chat-sessions.md)).
 
 ## Sumber di disk
 
@@ -32,8 +32,9 @@ Tanpa project aktif, cakupan Workspace/Project kosong; UI jatuh ke **All**.
 
 ## UI
 
-Panah di kontrol **Chat** title bar membuka dropdown (`ChatSessionsMenu`) dengan dua tampilan
-**Chat** dan **Agent** (satu grup tombol). Tombol kiri kontrol itu membuka/menutup panel chat:
+Tab **Sesi** di sidebar kanan (`ChatSessionsMenu`) punya dua tampilan
+**Chat** dan **Agent** (satu grup tombol). Tombol **Chat** di title bar membuka/menutup
+sidebar:
 
 1. Di **Agent**, pilih cakupan Workspace / Project / All — tiga tombol dalam satu segmented control
    (`ToggleGroup`).

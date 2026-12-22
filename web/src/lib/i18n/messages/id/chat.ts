@@ -56,7 +56,12 @@ export const chat: MessageDict = {
   "chat.plan.saveFailed": "Gagal menyimpan",
   "chat.plan.savedTo": "Tersimpan di {path}",
 
-  // Sesi chat (menu "Kelola sesi chat" di title bar)
+  // Tab sidebar kanan: Chat / Sesi
+  "chat.sidebar.tabsAria": "Chat dan sesi",
+  "chat.sidebar.tab.chat": "Chat",
+  "chat.sidebar.tab.session": "Sesi",
+
+  // Sesi chat (tab Sesi di sidebar kanan)
   "chat.sessions.new": "Chat baru",
   "chat.sessions.newPlaceholder": "Chat baru",
   "chat.sessions.selectAria": "Sesi chat",

@@ -71,7 +71,7 @@ describe("TitleBar: dedicated Cursor-style bar", () => {
 
   it("layout: sidebar kiri, judul tengah, focus/chat/settings kanan", () => {
     expect(titleBar).toContain("PanelLeft");
-    expect(titleBar).toContain("<ChatSessionsMenu");
+    expect(titleBar).toContain("MessageSquare");
     expect(titleBar).toContain("Settings");
     expect(titleBar).toContain("data-titlebar-drag");
     expect(titleBar).toContain("data-chrome-title");
@@ -84,7 +84,7 @@ describe("TitleBar: dedicated Cursor-style bar", () => {
     const right = titleBar.indexOf("app-titlebar__right");
     const title = titleBar.indexOf("data-chrome-title");
     const focus = titleBar.indexOf("toolbar.focus.on");
-    const chat = titleBar.indexOf("<ChatSessionsMenu");
+    const chat = titleBar.indexOf('t("toolbar.chat")');
     const settings = titleBar.indexOf('t("toolbar.settings")');
     expect(left).toBeGreaterThan(-1);
     expect(center).toBeGreaterThan(left);

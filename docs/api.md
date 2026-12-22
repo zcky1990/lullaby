@@ -293,8 +293,8 @@ Response chat: `done` | `approval_required` | `error` | `cancelled`.
   transaksi (`{ sessionIds: string[] }`, maks 200). Sesi milik project lain diabaikan; jawabannya
   `{ ok, deleted, sessionIds }`. `chat_messages`, `chat_runs` + journal `chat_run_steps`, dan
   `chat_sessions` milik sesi tersebut ikut dihapus (trigger `chat_sessions_hide_cursor_agent`
-  mencatat tombstone agent Cursor). UI: dialog "Kelola sesi" (`ChatSessionsManager`, dipasang dari
-  `ChatBackgroundRunBanner` di footer composer chat).
+  mencatat tombstone agent Cursor). UI: tab **Sesi** di sidebar kanan
+  (`ChatSessionsMenu` di `ChatSidebar`).
 
 ## Worktree agent (NEXT-6)
 

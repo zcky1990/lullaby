@@ -7,10 +7,9 @@
  * memiliki tombol **Cancel** (`POST …/chat/runs/:runId/cancel`), **Quit anyway**
  * (`POST /quit?force=1`), dan **Lanjutkan run** (`POST …/chat/runs/:runId/resume`).
  *
- * Dulu komponen ini juga menjadi host tombol **Kelola sesi** (`ChatSessionsManager`)
- * karena `ChatSidebar.tsx` (±62 KB) tidak bisa disunting utuh. Sejak VSX-7 menu
- * itu pindah ke **title bar** (`ChatSessionsMenu`, digabung dengan tombol Chat),
- * jadi footer composer hanya berisi banner run.
+ * Dulu komponen ini juga menjadi host tombol **Kelola sesi** (`ChatSessionsManager`).
+ * Kelola sesi sekarang ada di tab **Sesi** pada sidebar kanan, jadi footer
+ * composer hanya berisi banner run.
  */
 import { useCallback, useState } from "react";
 import { Button } from "@/components/ui/button";

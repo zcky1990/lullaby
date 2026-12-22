@@ -57,7 +57,12 @@ export const chat: MessageDict = {
   "chat.plan.saveFailed": "Save failed",
   "chat.plan.savedTo": "Saved to {path}",
 
-  // Chat sessions ("Manage chats" menu in the title bar)
+  // Right sidebar tabs: Chat / Sessions
+  "chat.sidebar.tabsAria": "Chat and sessions",
+  "chat.sidebar.tab.chat": "Chat",
+  "chat.sidebar.tab.session": "Sessions",
+
+  // Chat sessions (Sessions tab in the right sidebar)
   "chat.sessions.new": "New chat",
   "chat.sessions.newPlaceholder": "New chat",
   "chat.sessions.selectAria": "Chat session",
