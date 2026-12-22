@@ -20,16 +20,11 @@
     "lint": "deno lint",
     "fmt": "deno fmt",
     "i18n:codemod": "deno run --allow-read --allow-write scripts/i18n-apply.ts",
-    "rel1:codemod": "deno run --allow-read --allow-write scripts/rel1-events-migration.ts",
     "bg11:window": "deno run --allow-read --allow-write scripts/apply-bg11-window.ts",
     "bg11:tray": "deno run --allow-read --allow-write scripts/apply-bg11-tray-guard.ts",
     "ui:right-rail": "deno run --allow-read --allow-write scripts/apply-right-rail.ts",
     "ui:tab-split": "deno run --allow-read --allow-write scripts/apply-tab-split.ts",
-    "ui:html-preview": "deno run --allow-read --allow-write scripts/apply-html-preview.ts",
     "ui:preview-tab": "deno run --allow-read --allow-write scripts/apply-preview-tab.ts",
-    "ui:github-pr": "deno run --allow-read --allow-write scripts/apply-github-pr.ts",
-    "api:patch": "deno run --allow-read --allow-write scripts/apply-api-menu.ts",
-    "ui:format-on-save": "deno run --allow-read --allow-write scripts/apply-format-on-save.ts",
     "prod8:router": "deno run --allow-read --allow-write scripts/apply-ticket-graph-router.ts"
   },
   "imports": {

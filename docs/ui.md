@@ -128,7 +128,7 @@ Tab `file` untuk `.html`/`.htm` bisa tampil sebagai **source (Monaco)** atau **p
 URL dirakit `web/src/lib/preview-url.ts` (`isPreviewableHtml`, `previewUrl`, `previewSandbox`):
 sandbox **tidak pernah** memuat `allow-same-origin`, dan `allow-scripts` hanya diberikan bila
 preferensi `html_preview_scripts` aktif. Komponen `web/src/components/HtmlPreviewTab.tsx` (chunk
-lazy, dipasang ke `App.tsx` lewat `scripts/apply-html-preview.ts` / `deno task ui:html-preview`).
+lazy, dimuat `App.tsx` lewat `lazy(() => import("@/components/HtmlPreviewTab"))`).
 Endpoint & batas keamanannya ada di `docs/api.md`; detail fitur di `docs/features/html-preview.md`.
 
 ### Klik kanan tab (menu VS Code)

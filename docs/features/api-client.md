@@ -272,7 +272,6 @@ Catatan implementasi:
 ## Verifikasi
 
 ```bash
-deno task api:patch          # dry-run anchor App.tsx/backend
 deno test -A test/api-client.test.ts test/api-client-git-scope.test.ts test/api-client-clone.test.ts
 npm --prefix web run test    # api-tab + api-lazy + api-collection-flow + api-dialogs-ui guard
 deno task check && deno task lint

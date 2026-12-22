@@ -72,7 +72,6 @@ halaman yang bergantung pada JavaScript tampil statis sampai script diizinkan.
 | `web/src/lib/preview-url.ts` | `isPreviewableHtml`, `previewKindForPath`, `previewUrl`, `previewSandbox` (murni) |
 | `web/src/components/HtmlPreviewTab.tsx` | header + iframe + Refresh + toggle Source (lazy) |
 | `web/src/components/FilePreviewTab.tsx` | dispatcher preview generik (HTML/gambar/SVG/PDF, lazy) |
-| `scripts/apply-html-preview.ts` | patch ber-anchor `App.tsx` + `FileTreePanel.tsx` |
 
 `isPreviewableHtml()` memakai `LANGUAGE_BY_EXTENSION` dari `lib/languages.ts`,
 jadi tidak ada daftar ekstensi duplikat.
@@ -87,17 +86,13 @@ cd web && npx vitest run src/lib/preview-url.test.ts
 Cakupan: traversal (`..`, `%2e%2e`, backslash), symlink keluar root, dotfile,
 `node_modules`, mime type, `index.html` untuk direktori, 404, dan `405`.
 
-## Patch App.tsx
+## Integrasi App.tsx
 
 `web/src/App.tsx` lebih besar dari batas baca tool, jadi integrasinya lewat
-patcher ber-anchor:
+patcher ber-anchor (sudah diterapkan; patcher-nya dihapus setelah selesai):
 
-```bash
-deno task ui:html-preview          # dry-run, laporkan anchor
-deno task ui:html-preview --write  # terapkan
-```
-
-Patcher berhenti tanpa menulis bila ada anchor yang tidak cocok tepat 1x.
+- `const HtmlPreviewTab = lazy(() => import("@/components/HtmlPreviewTab"))`
+- render `<HtmlPreviewTab …>` di tab area.
 
 ## Sisa (setelah PREVIEW-09)
 
