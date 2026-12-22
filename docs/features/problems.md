@@ -35,7 +35,7 @@ normalizeMarkers(markers, { workspacePath })   lib/problems.ts (murni)
 | Bagian | Berkas | Catatan |
 | --- | --- | --- |
 | Panel | `web/src/components/ProblemsTab.tsx` → `components/problems/ProblemsTab.tsx` | wrapper tipis + `lazy` + `Suspense` + `Skeleton`; grup per file |
-| Rail + pintasan | `web/src/components/ActivityBar.tsx` | item menu `problems`, `Ctrl/Cmd+Shift+M`, `<aside>` dirender di sini (pola Doc Studio) supaya shell tidak perlu diubah |
+| Panel + pintasan | `web/src/components/ActivityBar.tsx` | menu `problems` sudah dihapus dari rail kiri; `<aside>` tetap dirender di sini (pola Doc Studio) dan dibuka lewat status bar atau `Ctrl/Cmd+Shift+M` |
 | Status bar | `web/src/components/StatusBar.tsx` | `⊗ n  ⚠ n`, klik = `toggleProblemsPanel()` |
 | Navigasi | `web/src/lib/problems.ts` + `web/src/hooks/useEditorTabs.ts` | `requestOpenProblem` → `subscribeOpenProblem`, buka tab `file:` dengan `line` (mekanisme yang sama dengan Find) |
 | i18n | `messages/{en,id}/problems.ts` | label panel + `nav.problems` + tooltip status bar |

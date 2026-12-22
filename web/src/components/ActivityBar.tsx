@@ -12,7 +12,6 @@ import {
   SlidersHorizontal,
   SquareTerminal,
   Ticket,
-  TriangleAlert,
   Workflow,
 } from "lucide-react";
 import { CurlIcon } from "@/components/CurlIcon";
@@ -31,7 +30,6 @@ export type Menu =
   | "workspace"
   | "files"
   | "find"
-  | "problems"
   | "terminal"
   | "git"
   | "document"
@@ -79,15 +77,6 @@ const ITEMS: {
     icon: Search,
     requiresProject: true,
     requiresWorkspace: true,
-    group: "main",
-  },
-  {
-    // VSX-2: panel Problems (diagnostics Monaco + LSP). Panelnya dirender di
-    // bawah (sibling `<aside>`), jadi tidak butuh perubahan shell.
-    id: "problems",
-    labelKey: "nav.problems",
-    icon: TriangleAlert,
-    requiresProject: true,
     group: "main",
   },
   { id: "document", labelKey: "nav.document", icon: FileText, group: "main" },
@@ -177,24 +166,18 @@ function MenuButton({
   item,
   active,
   terminalOpen,
-  problemsOpen,
   onChange,
 }: {
   item: (typeof ITEMS)[number];
   active: Menu;
   terminalOpen?: boolean;
-  problemsOpen?: boolean;
   onChange: (menu: Menu) => void;
 }) {
   const { t } = useI18n();
   const Icon = item.icon;
-  // `terminal` dan `problems` adalah panel toggle: sorotannya ikut status
-  // buka/tutup panel, bukan menu aktif (menu shell tetap di panel sebelumnya).
-  const selected = item.id === "terminal"
-    ? !!terminalOpen
-    : item.id === "problems"
-    ? !!problemsOpen
-    : active === item.id;
+  // `terminal` adalah panel toggle: sorotannya ikut status buka/tutup panel,
+  // bukan menu aktif (menu shell tetap di panel sebelumnya).
+  const selected = item.id === "terminal" ? !!terminalOpen : active === item.id;
   const label = t(item.labelKey);
   return (
     <Button
@@ -224,20 +207,13 @@ export function ActivityBar({
 }: Props) {
   const problemsOpen = useProblemsPanelOpen();
 
-  // Panel Problems ditutup saat menu shell berpindah (mis. klik tab di strip).
+  // Panel Problems (dibuka dari status bar / `Ctrl+Shift+M`) ditutup saat menu
+  // shell berpindah (mis. klik tab di strip).
   useEffect(() => {
-    if (active !== "problems") setProblemsPanelOpen(false);
+    setProblemsPanelOpen(false);
   }, [active]);
 
   const handleChange = (next: Menu) => {
-    if (next === "problems") {
-      // Klik menu Problems = toggle; `onChange` dipanggil supaya panel menu
-      // lain (`find`, `git`, …) yang dirender shell ikut tertutup.
-      const alreadyOpen = active === "problems" && problemsOpen;
-      setProblemsPanelOpen(!alreadyOpen);
-      onChange("problems");
-      return;
-    }
     setProblemsPanelOpen(false);
     onChange(next);
   };
@@ -263,7 +239,6 @@ export function ActivityBar({
               item={item}
               active={active}
               terminalOpen={terminalOpen}
-              problemsOpen={problemsOpen}
               onChange={handleChange}
             />
           ))}
@@ -278,7 +253,6 @@ export function ActivityBar({
                   item={item}
                   active={active}
                   terminalOpen={terminalOpen}
-                  problemsOpen={problemsOpen}
                   onChange={handleChange}
                 />
               ))}
@@ -307,9 +281,10 @@ export function ActivityBar({
 
       {
         /*
-        VSX-2: panel Problems juga dirender di sini (alasan sama dengan Doc
-        Studio). Visibilitasnya dari store `lib/problems` supaya status bar dan
-        `Ctrl+Shift+M` bisa membukanya tanpa meneruskan state lewat shell.
+        VSX-2: panel Problems dirender di sini (alasan sama dengan Doc Studio),
+        tapi menunya tidak ada di rail kiri — dibuka lewat hitungan di status
+        bar dan `Ctrl+Shift+M`. Visibilitasnya dari store `lib/problems` supaya
+        keduanya tidak perlu meneruskan state lewat shell.
       */
       }
       {problemsOpen
