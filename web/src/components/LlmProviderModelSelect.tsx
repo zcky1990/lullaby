@@ -7,6 +7,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { CliProviderIcon } from "@/components/cli/CliAgentIcon";
 import { useI18n } from "@/lib/i18n";
 import { isCliLlmProvider, type LlmProvider } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -50,8 +51,16 @@ export function LlmProviderModelSelect({
           <SelectGroup key={provider.id}>
             <SelectLabel className="text-xs">{provider.name}</SelectLabel>
             <SelectItem value={provider.id} className="text-xs">
-              {provider.model ? provider.model : provider.name}
-              {isCliLlmProvider(provider) ? ` ${t("settings.llm.cli.badgeParen")}` : ""}
+              <span className="flex items-center gap-2">
+                <CliProviderIcon
+                  provider={provider.provider}
+                  className="size-3.5"
+                />
+                <span>
+                  {provider.model ? provider.model : provider.name}
+                  {isCliLlmProvider(provider) ? ` ${t("settings.llm.cli.badgeParen")}` : ""}
+                </span>
+              </span>
             </SelectItem>
           </SelectGroup>
         ))}

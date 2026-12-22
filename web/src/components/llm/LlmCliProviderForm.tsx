@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Trash2 } from "lucide-react";
+import { CliAgentIcon } from "@/components/cli/CliAgentIcon";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -162,8 +163,18 @@ export function LlmCliProviderForm({ provider, onSave, onTest, onDelete, onCance
             </SelectTrigger>
             <SelectContent>
               <SelectGroup>
-                <SelectItem value="cursor-cli">{t("settings.llm.cli.cursor")}</SelectItem>
-                <SelectItem value="antigravity-cli">{t("settings.llm.cli.antigravity")}</SelectItem>
+                <SelectItem value="cursor-cli">
+                  <span className="flex items-center gap-2">
+                    <CliAgentIcon kind="cursor" className="size-3.5" />
+                    {t("settings.llm.cli.cursor")}
+                  </span>
+                </SelectItem>
+                <SelectItem value="antigravity-cli">
+                  <span className="flex items-center gap-2">
+                    <CliAgentIcon kind="antigravity" className="size-3.5" />
+                    {t("settings.llm.cli.antigravity")}
+                  </span>
+                </SelectItem>
               </SelectGroup>
             </SelectContent>
           </Select>

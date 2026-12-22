@@ -1,4 +1,5 @@
 import { ChevronDown, Plus } from "lucide-react";
+import { CliProviderIcon } from "@/components/cli/CliAgentIcon";
 import { LlmCatalogCreateForm } from "@/components/llm/LlmCatalogCreateForm";
 import { ProviderModelPicker } from "@/components/llm/ProviderModelPicker";
 import { LlmProviderForm } from "@/components/LlmProviderForm";
@@ -65,6 +66,7 @@ export function LlmProvidersSettings({
           <CollapsibleTrigger asChild>
             <Button variant="ghost" className="w-full justify-between px-3">
               <span className="flex min-w-0 items-center gap-2 truncate text-left">
+                <CliProviderIcon provider={provider.provider} />
                 <span className="truncate">
                   {provider.name}
                   {provider.model ? ` · ${provider.model}` : ""}

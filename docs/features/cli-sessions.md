@@ -39,6 +39,8 @@ Panah di kontrol **Chat** title bar membuka dropdown (`ChatSessionsMenu`) dengan
    (`ToggleGroup`).
 2. Cari judul, cuplikan, atau path (`InputGroup`).
 3. Daftar dikelompokkan per workspace; setiap sesi adalah `Item` yang bisa diklik.
+   Ikon Cursor / Antigravity (`CliAgentIcon`) memakai aset hitam di tema terang dan
+   putih di tema gelap.
 4. Klik sesi untuk mengimpor transkrip ke `chat_sessions` di project yang cocok, menautkan
    `cli_session_id`, lalu membuka sidebar chat.
 

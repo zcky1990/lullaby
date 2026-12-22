@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { ChevronDown, Plus } from "lucide-react";
+import { CliProviderIcon } from "@/components/cli/CliAgentIcon";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
@@ -221,9 +222,17 @@ function RoleForm({
               <SelectItem value="none">{t("settings.roles.form.providerFollow")}</SelectItem>
               {providers.map((provider) => (
                 <SelectItem key={provider.id} value={provider.id}>
-                  {provider.name}
-                  {provider.model ? ` · ${provider.model}` : ""}
-                  {isCliLlmProvider(provider) ? ` ${t("settings.llm.cli.badgeParen")}` : ""}
+                  <span className="flex items-center gap-2">
+                    <CliProviderIcon
+                      provider={provider.provider}
+                      className="size-3.5"
+                    />
+                    <span>
+                      {provider.name}
+                      {provider.model ? ` · ${provider.model}` : ""}
+                      {isCliLlmProvider(provider) ? ` ${t("settings.llm.cli.badgeParen")}` : ""}
+                    </span>
+                  </span>
                 </SelectItem>
               ))}
             </SelectGroup>

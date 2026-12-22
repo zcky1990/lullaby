@@ -21,6 +21,7 @@ import {
   X,
 } from "lucide-react";
 import { ChatBackgroundRunBanner } from "@/components/ChatBackgroundRunBanner";
+import { CliAgentBadge, CliProviderIcon } from "@/components/cli/CliAgentIcon";
 import { ChatIsolateActivity } from "@/components/chat/ChatIsolateActivity";
 import {
   ChatMessageList,
@@ -1666,9 +1667,11 @@ export function ChatSidebar({
                     <div className="flex min-w-0 items-center gap-2 text-xs">
                       <span className="truncate">{session.title}</span>
                       {session.source === "cursor" ? (
-                        <Badge variant="outline" className="shrink-0 text-[10px]">
-                          Cursor
-                        </Badge>
+                        <CliAgentBadge
+                          kind="cursor"
+                          label="Cursor"
+                          className="shrink-0 text-[10px]"
+                        />
                       ) : null}
                     </div>
                   </SelectItem>
@@ -2145,8 +2148,18 @@ export function ChatSidebar({
                   <SelectGroup key={provider.id}>
                     <SelectLabel className="text-xs">{provider.name}</SelectLabel>
                     <SelectItem value={provider.id} className="text-xs">
-                      {provider.model ? provider.model : provider.name}
-                      {isCliLlmProvider(provider) ? ` ${t("settings.llm.cli.badgeParen")}` : ""}
+                      <span className="flex items-center gap-2">
+                        <CliProviderIcon
+                          provider={provider.provider}
+                          className="size-3.5"
+                        />
+                        <span>
+                          {provider.model ? provider.model : provider.name}
+                          {isCliLlmProvider(provider)
+                            ? ` ${t("settings.llm.cli.badgeParen")}`
+                            : ""}
+                        </span>
+                      </span>
                     </SelectItem>
                   </SelectGroup>
                 ))}

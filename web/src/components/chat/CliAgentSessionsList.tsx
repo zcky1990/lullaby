@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { MessagesSquare, RefreshCw, Search } from "lucide-react";
+import { CliAgentIcon } from "@/components/cli/CliAgentIcon";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -27,6 +28,7 @@ import {
   ItemContent,
   ItemDescription,
   ItemGroup,
+  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -271,6 +273,9 @@ export function CliAgentSessionsList({ projectId, open, onResumed }: Props) {
                         disabled={!!resuming}
                         onClick={() => void resume(session)}
                       >
+                        <ItemMedia>
+                          <CliAgentIcon kind={session.agent} />
+                        </ItemMedia>
                         <ItemContent className="min-w-0">
                           <ItemTitle className="min-w-0 max-w-full">
                             <span className="truncate">{session.title}</span>

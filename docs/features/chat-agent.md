@@ -227,12 +227,13 @@ Tests: `test/chat-run-persist.test.ts` (persist, rehidrasi, run terputus).
 
 Provider type `cursor` / `@cursor/sdk` telah dihapus dari app. Kolom legacy di DB
 (`chat_sessions.source`, `cursor_agent_id`, `hidden_cursor_agents`) boleh tetap ada untuk sesi lama;
-UI hanya menampilkan badge **Cursor** read-only bila `session.source === "cursor"`. Tidak ada sync
+UI hanya menampilkan badge **Cursor** (dengan ikon) read-only bila `session.source === "cursor"`. Tidak ada sync
 model, import agent, atau `POST /api/llm/cursor/models`.
 
 Provider CLI baru (`cursor-cli`, `antigravity-cli`) memakai binary lokal, bukan SDK:
 `src/server/chat/cli-provider.ts`. Plan / completion bersifat read-only; Build bersifat CLI-native.
-Daftar model: `POST /api/llm/cli/models`.
+Daftar model: `POST /api/llm/cli/models`. Di Global Settings (LLM Providers, Roles) dan pemilih
+provider, ikon Cursor / Antigravity ditampilkan lewat `CliAgentIcon`.
 
 Sesi yang sudah ada di disk Cursor/Antigravity bisa dibuka dari panah menu pada kontrol Chat
 title bar (tampilan Agent, cakupan Workspace / Project / All) lalu dilanjutkan di chat. Detail:

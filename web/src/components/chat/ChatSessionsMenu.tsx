@@ -28,6 +28,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { CliAgentSessionsList } from "@/components/chat/CliAgentSessionsList";
+import { CliAgentBadge } from "@/components/cli/CliAgentIcon";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -412,9 +413,7 @@ export function ChatSessionsMenu({
                                 <span className="truncate">{title}</span>
                                 {session.source === "cursor"
                                   ? (
-                                    <Badge variant="outline">
-                                      Cursor
-                                    </Badge>
+                                    <CliAgentBadge kind="cursor" label="Cursor" />
                                   )
                                   : null}
                                 {currentSessionId &&
