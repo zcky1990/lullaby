@@ -68,6 +68,7 @@ export const COMMAND_IDS = {
   toggleFocusMode: "view.toggleFocusMode",
   toggleProblems: "view.toggleProblems",
   openReports: "view.openReports",
+  manageChatSessions: "chat.manageSessions",
   zoomIn: "zoom.in",
   zoomOut: "zoom.out",
   zoomReset: "zoom.reset",
@@ -85,7 +86,6 @@ export const COMMAND_IDS = {
 export const MENU_COMMAND_IDS = [
   "workspace",
   "files",
-  "sessions",
   "document",
   "ticket",
   "git",
@@ -155,6 +155,12 @@ export const COMMANDS: CommandDefinition[] = [
     defaultChord: "Mod+0",
   },
   {
+    id: COMMAND_IDS.manageChatSessions,
+    titleKey: "command.chat.manageSessions",
+    category: "chat",
+    keywords: ["sessions", "sesi", "agent", "cursor", "antigravity"],
+  },
+  {
     id: COMMAND_IDS.findOpen,
     titleKey: "command.find.open",
     category: "navigate",
@@ -213,7 +219,9 @@ export const COMMANDS: CommandDefinition[] = [
   },
 ];
 
-const COMMANDS_BY_ID = new Map(COMMANDS.map((command) => [command.id, command]));
+const COMMANDS_BY_ID = new Map(
+  COMMANDS.map((command) => [command.id, command]),
+);
 
 export function getCommand(id: string): CommandDefinition | undefined {
   return COMMANDS_BY_ID.get(id);
@@ -273,7 +281,10 @@ export function parseChord(raw: string | null | undefined): Chord | null {
   const parts = raw.split("+").map((part) => part.trim()).filter(Boolean);
   if (parts.length === 0) return null;
   const keyPart = parts[parts.length - 1];
-  if (MOD_ALIASES.has(keyPart.toLowerCase()) || ALT_ALIASES.has(keyPart.toLowerCase())) {
+  if (
+    MOD_ALIASES.has(keyPart.toLowerCase()) ||
+    ALT_ALIASES.has(keyPart.toLowerCase())
+  ) {
     return null;
   }
   const modifiers = parts.slice(0, -1).map((part) => part.toLowerCase());
@@ -313,12 +324,16 @@ export function displayChord(chord: Chord): string {
   return parts.join("+");
 }
 
-export function normalizeChordString(raw: string | null | undefined): string | null {
+export function normalizeChordString(
+  raw: string | null | undefined,
+): string | null {
   const chord = parseChord(raw);
   return chord ? serializeChord(chord) : null;
 }
 
-export function displayChordString(raw: string | null | undefined): string | null {
+export function displayChordString(
+  raw: string | null | undefined,
+): string | null {
   const chord = parseChord(raw);
   return chord ? displayChord(chord) : null;
 }
@@ -348,13 +363,19 @@ function keyMatches(chordKey: string, event: KeyboardEventLike): boolean {
   const pressed = normalizeKeyName(event.key);
   if (pressed === chordKey) return true;
   const code = event.code ?? "";
-  if (chordKey === "=" && (pressed === "+" || code === "Equal" || code === "NumpadAdd")) return true;
   if (
-    chordKey === "-" && (pressed === "_" || code === "Minus" || code === "NumpadSubtract")
+    chordKey === "=" &&
+    (pressed === "+" || code === "Equal" || code === "NumpadAdd")
+  ) return true;
+  if (
+    chordKey === "-" &&
+    (pressed === "_" || code === "Minus" || code === "NumpadSubtract")
   ) {
     return true;
   }
-  if (chordKey === "0" && (code === "Digit0" || code === "Numpad0")) return true;
+  if (chordKey === "0" && (code === "Digit0" || code === "Numpad0")) {
+    return true;
+  }
   return false;
 }
 
@@ -368,7 +389,8 @@ export function matchesChord(chord: Chord, event: KeyboardEventLike): boolean {
     // seperti perilaku shortcut zoom sebelumnya.
     const pressed = normalizeKeyName(event.key);
     const symbolShift = !chord.shift && Boolean(event.shiftKey) &&
-      ((chord.key === "=" && pressed === "+") || (chord.key === "-" && pressed === "_"));
+      ((chord.key === "=" && pressed === "+") ||
+        (chord.key === "-" && pressed === "_"));
     if (!symbolShift) return false;
   }
   return keyMatches(chord.key, event);
@@ -383,7 +405,9 @@ export type KeybindingOverrides = Record<string, string>;
 
 export const KEYBINDINGS_STORAGE_KEY = "rnd.keybindings:v1";
 
-export function sanitizeKeybindingOverrides(input: unknown): KeybindingOverrides {
+export function sanitizeKeybindingOverrides(
+  input: unknown,
+): KeybindingOverrides {
   if (!input || typeof input !== "object" || Array.isArray(input)) return {};
   const result: KeybindingOverrides = {};
   for (const [id, value] of Object.entries(input as Record<string, unknown>)) {
@@ -524,7 +548,9 @@ export async function loadKeybindingOverrides(): Promise<KeybindingOverrides> {
 }
 
 /** Dipakai test: kembalikan store ke default tanpa menyentuh server. */
-export function resetKeybindingsForTest(values: KeybindingOverrides = {}): void {
+export function resetKeybindingsForTest(
+  values: KeybindingOverrides = {},
+): void {
   overrides = values;
   captureSuspended = false;
   for (const listener of [...listeners]) listener();
@@ -560,7 +586,9 @@ export function commandIdForChord(
   chord: Chord | string,
   values: KeybindingOverrides = overrides,
 ): string | null {
-  const key = typeof chord === "string" ? normalizeChordString(chord) : serializeChord(chord);
+  const key = typeof chord === "string"
+    ? normalizeChordString(chord)
+    : serializeChord(chord);
   if (!key) return null;
   for (const [id, value] of Object.entries(resolveBindings(values))) {
     if (value === key) return id;
@@ -581,7 +609,9 @@ export interface InstallKeybindingsOptions {
  * Event hanya di-`preventDefault` kalau handler command-nya ada, supaya
  * pintasan browser (mis. `Cmd+P` saat palette belum siap) tidak ikut tertelan.
  */
-export function installKeybindings(options: InstallKeybindingsOptions = {}): () => void {
+export function installKeybindings(
+  options: InstallKeybindingsOptions = {},
+): () => void {
   const run = options.run ?? ((id: string) => runCommand(id));
   const target = options.target ?? window;
   const handler = (event: KeyboardEvent) => {
@@ -602,5 +632,6 @@ export function installKeybindings(options: InstallKeybindingsOptions = {}): () 
     }
   };
   target.addEventListener("keydown", handler, { capture: true });
-  return () => target.removeEventListener("keydown", handler, { capture: true });
+  return () =>
+    target.removeEventListener("keydown", handler, { capture: true });
 }

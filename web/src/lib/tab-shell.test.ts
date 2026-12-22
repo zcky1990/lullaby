@@ -25,7 +25,6 @@ const ALL_KINDS: TabKind[] = [
   "cron-docs",
   // NEXT-14: tab Test Explorer (panel Tests).
   "tests",
-  "sessions",
 ];
 
 describe("ikon tab", () => {

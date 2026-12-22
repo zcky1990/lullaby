@@ -32,13 +32,16 @@ dua kesalahan pernah masuk dan sekarang dijaga test (`web/src/lib/ui-imports.tes
 | `badge.tsx`                       | Status/label (`default`, `secondary`, `destructive`, `outline`, `success`) |
 | `button.tsx`                      | Semua aksi (`default`, `destructive`, `outline`, `secondary`, `ghost`, `link`) |
 | `card.tsx`                        | Panel bersekat: `CardHeader`/`CardTitle`/`CardDescription`/`CardContent`/`CardFooter` |
+| `checkbox.tsx`                    | Pilihan multi (daftar sesi chat)                                      |
 | `collapsible.tsx`                 | Blok yang bisa dilipat (proses berpikir chat, daftar perubahan file)  |
 | `context-menu.tsx`                | Klik kanan (tab, explorer)                                            |
 | `dialog.tsx`                      | Dialog modal + **layar penuh** lewat prop `fullscreen` (portal Radix)  |
 | `dropdown-menu.tsx`               | Menu pilihan di toolbar/panel                                         |
 | `empty.tsx`                       | State kosong (`EmptyMedia` + `EmptyHeader` + `EmptyDescription`)      |
-| `field.tsx`                       | Kerangka form: `Field`, `FieldLabel`, `FieldDescription`, `FieldError` |
+| `field.tsx`                       | Kerangka form: `Field`, `FieldSet`/`FieldLegend`, `FieldLabel`, `FieldDescription`, `FieldError` |
+| `input-group.tsx`                 | Input dengan addon (ikon cari di menu sesi)                           |
 | `input.tsx`                       | Input satu baris (autocapitalize/autocorrect dimatikan untuk WKWebView) |
+| `item.tsx`                        | Baris daftar: media, judul, deskripsi, aksi                           |
 | `label.tsx`                       | Label aksesibel (dipakai juga oleh `FieldLabel`)                       |
 | `select.tsx`                      | Pilihan tunggal                                                       |
 | `separator.tsx`                   | Garis pemisah (bukan `<hr>` / `div.border-t`)                          |

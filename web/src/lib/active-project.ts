@@ -6,6 +6,7 @@
  * tanpa harus menambah prop di shell.
  */
 export const ACTIVE_PROJECT_KEY = "rnd.activeProjectId:v1";
+export const ACTIVE_PROJECT_EVENT = "rnd:active-project";
 
 export function readActiveProjectId(): string | null {
   try {
@@ -13,4 +14,15 @@ export function readActiveProjectId(): string | null {
   } catch {
     return null;
   }
+}
+
+export function requestActiveProject(projectId: string): void {
+  const id = projectId.trim();
+  if (!id) return;
+  try {
+    localStorage.setItem(ACTIVE_PROJECT_KEY, id);
+  } catch {
+    // ignore storage errors
+  }
+  window.dispatchEvent(new CustomEvent(ACTIVE_PROJECT_EVENT, { detail: id }));
 }

@@ -19,7 +19,11 @@ export interface CliSessionGroup {
   sessions: CliSessionSummary[];
 }
 
-export const CLI_SESSION_SCOPES: CliSessionScope[] = ["workspace", "project", "all"];
+export const CLI_SESSION_SCOPES: CliSessionScope[] = [
+  "workspace",
+  "project",
+  "all",
+];
 
 export function isCliSessionScope(value: string): value is CliSessionScope {
   return value === "workspace" || value === "project" || value === "all";
@@ -65,30 +69,4 @@ export function formatCliSessionWhen(value?: string | null): string {
   } catch {
     return "";
   }
-}
-
-type Listener = () => void;
-
-export interface CliSessionSelection {
-  agent: CliSessionAgent;
-  id: string;
-}
-
-let selected: CliSessionSelection | null = null;
-const listeners = new Set<Listener>();
-
-export function getSelectedCliSession(): CliSessionSelection | null {
-  return selected;
-}
-
-export function selectCliSession(next: CliSessionSelection | null): void {
-  selected = next;
-  for (const listener of listeners) listener();
-}
-
-export function subscribeCliSessionSelection(listener: Listener): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
 }

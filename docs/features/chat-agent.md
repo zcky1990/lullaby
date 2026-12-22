@@ -234,8 +234,9 @@ Provider CLI baru (`cursor-cli`, `antigravity-cli`) memakai binary lokal, bukan 
 `src/server/chat/cli-provider.ts`. Plan / completion bersifat read-only; Build bersifat CLI-native.
 Daftar model: `POST /api/llm/cli/models`.
 
-Sesi yang sudah ada di disk Cursor/Antigravity bisa dibuka dari menu **Sesi** (cakupan Workspace /
-Project / All) lalu dilanjutkan di chat. Detail: [cli-sessions.md](cli-sessions.md).
+Sesi yang sudah ada di disk Cursor/Antigravity bisa dibuka dari title bar **Kelola sesi chat**
+(tampilan Agent, cakupan Workspace / Project / All) lalu dilanjutkan di chat. Detail:
+[cli-sessions.md](cli-sessions.md).
 
 ## Skills
 

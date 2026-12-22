@@ -1,5 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { Maximize2, MessageSquare, Minimize2, Minus, PanelLeft, Settings, X } from "lucide-react";
+import {
+  Maximize2,
+  MessageSquare,
+  Minimize2,
+  Minus,
+  PanelLeft,
+  Settings,
+  X,
+} from "lucide-react";
 import { ChatSessionsMenu } from "@/components/chat/ChatSessionsMenu";
 import { readActiveProjectId } from "@/lib/active-project";
 import { syncWindowTitle } from "@/lib/bindings";
@@ -31,9 +39,12 @@ interface Props {
 const CHROME_BUTTON =
   "flex size-6 items-center justify-center rounded-md border border-transparent transition-colors [&_svg]:size-3.5";
 const CHROME_ACTIVE = "border-primary/20 bg-primary/10 text-primary";
-const CHROME_IDLE = "text-muted-foreground hover:bg-accent hover:text-foreground";
-const CHROME_WINDOW = "text-muted-foreground hover:bg-accent hover:text-foreground";
-const CHROME_CLOSE = "text-muted-foreground hover:bg-destructive hover:text-destructive-foreground";
+const CHROME_IDLE =
+  "text-muted-foreground hover:bg-accent hover:text-foreground";
+const CHROME_WINDOW =
+  "text-muted-foreground hover:bg-accent hover:text-foreground";
+const CHROME_CLOSE =
+  "text-muted-foreground hover:bg-destructive hover:text-destructive-foreground";
 
 /**
  * Dedicated Cursor-style title bar (full-width row above the shell).
@@ -50,10 +61,11 @@ const CHROME_CLOSE = "text-muted-foreground hover:bg-destructive hover:text-dest
  * memindahkan window dan klik ganda untuk maximize/restore.
  *
  * Tombol **Kelola sesi chat** (`ChatSessionsMenu`) duduk di antara tombol Chat
- * dan Settings: menu (bukan dialog) untuk cari/hapus sesi chat, termasuk hapus
- * banyak. `projectId` dibaca dari `readActiveProjectId()` (localStorage) supaya
- * `App.tsx` tidak perlu prop baru — nilainya diambil ulang setiap render, dan
- * bar ini ikut ter-render ulang saat `projectName` berganti.
+ * dan Settings: menu (bukan dialog) untuk sesi chat (cari/hapus, termasuk hapus
+ * banyak) dan sesi agent Cursor/Antigravity. `projectId` dibaca dari
+ * `readActiveProjectId()` (localStorage) supaya `App.tsx` tidak perlu prop baru
+ * — nilainya diambil ulang setiap render, dan bar ini ikut ter-render ulang saat
+ * `projectName` berganti.
  */
 export function TitleBar({
   chatOpen,
@@ -166,13 +178,21 @@ export function TitleBar({
             CHROME_BUTTON,
             sidebarOpen ? CHROME_ACTIVE : CHROME_IDLE,
           )}
-          aria-label={sidebarOpen ? t("toolbar.sidebar.hide") : t("toolbar.sidebar.show")}
+          aria-label={sidebarOpen
+            ? t("toolbar.sidebar.hide")
+            : t("toolbar.sidebar.show")}
           aria-pressed={sidebarOpen}
-          title={sidebarOpen ? t("toolbar.sidebar.hide") : t("toolbar.sidebar.show")}
+          title={sidebarOpen
+            ? t("toolbar.sidebar.hide")
+            : t("toolbar.sidebar.show")}
         >
           <PanelLeft />
         </button>
-        <div data-titlebar-drag aria-hidden="true" className="app-titlebar__drag" />
+        <div
+          data-titlebar-drag
+          aria-hidden="true"
+          className="app-titlebar__drag"
+        />
       </div>
 
       <div data-titlebar-drag className="app-titlebar__center">
@@ -190,10 +210,14 @@ export function TitleBar({
           type="button"
           onClick={() => setLayoutMode(focusMode ? "standard" : "focus")}
           className={cn(CHROME_BUTTON, focusMode ? CHROME_ACTIVE : CHROME_IDLE)}
-          aria-label={focusMode ? t("toolbar.focus.off") : t("toolbar.focus.on")}
+          aria-label={focusMode
+            ? t("toolbar.focus.off")
+            : t("toolbar.focus.on")}
           aria-pressed={focusMode}
           title={`${
-            focusMode ? t("toolbar.focus.deactivate") : t("toolbar.focus.activate")
+            focusMode
+              ? t("toolbar.focus.deactivate")
+              : t("toolbar.focus.activate")
           } - ${LAYOUT_SHORTCUT}`}
         >
           {focusMode ? <Minimize2 /> : <Maximize2 />}
@@ -222,7 +246,9 @@ export function TitleBar({
           <Settings />
         </button>
 
-        {hasWindowControls ? <span aria-hidden="true" className="app-titlebar__sep" /> : null}
+        {hasWindowControls
+          ? <span aria-hidden="true" className="app-titlebar__sep" />
+          : null}
 
         {caps.minimize
           ? (

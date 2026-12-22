@@ -17,7 +17,7 @@ export const cliSessions: MessageDict = {
   "cliSessions.agent.antigravity": "Antigravity",
   "cliSessions.pickTitle": "Pilih sesi",
   "cliSessions.pickHint":
-    "Pilih sesi Cursor atau Antigravity di panel kiri untuk melihat transkrip dan melanjutkan di chat Lullaby.",
+    "Pilih sesi Cursor atau Antigravity di menu Kelola sesi chat untuk melanjutkan di chat Lullaby.",
   "cliSessions.resume": "Lanjutkan di chat",
   "cliSessions.resuming": "Membuka…",
   "cliSessions.resumeNoCli":

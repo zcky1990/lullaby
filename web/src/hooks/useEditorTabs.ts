@@ -2,7 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SetStateAction } from "react";
 import type { Menu } from "@/components/ActivityBar";
 import { api } from "@/lib/api";
-import { collectDirtyPaths, publishDirtyPaths, resolveDirtyFlag } from "@/lib/dirty-paths";
+import {
+  collectDirtyPaths,
+  publishDirtyPaths,
+  resolveDirtyFlag,
+} from "@/lib/dirty-paths";
 import {
   parseWorkspaceFsEvent,
   WORKSPACE_FS_DEBOUNCE_MS,
@@ -12,20 +16,20 @@ import { useEventSubscription } from "@/lib/events-provider";
 import { decideFileDiskAction, isChangedFile } from "@/lib/file-reload";
 import { subscribeOpenProblem } from "@/lib/problems";
 import {
-  PRIMARY,
   activeIdOf,
   addTab,
   createEditorGroups,
+  type EditorGroups,
   focusGroup as focusGroupIn,
   groupOf,
   isSplitOpen,
   moveTab as moveTabInGroups,
   otherGroup,
+  PRIMARY,
   removeTab,
   setActive,
   subscribeTabGroupMoves,
   syncTabs,
-  type EditorGroups,
   type TabGroupId,
 } from "@/lib/tab-groups";
 import { subscribeTabMenuActions } from "@/lib/tab-menu";
@@ -50,7 +54,6 @@ export const PANEL_FOR_KIND: Record<TabKind, Menu> = {
   api: "api",
   // NEXT-14: tab Test Explorer (deteksi runner + hasil per file).
   tests: "tests",
-  sessions: "sessions",
 };
 
 /**
@@ -91,7 +94,10 @@ interface TabState {
  * komponen tab tetap presentasional. `tabs` dan `groups` disimpan dalam satu
  * `useState` agar perubahan keduanya atomik (tidak ada render antara).
  */
-export function useEditorTabs(setMenu: (menu: Menu) => void, currentId: string | null) {
+export function useEditorTabs(
+  setMenu: (menu: Menu) => void,
+  currentId: string | null,
+) {
   const [state, setState] = useState<TabState>(() => ({
     tabs: [],
     groups: createEditorGroups(),
@@ -117,7 +123,10 @@ export function useEditorTabs(setMenu: (menu: Menu) => void, currentId: string |
         : next;
       if (value === current.tabs) return current;
       const ids = value.map((tab) => tab.id);
-      return { tabs: value, groups: syncTabs(current.groups, ids, current.groups.focused) };
+      return {
+        tabs: value,
+        groups: syncTabs(current.groups, ids, current.groups.focused),
+      };
     });
   }, []);
 
@@ -144,7 +153,9 @@ export function useEditorTabs(setMenu: (menu: Menu) => void, currentId: string |
       const owner = groupOf(current.groups, id);
       if (!owner) return current;
       const nextGroups = setActive(current.groups, owner, id);
-      return nextGroups === current.groups ? current : { ...current, groups: nextGroups };
+      return nextGroups === current.groups
+        ? current
+        : { ...current, groups: nextGroups };
     });
   }, []);
 
@@ -163,8 +174,12 @@ export function useEditorTabs(setMenu: (menu: Menu) => void, currentId: string |
             item.id === tab.id ? { ...item, title: tab.title } : item
           )
           : [...current.tabs, tab];
-        const target = groupOf(current.groups, tab.id) ?? current.groups.focused;
-        return { tabs: nextTabs, groups: addTab(current.groups, target, tab.id) };
+        const target = groupOf(current.groups, tab.id) ??
+          current.groups.focused;
+        return {
+          tabs: nextTabs,
+          groups: addTab(current.groups, target, tab.id),
+        };
       });
       if (!keepMenu) setMenu(PANEL_FOR_KIND[tab.kind]);
     },
@@ -176,7 +191,9 @@ export function useEditorTabs(setMenu: (menu: Menu) => void, currentId: string |
     const { dirty, baseline } = resolveDirtyFlag(patch, diskContent.get(id));
     if (baseline !== undefined) diskContent.set(id, baseline);
 
-    const changes: Partial<EditorTab> = dirty === undefined ? patch : { ...patch, dirty };
+    const changes: Partial<EditorTab> = dirty === undefined
+      ? patch
+      : { ...patch, dirty };
     // VSX-3: isi yang kembali sinkron dengan disk (`dirty` -> false) juga
     // menyelesaikan konflik "file berubah di disk".
     const applied: Partial<EditorTab> = changes.dirty === false &&
@@ -185,7 +202,9 @@ export function useEditorTabs(setMenu: (menu: Menu) => void, currentId: string |
       : changes;
     setState((current) => ({
       ...current,
-      tabs: current.tabs.map((tab) => (tab.id === id ? { ...tab, ...applied } : tab)),
+      tabs: current.tabs.map((
+        tab,
+      ) => (tab.id === id ? { ...tab, ...applied } : tab)),
     }));
   }, []);
 
@@ -210,7 +229,9 @@ export function useEditorTabs(setMenu: (menu: Menu) => void, currentId: string |
     if (changed.length === 0 || !projectId) return;
 
     for (const tab of tabsRef.current) {
-      if (tab.kind !== "file" || tab.loading || tab.binary || tab.error) continue;
+      if (tab.kind !== "file" || tab.loading || tab.binary || tab.error) {
+        continue;
+      }
       const path = tab.ref ?? tab.title;
       if (!isChangedFile(path, changed)) continue;
       const base = { tabPath: path, changedPaths: changed };
@@ -331,14 +352,19 @@ export function useEditorTabs(setMenu: (menu: Menu) => void, currentId: string |
     (predicate: (tab: EditorTab, index: number) => boolean) => {
       const current = tabsRef.current;
       const removed = new Set(
-        current.filter((tab, index) => predicate(tab, index)).map((tab) => tab.id),
+        current.filter((tab, index) => predicate(tab, index)).map((tab) =>
+          tab.id
+        ),
       );
       if (removed.size === 0) return;
       for (const id of removed) diskContentRef.current.delete(id);
       setState((previous) => {
         let nextGroups = previous.groups;
         for (const id of removed) nextGroups = removeTab(nextGroups, id);
-        return { tabs: previous.tabs.filter((tab) => !removed.has(tab.id)), groups: nextGroups };
+        return {
+          tabs: previous.tabs.filter((tab) => !removed.has(tab.id)),
+          groups: nextGroups,
+        };
       });
     },
     [],
@@ -354,7 +380,9 @@ export function useEditorTabs(setMenu: (menu: Menu) => void, currentId: string |
   /** Urutan acuan = urutan strip **grup tempat tab itu berada**. */
   const idsInGroupOf = useCallback((id: string): string[] => {
     const owner = groupOf(groupsRef.current, id);
-    return owner ? groupsRef.current[owner].ids : tabsRef.current.map((tab) => tab.id);
+    return owner
+      ? groupsRef.current[owner].ids
+      : tabsRef.current.map((tab) => tab.id);
   }, []);
 
   const closeTabsAfter = useCallback(
@@ -398,14 +426,18 @@ export function useEditorTabs(setMenu: (menu: Menu) => void, currentId: string |
         targetId,
         offset > 0 ? "after" : "before",
       );
-      return nextGroups === current.groups ? current : { ...current, groups: nextGroups };
+      return nextGroups === current.groups
+        ? current
+        : { ...current, groups: nextGroups };
     });
   }, []);
 
   const moveToGroup = useCallback((id: string, groupId: TabGroupId) => {
     setState((current) => {
       const nextGroups = moveTabInGroups(current.groups, id, groupId);
-      return nextGroups === current.groups ? current : { ...current, groups: nextGroups };
+      return nextGroups === current.groups
+        ? current
+        : { ...current, groups: nextGroups };
     });
   }, []);
 
@@ -415,7 +447,9 @@ export function useEditorTabs(setMenu: (menu: Menu) => void, currentId: string |
       const owner = groupOf(current.groups, id);
       if (!owner) return current;
       const nextGroups = moveTabInGroups(current.groups, id, otherGroup(owner));
-      return nextGroups === current.groups ? current : { ...current, groups: nextGroups };
+      return nextGroups === current.groups
+        ? current
+        : { ...current, groups: nextGroups };
     });
   }, []);
 
@@ -449,14 +483,18 @@ export function useEditorTabs(setMenu: (menu: Menu) => void, currentId: string |
         active,
         otherGroup(currentGroups.focused),
       );
-      return nextGroups === currentGroups ? current : { ...current, groups: nextGroups };
+      return nextGroups === currentGroups
+        ? current
+        : { ...current, groups: nextGroups };
     });
   }, []);
 
   const focusGroup = useCallback((groupId: TabGroupId) => {
     setState((current) => {
       const nextGroups = focusGroupIn(current.groups, groupId);
-      return nextGroups === current.groups ? current : { ...current, groups: nextGroups };
+      return nextGroups === current.groups
+        ? current
+        : { ...current, groups: nextGroups };
     });
   }, []);
 
@@ -466,7 +504,9 @@ export function useEditorTabs(setMenu: (menu: Menu) => void, currentId: string |
         const owner = groupOf(current.groups, id);
         if (!owner) return current;
         const nextGroups = setActive(current.groups, owner, id);
-        return nextGroups === current.groups ? current : { ...current, groups: nextGroups };
+        return nextGroups === current.groups
+          ? current
+          : { ...current, groups: nextGroups };
       });
       const tab = tabsRef.current.find((item) => item.id === id);
       if (tab) setMenu(PANEL_FOR_KIND[tab.kind]);
@@ -506,8 +546,16 @@ export function useEditorTabs(setMenu: (menu: Menu) => void, currentId: string |
         setState((current) => {
           const owner = groupOf(current.groups, id);
           if (!owner) return current;
-          const nextGroups = moveTabInGroups(current.groups, id, owner, targetId, edge);
-          return nextGroups === current.groups ? current : { ...current, groups: nextGroups };
+          const nextGroups = moveTabInGroups(
+            current.groups,
+            id,
+            owner,
+            targetId,
+            edge,
+          );
+          return nextGroups === current.groups
+            ? current
+            : { ...current, groups: nextGroups };
         });
       }),
     [],
@@ -518,8 +566,16 @@ export function useEditorTabs(setMenu: (menu: Menu) => void, currentId: string |
     () =>
       subscribeTabGroupMoves(({ id, toGroup, targetId, edge }) => {
         setState((current) => {
-          const nextGroups = moveTabInGroups(current.groups, id, toGroup, targetId, edge);
-          return nextGroups === current.groups ? current : { ...current, groups: nextGroups };
+          const nextGroups = moveTabInGroups(
+            current.groups,
+            id,
+            toGroup,
+            targetId,
+            edge,
+          );
+          return nextGroups === current.groups
+            ? current
+            : { ...current, groups: nextGroups };
         });
       }),
     [],
@@ -529,10 +585,6 @@ export function useEditorTabs(setMenu: (menu: Menu) => void, currentId: string |
     (kind: TabKind, title: string) => {
       if (kind === "global") {
         focusTab({ id: "global", kind, title });
-        return;
-      }
-      if (kind === "sessions") {
-        focusTab({ id: "sessions", kind, title });
         return;
       }
       if (!currentId) return;
@@ -553,7 +605,16 @@ export function useEditorTabs(setMenu: (menu: Menu) => void, currentId: string |
       split,
       mergeSplit,
     }),
-    [tabs, groups, select, closeTab, focusGroup, moveToGroup, split, mergeSplit],
+    [
+      tabs,
+      groups,
+      select,
+      closeTab,
+      focusGroup,
+      moveToGroup,
+      split,
+      mergeSplit,
+    ],
   );
 
   return {

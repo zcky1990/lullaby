@@ -1,4 +1,4 @@
-import { useEffect, type ComponentType } from "react";
+import { type ComponentType, useEffect } from "react";
 import {
   Clock,
   FileText,
@@ -6,7 +6,6 @@ import {
   FolderTree,
   GitBranch,
   LayoutGrid,
-  MessagesSquare,
   ScrollText,
   Search,
   Settings,
@@ -32,7 +31,6 @@ export type Menu =
   | "workspace"
   | "files"
   | "find"
-  | "sessions"
   | "problems"
   | "terminal"
   | "git"
@@ -61,7 +59,12 @@ const ITEMS: {
   requiresWorkspace?: boolean;
   group: "main" | "tools";
 }[] = [
-  { id: "workspace", labelKey: "nav.workspace", icon: LayoutGrid, group: "main" },
+  {
+    id: "workspace",
+    labelKey: "nav.workspace",
+    icon: LayoutGrid,
+    group: "main",
+  },
   {
     id: "files",
     labelKey: "nav.files",
@@ -76,12 +79,6 @@ const ITEMS: {
     icon: Search,
     requiresProject: true,
     requiresWorkspace: true,
-    group: "main",
-  },
-  {
-    id: "sessions",
-    labelKey: "nav.sessions",
-    icon: MessagesSquare,
     group: "main",
   },
   {
@@ -160,7 +157,12 @@ const ITEMS: {
     requiresWorkspace: true,
     group: "tools",
   },
-  { id: "global", labelKey: "nav.global", icon: SlidersHorizontal, group: "tools" },
+  {
+    id: "global",
+    labelKey: "nav.global",
+    icon: SlidersHorizontal,
+    group: "tools",
+  },
 ];
 
 interface Props {
@@ -241,7 +243,9 @@ export function ActivityBar({
   };
 
   const visible = ITEMS.filter(
-    (item) => (!item.requiresProject || hasProject) && (!item.requiresWorkspace || hasWorkspace),
+    (item) =>
+      (!item.requiresProject || hasProject) &&
+      (!item.requiresWorkspace || hasWorkspace),
   );
   const main = visible.filter((item) => item.group === "main");
   const tools = visible.filter((item) => item.group === "tools");

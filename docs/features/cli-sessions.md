@@ -3,8 +3,8 @@
 Lullaby bisa membaca sesi agent yang tersimpan di disk oleh **Cursor** dan **Antigravity**, lalu
 menampilkannya dengan cakupan yang sama seperti Orca: **Workspace**, **Project**, dan **All**.
 
-Sesi Lullaby sendiri (chat di sidebar) tetap dikelola lewat [chat-sessions.md](chat-sessions.md).
-Menu ini khusus transkrip CLI/IDE di luar database aplikasi.
+Sesi Lullaby dan sesi agent Cursor/Antigravity dikelola dari menu title bar
+**Kelola sesi chat** ([chat-sessions.md](chat-sessions.md)).
 
 ## Sumber di disk
 
@@ -32,17 +32,18 @@ Tanpa project aktif, cakupan Workspace/Project kosong; UI jatuh ke **All**.
 
 ## UI
 
-Menu activity bar **Sesi** membuka panel kiri (`SessionsPanel`) dan tab singleton (`SessionsTab`):
+Tombol **Kelola sesi chat** di title bar membuka dropdown (`ChatSessionsMenu`) dengan dua tampilan
+**Chat** dan **Agent** (satu grup tombol):
 
-1. Pilih cakupan Workspace / Project / All.
-2. Cari judul, cuplikan, atau path.
-3. Daftar dikelompokkan per workspace.
-4. Klik sesi untuk melihat transkrip.
-5. **Lanjutkan di chat** membuat atau memakai ulang `chat_sessions` di project yang cocok, mengimpor
-   transkrip sekali, menautkan `cli_session_id`, lalu membuka sidebar chat.
+1. Di **Agent**, pilih cakupan Workspace / Project / All — tiga tombol dalam satu segmented control
+   (`ToggleGroup`).
+2. Cari judul, cuplikan, atau path (`InputGroup`).
+3. Daftar dikelompokkan per workspace; setiap sesi adalah `Item` yang bisa diklik.
+4. Klik sesi untuk mengimpor transkrip ke `chat_sessions` di project yang cocok, menautkan
+   `cli_session_id`, lalu membuka sidebar chat.
 
-Bila provider `cursor-cli` / `antigravity-cli` belum ada, transkrip tetap bisa dibuka; giliran
-berikutnya tidak memakai resume native sampai provider CLI ditambahkan di Global Settings → LLM
+Bila provider `cursor-cli` / `antigravity-cli` belum ada, transkrip tetap masuk ke chat; giliran
+berikutnya memakai resume native setelah provider CLI ditambahkan di Global Settings → LLM
 Providers.
 
 ## API
@@ -59,4 +60,4 @@ yang dikenal; id sesi hanya `[A-Za-z0-9._-]`.
 ## Test
 
 - `test/cli-sessions.test.ts` — scan fixture, scope, resume + tautan CLI
-- `web/src/lib/cli-sessions.test.ts` — filter/group UI + wiring menu
+- `web/src/lib/cli-sessions.test.ts` — filter/group UI + wiring menu title bar

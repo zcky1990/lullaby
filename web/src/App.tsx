@@ -32,8 +32,6 @@ import {
 } from "@/components/ui/empty";
 import { FileTreePanel } from "@/components/FileTreePanel";
 import { FindTab } from "@/components/FindTab";
-import { SessionsPanel } from "@/components/sessions/SessionsPanel";
-import { SessionsTab } from "@/components/sessions/SessionsTab";
 import { AddToChatDialog } from "@/components/AddToChatDialog";
 import { QuickOpen } from "@/components/QuickOpen";
 import {
@@ -146,7 +144,9 @@ const WorkflowTabComponent = lazy(() =>
 );
 // Menu API (LOCAL-3730A9): panel & tab request tetap chunk terpisah.
 const ApiPanel = lazy(() =>
-  import("@/components/ApiPanel").then((module) => ({ default: module.ApiPanel }))
+  import("@/components/ApiPanel").then((module) => ({
+    default: module.ApiPanel,
+  }))
 );
 const ApiRequestTab = lazy(() =>
   import("@/components/api/ApiRequestTab").then((module) => ({
@@ -579,7 +579,9 @@ export default function App() {
       const tab = tabs.find((item) => item.id === activeTabId);
       if (!tab || tab.kind !== "file") return;
       const path = tab.ref ?? tab.title;
-      if (!/\.(md|markdown|mdx)$/i.test(path) && !isPreviewableHtml(path)) return;
+      if (!/\.(md|markdown|mdx)$/i.test(path) && !isPreviewableHtml(path)) {
+        return;
+      }
       patchTab(tab.id, { preview: !tab.preview });
     }), [tabs, activeTabId, patchTab]);
 
@@ -955,6 +957,15 @@ export default function App() {
   }, [currentId]);
 
   useEffect(() => {
+    const onProject = (event: Event) => {
+      const id = (event as CustomEvent<string>).detail;
+      if (typeof id === "string" && id.trim()) setCurrentId(id.trim());
+    };
+    window.addEventListener("rnd:active-project", onProject);
+    return () => window.removeEventListener("rnd:active-project", onProject);
+  }, []);
+
+  useEffect(() => {
     if (!currentId) return;
     setAddingProvider(false);
     setAssigneeFilter("all");
@@ -1034,7 +1045,6 @@ export default function App() {
     } else if (next === "git") openSingleton("git", "Git");
     else if (next === "api") openSingleton("api", "API");
     else if (next === "find") setMenu("find");
-    else if (next === "sessions") openSingleton("sessions", "Sessions");
     else if (next === "workflow") openSingleton("workflow", "Workflows");
     else if (next === "cron") openSingleton("cron", "Cron");
     else if (next === "tests") openSingleton("tests", "Tests");
@@ -1188,10 +1198,11 @@ export default function App() {
     if (ticket?.source === "local" && ticket.localId) {
       await api.updateLocalTicket(currentId, ticket.localId, { status: to });
     } else {
-      const source = ticket?.source === "clickup" || ticket?.source === "jira" ||
+      const source =
+        ticket?.source === "clickup" || ticket?.source === "jira" ||
           ticket?.source === "linear"
-        ? ticket.source
-        : undefined;
+          ? ticket.source
+          : undefined;
       await api.transitionTicket(currentId, key, to, source);
     }
     await loadTickets(currentId);
@@ -1208,10 +1219,11 @@ export default function App() {
     let description = ticket?.description?.trim() || undefined;
     if (!description) {
       try {
-        const source = ticket?.source === "clickup" || ticket?.source === "jira" ||
+        const source =
+          ticket?.source === "clickup" || ticket?.source === "jira" ||
             ticket?.source === "linear"
-          ? ticket.source
-          : undefined;
+            ? ticket.source
+            : undefined;
         const detail = await api.getTicket(currentId, key, source);
         description = detail.ticket.description?.trim() || undefined;
       } catch {
@@ -1278,7 +1290,9 @@ export default function App() {
       registerCommandHandler("document.sync", async () => {
         const tab = tabs.find((item) => item.id === activeTabId);
         if (!currentId || !tab) return;
-        if (tab.kind !== "document" || tab.source !== "local" || !tab.ref) return;
+        if (tab.kind !== "document" || tab.source !== "local" || !tab.ref) {
+          return;
+        }
         await syncLocalDocument(tab.ref, enabledDocRemotes[0] ?? "docmost");
       }),
       registerCommandHandler("ticket.sync", async () => {
@@ -1286,7 +1300,8 @@ export default function App() {
         const provider = ticketSyncProviders[0];
         if (!provider) return;
         const pending = tickets.filter((item) =>
-          item.source === "local" && item.localId && item.syncStatus !== "synced"
+          item.source === "local" && item.localId &&
+          item.syncStatus !== "synced"
         );
         for (const ticket of pending) {
           if (!ticket.localId) continue;
@@ -1432,13 +1447,6 @@ export default function App() {
             />
           </Suspense>
         );
-      case "sessions":
-        return (
-          <SessionsTab
-            projectId={currentId}
-            onProjectChange={setCurrentId}
-          />
-        );
       case "git":
         return (
           <GitTab
@@ -1517,7 +1525,6 @@ export default function App() {
           (menu === "workspace" ||
             menu === "files" ||
             menu === "find" ||
-            menu === "sessions" ||
             menu === "document" ||
             menu === "settings" ||
             menu === "ticket" ||
@@ -1565,9 +1572,6 @@ export default function App() {
                     void openFile(path, false, line, true);
                   }}
                 />
-              )}
-              {menu === "sessions" && (
-                <SessionsPanel projectId={currentId} />
               )}
               {menu === "settings" && (
                 <SettingsPanel

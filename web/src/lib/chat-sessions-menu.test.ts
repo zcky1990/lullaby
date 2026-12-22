@@ -23,16 +23,34 @@ const titleBar = read("../components/TitleBar.tsx");
 const banner = read("../components/ChatBackgroundRunBanner.tsx");
 
 const rows = [
-  { id: "s1", title: "Perbaiki explorer", source: "local", updatedAt: "2026-01-02 03:04:05" },
-  { id: "s2", title: "Cursor: refactor tab", source: "cursor", updatedAt: "2026-01-01 00:00:00" },
+  {
+    id: "s1",
+    title: "Perbaiki explorer",
+    source: "local",
+    updatedAt: "2026-01-02 03:04:05",
+  },
+  {
+    id: "s2",
+    title: "Cursor: refactor tab",
+    source: "cursor",
+    updatedAt: "2026-01-01 00:00:00",
+  },
   { id: "s3", title: "Dialog manage chat", source: "local", updatedAt: "" },
 ];
 
 describe("chat-sessions-list: helper murni", () => {
   it("menyaring berdasarkan judul atau id (case-insensitive)", () => {
-    expect(filterSessionRows(rows, "").map((row) => row.id)).toEqual(["s1", "s2", "s3"]);
-    expect(filterSessionRows(rows, "  EXPLORER ").map((row) => row.id)).toEqual(["s1"]);
-    expect(filterSessionRows(rows, "cursor").map((row) => row.id)).toEqual(["s2"]);
+    expect(filterSessionRows(rows, "").map((row) => row.id)).toEqual([
+      "s1",
+      "s2",
+      "s3",
+    ]);
+    expect(filterSessionRows(rows, "  EXPLORER ").map((row) => row.id)).toEqual(
+      ["s1"],
+    );
+    expect(filterSessionRows(rows, "cursor").map((row) => row.id)).toEqual([
+      "s2",
+    ]);
     expect(filterSessionRows(rows, "s3").map((row) => row.id)).toEqual(["s3"]);
     expect(filterSessionRows(rows, "tidak-ada")).toEqual([]);
   });
@@ -93,6 +111,8 @@ describe("menu Kelola sesi chat", () => {
     expect(menu).toContain('t("chat.sessions.searchPlaceholder")');
     expect(menu).toContain('t("chat.sessions.deleteOneAria"');
     expect(menu).toContain('t("chat.sessions.deleteSelected"');
+    expect(menu).toContain('t("chat.sessions.view.agent")');
+    expect(menu).toContain("CliAgentSessionsList");
   });
 
   it("semua penghapusan lewat bulk-delete transaksional", () => {

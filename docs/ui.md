@@ -27,9 +27,10 @@ menampilkan **nama project**.
 | Kanan (frameless) | Pemisah, minimize (`Minus`), close (`X`) — hanya bila runtime mendukungnya                                             |
 
 - **Kelola sesi chat** (`web/src/components/chat/ChatSessionsMenu.tsx`) = menu dropdown (bukan
-  dialog) berisi daftar sesi chat project aktif: cari, hapus satu baris, pilih banyak, hapus banyak.
-  `projectId` dibaca dari `readActiveProjectId()` (localStorage) supaya `App.tsx` tidak perlu prop
-  baru. Detail: `docs/features/chat-sessions.md`.
+  dialog) berisi sesi chat project aktif (cari, hapus satu/banyak) dan sesi agent Cursor/Antigravity
+  (cakupan Workspace / Project / All). `projectId` dibaca dari `readActiveProjectId()` (localStorage)
+  supaya `App.tsx` tidak perlu prop baru. Detail: `docs/features/chat-sessions.md`,
+  `docs/features/cli-sessions.md`.
 - Ukuran: bar **36 px** (`--titlebar-h` di `web/src/chrome.css`), tombol **24 px** (`size-6`), ikon
   **14 px** (`[&_svg]:size-3.5`). Tiap tombol punya `aria-label` + `title`; tombol Focus menyertakan
   hint `Cmd/Ctrl+Shift+D` (`LAYOUT_SHORTCUT`) dan tombol **Chat** adalah toggle (`aria-pressed`),
@@ -82,7 +83,6 @@ menampilkan **nama project**.
 | ---------------- | ----------------------------------------------------------------------------------------------------------------- |
 | Workspace        | `WorkspacePanel` — daftar, buat, pilih, ganti nama (klik dua kali / ikon pensil), hapus project                   |
 | Explorer         | `FileTreePanel` — butuh `workspace_path`; tombol buat file/folder; file yang belum disimpan ditebalkan            |
-| Sesi             | `SessionsPanel` — sesi Cursor/Antigravity di disk, cakupan Workspace / Project / All; detail di tab `SessionsTab` |
 | Document         | `DocumentPanel` — Local / Docmost / Notion / Confluence                                                           |
 | Ticket           | `TicketPanel` — filter + create/refresh; board full-height dengan scroll per kolom                                |
 | Workflows        | `WorkflowPanel` — daftar YAML, recent runs, create/refresh                                                        |
@@ -102,7 +102,7 @@ ke chat), `Cmd/Ctrl+S` (simpan file), `Cmd/Ctrl+Shift+V` (preview markdown), `Cm
 ## Area utama (`TabsBar`)
 
 Jenis tab: `workspace` | `ticket` | `workflow` | `workflow-docs` | `cron` | `cron-docs` | `settings`
-| `global` | `document` | `file` | `review` | `git` | `sessions`.
+| `global` | `document` | `file` | `review` | `git`.
 
 - **File**: Monaco (lazy), dirty flag, simpan tombol / `Cmd|Ctrl+S` → `PUT .../files/content`
 - **Document**: Markdown preview + Edit (lokal/Docmost); Notion/Confluence read-only

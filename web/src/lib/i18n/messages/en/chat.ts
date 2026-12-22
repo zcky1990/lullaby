@@ -21,7 +21,8 @@ export const chat: MessageDict = {
     "The selection will be attached to the active chat. Write a prompt then press Enter.",
   "chat.addToChat.source": " Source: {source}.",
   "chat.addToChat.emptySelection": "(empty selection)",
-  "chat.addToChat.placeholder": "Prompt for the chat… (Enter sends it to the composer)",
+  "chat.addToChat.placeholder":
+    "Prompt for the chat… (Enter sends it to the composer)",
   "chat.addToChat.cancel": "Cancel",
   "chat.addToChat.submit": "Add to chat",
   "chat.addToChat.selection": "Selection",
@@ -46,7 +47,8 @@ export const chat: MessageDict = {
   // Plan mode result: view / build / save
   "chat.plan.view": "View plan",
   "chat.plan.viewHint": "Open the full plan in a dialog",
-  "chat.plan.dialogHint": "Plan mode output — copy it, build it, or save it to {dir}.",
+  "chat.plan.dialogHint":
+    "Plan mode output — copy it, build it, or save it to {dir}.",
   "chat.plan.build": "Build",
   "chat.plan.buildHint": "Continue in Build mode with this plan as context",
   "chat.plan.save": "Save to {dir}",
@@ -62,10 +64,14 @@ export const chat: MessageDict = {
   "chat.sessions.deleteAria": "Delete chat session",
   "chat.sessions.deleteOneAria": "Delete {title}",
   "chat.sessions.deleteConfirm": "Delete this chat session?",
-  "chat.sessions.deleteOneConfirm": "Delete this chat session? This cannot be undone.",
+  "chat.sessions.deleteOneConfirm":
+    "Delete this chat session? This cannot be undone.",
   "chat.sessions.manage": "Manage chat sessions",
   "chat.sessions.manageTitle": "Manage chat sessions",
-  "chat.sessions.manageHint": "Select the sessions you want to delete. This cannot be undone.",
+  "chat.sessions.view.chat": "Chat",
+  "chat.sessions.view.agent": "Agent",
+  "chat.sessions.manageHint":
+    "Select the sessions you want to delete. This cannot be undone.",
   "chat.sessions.count": "{count} sessions",
   "chat.sessions.searchPlaceholder": "Search sessions…",
   "chat.sessions.searchAria": "Search chat sessions",
@@ -75,7 +81,8 @@ export const chat: MessageDict = {
   "chat.sessions.clearSelection": "Clear selection",
   "chat.sessions.selectedCount": "{count} selected",
   "chat.sessions.deleteSelected": "Delete {count} chats",
-  "chat.sessions.deleteManyConfirm": "Delete {count} chat sessions? This cannot be undone.",
+  "chat.sessions.deleteManyConfirm":
+    "Delete {count} chat sessions? This cannot be undone.",
   "chat.sessions.deleting": "Deleting…",
   "chat.sessions.manageEmpty": "No chat sessions yet.",
   "chat.sessions.manageFailed": "Failed to delete: {error}",
@@ -111,7 +118,8 @@ export const chat: MessageDict = {
 
   // Chat change review
   "chat.review.pendingTitle": "Changes waiting for review",
-  "chat.review.pendingHint": "The diff and accept/reject buttons are available in the editor tab.",
+  "chat.review.pendingHint":
+    "The diff and accept/reject buttons are available in the editor tab.",
   "chat.review.open": "Open review",
   "chat.review.appliedTitle": "Changes have been applied",
   "chat.review.closeAria": "Close the change review",
@@ -119,14 +127,16 @@ export const chat: MessageDict = {
   "chat.review.revert": "Review & revert",
 
   // Background run (BG-1): reattach after a webview reload / window close
-  "chat.backgroundRun.title": "Run still running in the background · {count} steps",
+  "chat.backgroundRun.title":
+    "Run still running in the background · {count} steps",
   "chat.backgroundRun.hint":
     "New steps keep streaming in. Closing the window keeps the run going; stop it here if you no longer need it.",
   "chat.backgroundRun.cancel": "Stop run",
   "chat.backgroundRun.quitAnyway": "Quit anyway",
 
   // Background run resume (BG-6): run stopped mid-way (crash / app closed)
-  "chat.backgroundRun.resumableTitle": "Run stopped mid-way · {count} steps saved",
+  "chat.backgroundRun.resumableTitle":
+    "Run stopped mid-way · {count} steps saved",
   "chat.backgroundRun.resumableHint":
     "The run did not finish (the app was closed or crashed). Continue it from the last saved step.",
   "chat.backgroundRun.resume": "Continue run",
@@ -137,7 +147,8 @@ export const chat: MessageDict = {
   "chat.attachment.remove": "Remove {name}",
   "chat.attachment.readFailed": "Failed to read the file.",
   "chat.attachment.unsupportedType": "Unsupported file type: {name}",
-  "chat.attachment.unsupportedImage": "Unsupported image type (use PNG/JPEG/GIF/WebP): {name}",
+  "chat.attachment.unsupportedImage":
+    "Unsupported image type (use PNG/JPEG/GIF/WebP): {name}",
   "chat.attachment.imageTooLarge": "Image too large (max 3 MB): {name}",
   "chat.attachment.textTooLarge": "Text file too large (max 200 KB): {name}",
 
@@ -149,7 +160,8 @@ export const chat: MessageDict = {
   "chat.composer.placeholder": "Write a message… /skill-name · Enter to send",
   "chat.composer.placeholderPending": "Resolve the approval first…",
   "chat.composer.attachAria": "Attach a file",
-  "chat.composer.attachTitle": "Attach an image/file — or drag a file from the Explorer",
+  "chat.composer.attachTitle":
+    "Attach an image/file — or drag a file from the Explorer",
   "chat.composer.modeAria": "Chat mode",
   "chat.composer.providerAria": "Pick a provider / model",
   "chat.composer.providerPlaceholder": "Provider",
@@ -162,15 +174,18 @@ export const chat: MessageDict = {
   // Errors
   "chat.error.pickProjectFirst": "Pick a project first.",
   "chat.error.maxAttachments": "At most {count} attachments per message.",
-  "chat.error.noProvider": "No LLM provider yet (Global Settings → LLM Providers).",
+  "chat.error.noProvider":
+    "No LLM provider yet (Global Settings → LLM Providers).",
   "chat.error.generic": "Something went wrong.",
 
   // /autoskill
-  "chat.autoskill.running": "Running `npx autoskills` in the workspace… (this can take a while)",
+  "chat.autoskill.running":
+    "Running `npx autoskills` in the workspace… (this can take a while)",
   "chat.autoskill.dryRunDone": "Dry run finished.",
   "chat.autoskill.done": "Autoskills finished.",
   "chat.autoskill.skills": "Workspace skills ({count}): {list}",
-  "chat.autoskill.none": "No new workspace skill detected (check the CLI output).",
+  "chat.autoskill.none":
+    "No new workspace skill detected (check the CLI output).",
   "chat.autoskill.failed": "Failed: {error}",
   "chat.context.label": "Context window",
   "chat.context.compact": "Compact session",

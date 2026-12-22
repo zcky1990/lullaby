@@ -9,6 +9,35 @@ import { Label } from "@/components/ui/label";
  * deskripsi/hint, dan pesan error punya komponen sendiri. Validasi mengikuti
  * konvensi shadcn — `data-invalid` di `Field`, `aria-invalid` di kontrol.
  */
+function FieldSet({ className, ...props }: React.ComponentProps<"fieldset">) {
+  return (
+    <fieldset
+      data-slot="field-set"
+      className={cn("flex w-full min-w-0 flex-col gap-3", className)}
+      {...props}
+    />
+  );
+}
+
+function FieldLegend({
+  className,
+  variant = "legend",
+  ...props
+}: React.ComponentProps<"legend"> & { variant?: "legend" | "label" }) {
+  return (
+    <legend
+      data-slot="field-legend"
+      data-variant={variant}
+      className={cn(
+        "mb-1.5 font-medium",
+        variant === "label" ? "text-xs" : "text-sm",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
 function FieldGroup({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
@@ -32,7 +61,9 @@ function Field({ className, ...props }: React.ComponentProps<"div">) {
   );
 }
 
-function FieldLabel({ className, ...props }: React.ComponentProps<typeof Label>) {
+function FieldLabel(
+  { className, ...props }: React.ComponentProps<typeof Label>,
+) {
   return (
     <Label
       data-slot="field-label"
@@ -66,4 +97,12 @@ function FieldError({ className, ...props }: React.ComponentProps<"p">) {
   );
 }
 
-export { Field, FieldDescription, FieldError, FieldGroup, FieldLabel };
+export {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+  FieldLegend,
+  FieldSet,
+};

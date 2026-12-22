@@ -1,5 +1,9 @@
 import { type CommandHandler, registerCommandHandler } from "@/lib/commands";
-import { DYNAMIC_COMMANDS, MENU_COMMAND_IDS, menuCommandId } from "@/lib/keybindings";
+import {
+  DYNAMIC_COMMANDS,
+  MENU_COMMAND_IDS,
+  menuCommandId,
+} from "@/lib/keybindings";
 import { openCommandPalette } from "@/lib/command-palette";
 import { openReportsDialog } from "@/lib/reports-dialog";
 import { toggleLayoutMode } from "@/lib/layout-mode";
@@ -8,6 +12,7 @@ import { triggerFind } from "@/lib/find";
 import { zoomIn, zoomOut, zoomReset } from "@/lib/zoom";
 import { requestChatOpen } from "@/lib/chat-drag";
 import { dispatchChatPreset } from "@/lib/chat-preset-events";
+import { requestChatSessionsMenu } from "@/lib/cli-session-events";
 
 /**
  * NEXT-13 (LOCAL-F7E518) — handler default untuk aksi yang tidak butuh state
@@ -23,13 +28,18 @@ import { dispatchChatPreset } from "@/lib/chat-preset-events";
  * tetap satu-satunya pemilik state menu.
  */
 export function activateMenu(menu: string, doc: Document = document): boolean {
-  const button = doc.querySelector<HTMLElement>(`nav button[data-menu="${menu}"]`);
+  const button = doc.querySelector<HTMLElement>(
+    `nav button[data-menu="${menu}"]`,
+  );
   if (!button) return false;
   button.click();
   return true;
 }
 
-function stringArg(args: Record<string, unknown> | undefined, key: string): string {
+function stringArg(
+  args: Record<string, unknown> | undefined,
+  key: string,
+): string {
   const value = args?.[key];
   return typeof value === "string" ? value.trim() : "";
 }
@@ -44,6 +54,7 @@ export function installDefaultCommandHandlers(): () => void {
   on("view.toggleFocusMode", () => toggleLayoutMode());
   on("view.toggleProblems", () => toggleProblemsPanel());
   on("view.openReports", () => openReportsDialog());
+  on("chat.manageSessions", () => requestChatSessionsMenu({ view: "agent" }));
   on("find.open", () => {
     triggerFind();
   });

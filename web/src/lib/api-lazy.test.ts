@@ -46,7 +46,6 @@ const ALL_KINDS: TabKind[] = [
   "cron-docs",
   "tests",
   "preview",
-  "sessions",
 ];
 
 describe("Menu API: chunk & tab", () => {

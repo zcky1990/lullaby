@@ -15,7 +15,6 @@ import {
   FileText,
   FlaskConical,
   GitBranch,
-  MessagesSquare,
   GitCompare,
   LayoutGrid,
   Settings,
@@ -44,7 +43,6 @@ const FRAMED_KINDS: readonly TabKind[] = [
   "cron-docs",
   // NEXT-14: panel Tests mengatur scroll daftar hasilnya sendiri.
   "tests",
-  "sessions",
 ];
 
 /**
@@ -83,7 +81,6 @@ const TAB_ICONS: Record<TabKind, TabIcon> = {
   cron: Clock,
   "cron-docs": BookOpen,
   tests: FlaskConical,
-  sessions: MessagesSquare,
 };
 
 /** Ikon tab; fallback ke ikon file bila jenis baru belum terdaftar. */
