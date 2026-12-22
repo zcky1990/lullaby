@@ -203,12 +203,12 @@ local run means a green PR.
   `with.channel` + `with.message` (`src/server/workflow/runner.ts` →
   `src/server/notifications/send.ts`). UI: Global Settings → Notifications
   (`docs/features/notifications.md`).
-- **CLI sessions**: title bar **Kelola sesi chat** (`ChatSessionsMenu`) has Chat / Agent views.
-  Agent lists Cursor (`~/.cursor/chats`, `~/.cursor/projects/.../agent-transcripts`) and Antigravity
-  (`~/.gemini/antigravity-cli`) stores. Scope toggle Workspace / Project / All is one segmented
-  control. Clicking a session resumes it (`POST /api/cli-sessions/resume`) into Lullaby chat and
-  sets `cli_session_id` when a matching CLI provider exists. Docs: `docs/features/cli-sessions.md`.
-  Tests: `test/cli-sessions.test.ts`.
+- **CLI sessions**: title bar Chat control (`ChatSessionsMenu`) joins the chat toggle with a session
+  menu that has Chat / Agent views. Agent lists Cursor (`~/.cursor/chats`,
+  `~/.cursor/projects/.../agent-transcripts`) and Antigravity (`~/.gemini/antigravity-cli`) stores.
+  Scope toggle Workspace / Project / All is one segmented control. Clicking a session resumes it
+  (`POST /api/cli-sessions/resume`) into Lullaby chat and sets `cli_session_id` when a matching CLI
+  provider exists. Docs: `docs/features/cli-sessions.md`. Tests: `test/cli-sessions.test.ts`.
 - **List/menus**: `ActivityBar` (left rail) opens tabs in the main area (`TabsBar`).
   Workspace/Explorer/Document/Project Settings/Ticket/Workflows/Cron keep a **separate** side panel
   in `<aside>` (`WorkspacePanel`, `FileTreePanel`, `DocumentPanel`, `SettingsPanel`, `TicketPanel`,

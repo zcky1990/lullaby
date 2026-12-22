@@ -32,8 +32,8 @@ Tanpa project aktif, cakupan Workspace/Project kosong; UI jatuh ke **All**.
 
 ## UI
 
-Tombol **Kelola sesi chat** di title bar membuka dropdown (`ChatSessionsMenu`) dengan dua tampilan
-**Chat** dan **Agent** (satu grup tombol):
+Panah di kontrol **Chat** title bar membuka dropdown (`ChatSessionsMenu`) dengan dua tampilan
+**Chat** dan **Agent** (satu grup tombol). Tombol kiri kontrol itu membuka/menutup panel chat:
 
 1. Di **Agent**, pilih cakupan Workspace / Project / All — tiga tombol dalam satu segmented control
    (`ToggleGroup`).

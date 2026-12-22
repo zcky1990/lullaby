@@ -71,7 +71,7 @@ describe("TitleBar: dedicated Cursor-style bar", () => {
 
   it("layout: sidebar kiri, judul tengah, focus/chat/settings kanan", () => {
     expect(titleBar).toContain("PanelLeft");
-    expect(titleBar).toContain("MessageSquare");
+    expect(titleBar).toContain("<ChatSessionsMenu");
     expect(titleBar).toContain("Settings");
     expect(titleBar).toContain("data-titlebar-drag");
     expect(titleBar).toContain("data-chrome-title");
@@ -84,7 +84,7 @@ describe("TitleBar: dedicated Cursor-style bar", () => {
     const right = titleBar.indexOf("app-titlebar__right");
     const title = titleBar.indexOf("data-chrome-title");
     const focus = titleBar.indexOf("toolbar.focus.on");
-    const chat = titleBar.indexOf('t("toolbar.chat")');
+    const chat = titleBar.indexOf("<ChatSessionsMenu");
     const settings = titleBar.indexOf('t("toolbar.settings")');
     expect(left).toBeGreaterThan(-1);
     expect(center).toBeGreaterThan(left);
@@ -127,7 +127,9 @@ describe("drag + klik ganda maximize", () => {
     // `preventDefault()` pada pointerdown + window yang bergeser membuat
     // `dblclick` tidak andal di webview Deno (LOCAL-C7E1A4 rev. 3).
     expect(titleBar).not.toContain("onDoubleClick");
-    expect(tabStrip).not.toMatch(/onDoubleClick=\{\(\) => \{\s*void toggleMaximizeWindow/);
+    expect(tabStrip).not.toMatch(
+      /onDoubleClick=\{\(\) => \{\s*void toggleMaximizeWindow/,
+    );
     expect(titlebarDrag).toContain("isDoublePress(previous, press)");
     expect(titlebarDrag).toContain("toggleMaximizeWindow()");
     expect(titlebarDrag).toContain("event.screenX");

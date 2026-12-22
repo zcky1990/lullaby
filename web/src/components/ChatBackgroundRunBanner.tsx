@@ -9,8 +9,8 @@
  *
  * Dulu komponen ini juga menjadi host tombol **Kelola sesi** (`ChatSessionsManager`)
  * karena `ChatSidebar.tsx` (±62 KB) tidak bisa disunting utuh. Sejak VSX-7 menu
- * itu pindah ke **title bar** (`ChatSessionsMenu`, di antara tombol Chat dan
- * Settings), jadi footer composer hanya berisi banner run.
+ * itu pindah ke **title bar** (`ChatSessionsMenu`, digabung dengan tombol Chat),
+ * jadi footer composer hanya berisi banner run.
  */
 import { useCallback, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -64,7 +64,9 @@ export function ChatBackgroundRunBanner({
         <p className="text-xs font-medium">
           {t("chat.backgroundRun.title", { count: attached.steps })}
         </p>
-        <p className="text-xs text-muted-foreground">{t("chat.backgroundRun.hint")}</p>
+        <p className="text-xs text-muted-foreground">
+          {t("chat.backgroundRun.hint")}
+        </p>
         <div className="flex flex-wrap items-center gap-2">
           <Button
             type="button"

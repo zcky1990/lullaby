@@ -5,8 +5,8 @@
  * Sebelumnya fitur ini berupa dialog (`ChatSessionsManager`) yang dipasang di
  * footer composer (`ChatBackgroundRunBanner`). Sekarang:
  *
- * - Trigger-nya satu tombol ikon di **title bar**, di antara tombol Chat dan
- *   Settings (`variant="titlebar"`), jadi bisa dipakai tanpa membuka panel chat.
+ * - Di title bar, kontrol Chat digabung dengan menu sesi (`variant="titlebar"`):
+ *   ikon Chat membuka/menutup panel, panah membuka dropdown sesi.
  * - Isi menu tetap pakai `DropdownMenu` shadcn (tanpa dependensi baru / tanpa
  *   Popover) dengan panel kustom: pencarian, daftar sesi + checkbox, tombol
  *   hapus per baris, `Pilih semua`, dan `Hapus {count} sesi`.
@@ -20,11 +20,18 @@
  * Lihat `docs/features/chat-sessions.md`.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { MessagesSquare, Search, Trash2 } from "lucide-react";
+import {
+  ChevronDown,
+  MessageSquare,
+  MessagesSquare,
+  Search,
+  Trash2,
+} from "lucide-react";
 import { CliAgentSessionsList } from "@/components/chat/CliAgentSessionsList";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   DropdownMenu,
@@ -83,6 +90,10 @@ export interface ChatSessionsMenuProps {
   disabled?: boolean;
   /** `titlebar` = tombol ikon 24 px (title bar), `header` = 28 px (header chat). */
   variant?: "titlebar" | "header";
+  /** Panel chat terbuka — dipakai kontrol gabungan di title bar. */
+  chatOpen?: boolean;
+  /** Toggle panel chat dari tombol kiri kontrol gabungan. */
+  onToggleChat?: () => void;
   /** Dipanggil setelah sesi terhapus (dipakai untuk refresh daftar pemanggil). */
   onDeleted?: (sessionIds: string[]) => void;
 }
@@ -117,6 +128,8 @@ export function ChatSessionsMenu({
   currentSessionId,
   disabled,
   variant = "titlebar",
+  chatOpen = false,
+  onToggleChat,
   onDeleted,
 }: ChatSessionsMenuProps) {
   const { t } = useI18n();
@@ -226,22 +239,56 @@ export function ChatSessionsMenu({
     : query.trim()
     ? t("chat.sessions.searchEmpty")
     : t("chat.sessions.manageEmpty");
+  const joined = variant === "titlebar" && !!onToggleChat;
+  const triggerSize = variant === "header" ? "size-7" : "size-6";
+  const chromeIdle =
+    "text-muted-foreground hover:bg-accent hover:text-foreground";
+  const chromeActive = "bg-primary/10 text-primary";
+
+  const sessionsTrigger = (
+    <DropdownMenuTrigger asChild disabled={disabled}>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        data-no-window-drag
+        className={cn(
+          triggerSize,
+          joined && (open ? chromeActive : chromeIdle),
+        )}
+        aria-label={t("chat.sessions.manage")}
+        title={t("chat.sessions.manage")}
+      >
+        {joined ? <ChevronDown /> : <MessagesSquare />}
+      </Button>
+    </DropdownMenuTrigger>
+  );
 
   return (
     <DropdownMenu open={open} onOpenChange={handleOpenChange}>
-      <DropdownMenuTrigger asChild disabled={disabled}>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          data-no-window-drag
-          className={cn(variant === "header" ? "size-7" : "size-6")}
-          aria-label={t("chat.sessions.manage")}
-          title={t("chat.sessions.manage")}
-        >
-          <MessagesSquare />
-        </Button>
-      </DropdownMenuTrigger>
+      {joined
+        ? (
+          <ButtonGroup
+            data-no-window-drag
+            aria-label={t("toolbar.chat")}
+          >
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              data-no-window-drag
+              className={cn(triggerSize, chatOpen ? chromeActive : chromeIdle)}
+              aria-label={t("toolbar.chat")}
+              aria-pressed={chatOpen}
+              title={chatOpen ? t("toolbar.chat.close") : t("toolbar.chat")}
+              onClick={onToggleChat}
+            >
+              <MessageSquare />
+            </Button>
+            {sessionsTrigger}
+          </ButtonGroup>
+        )
+        : sessionsTrigger}
       <DropdownMenuContent align="end" sideOffset={6} className="w-96 p-0">
         <div className="flex items-center justify-between gap-2 px-3 py-2">
           <span className="text-sm font-medium">

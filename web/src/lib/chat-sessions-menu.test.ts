@@ -126,15 +126,26 @@ describe("menu Kelola sesi chat", () => {
     expect(menu).toContain("data-no-window-drag");
   });
 
-  it("dipasang di title bar antara tombol Chat dan Settings", () => {
+  it("menggabungkan toggle Chat dengan menu sesi di title bar", () => {
+    expect(menu).toContain("ButtonGroup");
+    expect(menu).toContain("onToggleChat");
+    expect(menu).toContain("MessageSquare");
+    expect(menu).toContain("ChevronDown");
+    expect(menu).toContain('t("toolbar.chat")');
+    expect(menu).toContain("aria-pressed={chatOpen}");
+  });
+
+  it("dipasang di title bar antara Focus dan Settings", () => {
     expect(titleBar).toContain('from "@/components/chat/ChatSessionsMenu"');
     expect(titleBar).toContain("<ChatSessionsMenu");
     expect(titleBar).toContain("readActiveProjectId()");
-    const chat = titleBar.indexOf('t("toolbar.chat")');
+    expect(titleBar).toContain("onToggleChat={onToggleChat}");
+    expect(titleBar).not.toContain("MessageSquare");
+    const focus = titleBar.indexOf('t("toolbar.focus.on")');
     const manage = titleBar.indexOf("<ChatSessionsMenu");
     const settings = titleBar.indexOf('t("toolbar.settings")');
-    expect(chat).toBeGreaterThan(-1);
-    expect(manage).toBeGreaterThan(chat);
+    expect(focus).toBeGreaterThan(-1);
+    expect(manage).toBeGreaterThan(focus);
     expect(settings).toBeGreaterThan(manage);
   });
 

@@ -31,6 +31,7 @@ dua kesalahan pernah masuk dan sekarang dijaga test (`web/src/lib/ui-imports.tes
 | `alert.tsx`                       | Callout error/sukses (`default`, `destructive`, `success`)            |
 | `badge.tsx`                       | Status/label (`default`, `secondary`, `destructive`, `outline`, `success`) |
 | `button.tsx`                      | Semua aksi (`default`, `destructive`, `outline`, `secondary`, `ghost`, `link`) |
+| `button-group.tsx`                | Kontrol gabungan (Chat + menu sesi di title bar)                     |
 | `card.tsx`                        | Panel bersekat: `CardHeader`/`CardTitle`/`CardDescription`/`CardContent`/`CardFooter` |
 | `checkbox.tsx`                    | Pilihan multi (daftar sesi chat)                                      |
 | `collapsible.tsx`                 | Blok yang bisa dilipat (proses berpikir chat, daftar perubahan file)  |

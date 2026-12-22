@@ -7,10 +7,11 @@ hapus satu baris, dan hapus **beberapa sesi sekaligus**.
 
 ## Alur (UI: `ChatSessionsMenu`)
 
-1. Tombol **Kelola sesi chat** (ikon `MessagesSquare`) ada di **title bar**, di antara tombol
-   Chat dan Settings (`web/src/components/TitleBar.tsx`), jadi bisa dipakai tanpa membuka
-   panel chat. Klik → panel dropdown (`DropdownMenu` shadcn). Isi panel memakai komponen
-   shadcn: `ToggleGroup`, `InputGroup`, `Checkbox`, `Item`, `Empty`, `Alert`, `Separator`.
+1. Kontrol **Chat** di **title bar** (`web/src/components/TitleBar.tsx`) digabung dengan menu
+   sesi: tombol kiri (`MessageSquare`) membuka/menutup panel chat, panah (`ChevronDown`)
+   membuka dropdown sesi (`DropdownMenu` shadcn). Keduanya satu `ButtonGroup`. Isi panel
+   memakai komponen shadcn: `ToggleGroup`, `InputGroup`, `Checkbox`, `Item`, `Empty`,
+   `Alert`, `Separator`.
 2. Isi panel:
    - grup tombol **Chat** / **Agent** (sesi Cursor/Antigravity; lihat
      [cli-sessions.md](cli-sessions.md)),
@@ -86,5 +87,5 @@ onDeleted={() => void refreshSessions()} />` — seluruh bahannya sudah tersedia
   journal; sesi lain + project lain tidak tersentuh; id duplikat / kosong / tidak dikenal dan
   daftar kosong tidak error.
 - `web/src/lib/chat-sessions-menu.test.ts` — helper filter/seleksi, guard menu (dropdown, bukan
-  dialog), trigger di title bar antara Chat dan Settings, footer composer bersih dari tombol lama,
+  dialog), kontrol Chat+sesi di title bar antara Focus dan Settings, footer composer bersih dari tombol lama,
   kunci i18n ada di kedua bahasa.

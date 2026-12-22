@@ -23,18 +23,20 @@ menampilkan **nama project**.
 | ----------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | Kiri              | Toggle sidebar (`PanelLeft`, aktif bila panel terbuka) + area drag kosong                                              |
 | Tengah            | Judul project `[data-chrome-title]`, maks `min(40vw, 320px)`, ellipsis                                                 |
-| Kanan             | Focus Mode (`Maximize2`/`Minimize2`), Chat (`MessageSquare`), **Kelola sesi chat** (`MessagesSquare`), Settings (gear) |
+| Kanan             | Focus Mode (`Maximize2`/`Minimize2`), Chat + sesi (`MessageSquare` + panah menu), Settings (gear) |
 | Kanan (frameless) | Pemisah, minimize (`Minus`), close (`X`) — hanya bila runtime mendukungnya                                             |
 
-- **Kelola sesi chat** (`web/src/components/chat/ChatSessionsMenu.tsx`) = menu dropdown (bukan
-  dialog) berisi sesi chat project aktif (cari, hapus satu/banyak) dan sesi agent Cursor/Antigravity
-  (cakupan Workspace / Project / All). `projectId` dibaca dari `readActiveProjectId()` (localStorage)
-  supaya `App.tsx` tidak perlu prop baru. Detail: `docs/features/chat-sessions.md`,
-  `docs/features/cli-sessions.md`.
+- **Chat + sesi** (`web/src/components/chat/ChatSessionsMenu.tsx`) = satu `ButtonGroup` di title
+  bar. Tombol kiri (`MessageSquare`) membuka/menutup panel chat (`aria-pressed`). Panah membuka
+  menu dropdown (bukan dialog) berisi sesi chat project aktif (cari, hapus satu/banyak) dan sesi
+  agent Cursor/Antigravity (cakupan Workspace / Project / All). `projectId` dibaca dari
+  `readActiveProjectId()` (localStorage) supaya `App.tsx` tidak perlu prop baru. Detail:
+  `docs/features/chat-sessions.md`, `docs/features/cli-sessions.md`.
 - Ukuran: bar **36 px** (`--titlebar-h` di `web/src/chrome.css`), tombol **24 px** (`size-6`), ikon
   **14 px** (`[&_svg]:size-3.5`). Tiap tombol punya `aria-label` + `title`; tombol Focus menyertakan
-  hint `Cmd/Ctrl+Shift+D` (`LAYOUT_SHORTCUT`) dan tombol **Chat** adalah toggle (`aria-pressed`),
-  jadi berfungsi juga sebagai penutup panel (ChatSidebar tidak punya tombol close internal). Kontrol
+  hint `Cmd/Ctrl+Shift+D` (`LAYOUT_SHORTCUT`) dan tombol **Chat** (sisi kiri kontrol gabungan)
+  adalah toggle (`aria-pressed`), jadi berfungsi juga sebagai penutup panel (ChatSidebar tidak
+  punya tombol close internal). Kontrol
   window mengikuti `readWindowCapabilities()`: close memakai `POST /quit` (menghindari
   `win.close()`).
 - CSS aktif = `web/src/chrome.css`, diimpor `web/src/main.tsx` setelah `index.css` +
@@ -193,12 +195,13 @@ API: `POST /files` create, `DELETE /files` hapus, `POST /files/move`, `POST /fil
 
 ## Chat sidebar
 
-Tombol **Chat** di title bar membuka panel; tombol yang sama (state aktif) menutupnya. Fitur:
+Tombol **Chat** (sisi kiri kontrol Chat+sesi di title bar) membuka panel; tombol yang sama
+(state aktif) menutupnya. Panah di sampingnya membuka daftar sesi. Fitur:
 
 - Mode **Plan** / **Build** (disimpan di localStorage)
 - Provider / role / variant (Low–High)
-- Sesi chat (baru, load, hapus) — daftar sesi untuk **hapus banyak** ada di menu **Kelola sesi
-  chat** pada title bar (`docs/features/chat-sessions.md`)
+- Sesi chat (baru, load, hapus) — daftar sesi untuk **hapus banyak** ada di panah menu pada
+  kontrol Chat title bar (`docs/features/chat-sessions.md`)
 - Lampiran gambar/teks/path workspace
 - Slash skill `/nama-skill`
 - Event `rnd:auto-build` untuk automation
