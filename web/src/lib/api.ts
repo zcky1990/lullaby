@@ -1286,6 +1286,59 @@ export const api = {
       `/api/projects/${projectId}/chat/sessions/bulk-delete`,
       jsonInit("POST", { sessionIds }),
     ),
+  listCliSessions: (input: {
+    scope: "workspace" | "project" | "all";
+    projectId?: string;
+    q?: string;
+  }) => {
+    const params = new URLSearchParams({ scope: input.scope });
+    if (input.projectId) params.set("projectId", input.projectId);
+    if (input.q) params.set("q", input.q);
+    return request<{
+      sessions: Array<{
+        id: string;
+        agent: "cursor" | "antigravity";
+        store: string;
+        title: string;
+        preview: string;
+        workspacePath: string | null;
+        updatedAt: string;
+        createdAt: string | null;
+        resumeId: string;
+        canResume: boolean;
+      }>;
+      scope: "workspace" | "project" | "all";
+      projectId: string | null;
+    }>(`/api/cli-sessions?${params.toString()}`);
+  },
+  getCliSession: (agent: "cursor" | "antigravity", id: string) =>
+    request<{
+      session: {
+        id: string;
+        agent: "cursor" | "antigravity";
+        store: string;
+        title: string;
+        preview: string;
+        workspacePath: string | null;
+        updatedAt: string;
+        createdAt: string | null;
+        resumeId: string;
+        canResume: boolean;
+        messages: Array<{ role: "user" | "assistant"; content: string }>;
+      };
+    }>(`/api/cli-sessions/${agent}/${encodeURIComponent(id)}`),
+  resumeCliSession: (input: {
+    agent: "cursor" | "antigravity";
+    id: string;
+    projectId?: string;
+  }) =>
+    request<{
+      projectId: string;
+      sessionId: string;
+      providerId: string | null;
+      nativeResume: boolean;
+      created: boolean;
+    }>("/api/cli-sessions/resume", jsonInit("POST", input)),
   testRaw: (body: IntegrationPayload) =>
     request<{ result: TestResult }>("/api/integrations/test", jsonInit("POST", body)),
   getSkills: (projectId?: string) =>

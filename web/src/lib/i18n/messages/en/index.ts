@@ -3,6 +3,7 @@ import { api } from "./api";
 import { app } from "./app";
 import { background } from "./background";
 import { chat } from "./chat";
+import { cliSessions } from "./cliSessions";
 import { common } from "./common";
 import { docStudio } from "./docStudio";
 import { documents } from "./documents";
@@ -32,6 +33,7 @@ export const en: MessageDict = {
   ...language,
   ...app,
   ...chat,
+  ...cliSessions,
   ...docStudio,
   ...documents,
   ...explorer,

@@ -6,6 +6,7 @@ import {
   FolderTree,
   GitBranch,
   LayoutGrid,
+  MessagesSquare,
   ScrollText,
   Search,
   Settings,
@@ -31,6 +32,7 @@ export type Menu =
   | "workspace"
   | "files"
   | "find"
+  | "sessions"
   | "problems"
   | "terminal"
   | "git"
@@ -74,6 +76,12 @@ const ITEMS: {
     icon: Search,
     requiresProject: true,
     requiresWorkspace: true,
+    group: "main",
+  },
+  {
+    id: "sessions",
+    labelKey: "nav.sessions",
+    icon: MessagesSquare,
     group: "main",
   },
   {

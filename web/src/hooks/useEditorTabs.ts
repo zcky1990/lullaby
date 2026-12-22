@@ -50,6 +50,7 @@ export const PANEL_FOR_KIND: Record<TabKind, Menu> = {
   api: "api",
   // NEXT-14: tab Test Explorer (deteksi runner + hasil per file).
   tests: "tests",
+  sessions: "sessions",
 };
 
 /**
@@ -528,6 +529,10 @@ export function useEditorTabs(setMenu: (menu: Menu) => void, currentId: string |
     (kind: TabKind, title: string) => {
       if (kind === "global") {
         focusTab({ id: "global", kind, title });
+        return;
+      }
+      if (kind === "sessions") {
+        focusTab({ id: "sessions", kind, title });
         return;
       }
       if (!currentId) return;

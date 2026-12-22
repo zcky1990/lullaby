@@ -59,26 +59,29 @@ sebelum router utama).
 
 ## Settings (global)
 
-| Method         | Path                                   | Keterangan                                |
-| -------------- | -------------------------------------- | ----------------------------------------- |
-| `GET`          | `/api/skills?projectId=`               | Daftar skills + path                      |
-| `PUT`          | `/api/settings/skills`                 | `{ enabled, disabled }`                   |
-| `GET`/`PUT`    | `/api/settings/automation`             | `{ autoBuildOnInProgress }`               |
-| `GET`/`PUT`    | `/api/settings/notifications`          | `{ channels: [...] }`                     |
-| `POST`         | `/api/settings/notifications/test`     | `{ channelId? }`                          |
-| `GET`/`PUT`    | `/api/settings/terminal`               | `{ shell: "zsh" \| "bash" }`              |
-| `GET`/`PUT`    | `/api/settings/mcp`                    | servers, enabled, disabledTools           |
-| `POST`         | `/api/settings/mcp/tools`              | Discover tools satu server                |
-| `GET`/`POST`   | `/api/llm`                             | List / create provider                    |
-| `PUT`/`DELETE` | `/api/llm/:id`                         | Update / hapus                            |
-| `POST`         | `/api/llm/cli/models`                  | Daftar model dari CLI Cursor / Antigravity |
-| `GET`          | `/api/llm/catalog/sources`             | Daftar sumber katalog + pilihan tersimpan |
-| `POST`         | `/api/llm/catalog/source`              | `{ source }` simpan pilihan sumber        |
-| `GET`          | `/api/llm/catalog?source=&refresh=`    | Index provider katalog                    |
-| `GET`          | `/api/llm/catalog/:providerId?source=` | Provider + daftar model                   |
-| `GET`/`POST`   | `/api/roles`                           | List / create role                        |
-| `PUT`/`DELETE` | `/api/roles/:id`                       | Update / hapus                            |
-| `POST`         | `/api/integrations/test`               | Health-check config                       |
+| Method         | Path                                     | Keterangan                                                          |
+| -------------- | ---------------------------------------- | ------------------------------------------------------------------- |
+| `GET`          | `/api/skills?projectId=`                 | Daftar skills + path                                                |
+| `PUT`          | `/api/settings/skills`                   | `{ enabled, disabled }`                                             |
+| `GET`/`PUT`    | `/api/settings/automation`               | `{ autoBuildOnInProgress }`                                         |
+| `GET`/`PUT`    | `/api/settings/notifications`            | `{ channels: [...] }`                                               |
+| `POST`         | `/api/settings/notifications/test`       | `{ channelId? }`                                                    |
+| `GET`/`PUT`    | `/api/settings/terminal`                 | `{ shell: "zsh" \| "bash" }`                                        |
+| `GET`/`PUT`    | `/api/settings/mcp`                      | servers, enabled, disabledTools                                     |
+| `POST`         | `/api/settings/mcp/tools`                | Discover tools satu server                                          |
+| `GET`/`POST`   | `/api/llm`                               | List / create provider                                              |
+| `PUT`/`DELETE` | `/api/llm/:id`                           | Update / hapus                                                      |
+| `POST`         | `/api/llm/cli/models`                    | Daftar model dari CLI Cursor / Antigravity                          |
+| `GET`          | `/api/cli-sessions?scope=&projectId=&q=` | Sesi Cursor/Antigravity di disk (`workspace` \| `project` \| `all`) |
+| `GET`          | `/api/cli-sessions/:agent/:id`           | Detail + transkrip sesi CLI                                         |
+| `POST`         | `/api/cli-sessions/resume`               | Impor/lanjutkan sesi CLI ke chat Lullaby                            |
+| `GET`          | `/api/llm/catalog/sources`               | Daftar sumber katalog + pilihan tersimpan                           |
+| `POST`         | `/api/llm/catalog/source`                | `{ source }` simpan pilihan sumber                                  |
+| `GET`          | `/api/llm/catalog?source=&refresh=`      | Index provider katalog                                              |
+| `GET`          | `/api/llm/catalog/:providerId?source=`   | Provider + daftar model                                             |
+| `GET`/`POST`   | `/api/roles`                             | List / create role                                                  |
+| `PUT`/`DELETE` | `/api/roles/:id`                         | Update / hapus                                                      |
+| `POST`         | `/api/integrations/test`                 | Health-check config                                                 |
 
 ### Katalog LLM (sumber bisa dipilih)
 

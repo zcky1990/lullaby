@@ -27,7 +27,8 @@ export type TabKind =
   | "api"
   | "cron"
   | "cron-docs"
-  | "tests";
+  | "tests"
+  | "sessions";
 
 export interface EditorTab {
   id: string;

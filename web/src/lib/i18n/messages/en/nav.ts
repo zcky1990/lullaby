@@ -4,6 +4,7 @@ export const nav: MessageDict = {
   "nav.workspace": "Workspace",
   "nav.files": "Explorer",
   "nav.find": "Find",
+  "nav.sessions": "Sessions",
   "nav.document": "Document",
   "nav.ticket": "Ticket",
   "nav.workflow": "Workflows",

@@ -19,37 +19,37 @@ menampilkan **nama project**.
   kiri (1fr)                   tengah (auto)            kanan (1fr, justify-end)
 ```
 
-| Bagian            | Isi                                                                                |
-| ----------------- | ---------------------------------------------------------------------------------- |
-| Kiri              | Toggle sidebar (`PanelLeft`, aktif bila panel terbuka) + area drag kosong          |
-| Tengah            | Judul project `[data-chrome-title]`, maks `min(40vw, 320px)`, ellipsis             |
+| Bagian            | Isi                                                                                                                    |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Kiri              | Toggle sidebar (`PanelLeft`, aktif bila panel terbuka) + area drag kosong                                              |
+| Tengah            | Judul project `[data-chrome-title]`, maks `min(40vw, 320px)`, ellipsis                                                 |
 | Kanan             | Focus Mode (`Maximize2`/`Minimize2`), Chat (`MessageSquare`), **Kelola sesi chat** (`MessagesSquare`), Settings (gear) |
-| Kanan (frameless) | Pemisah, minimize (`Minus`), close (`X`) — hanya bila runtime mendukungnya           |
+| Kanan (frameless) | Pemisah, minimize (`Minus`), close (`X`) — hanya bila runtime mendukungnya                                             |
 
 - **Kelola sesi chat** (`web/src/components/chat/ChatSessionsMenu.tsx`) = menu dropdown (bukan
-  dialog) berisi daftar sesi chat project aktif: cari, hapus satu baris, pilih banyak, hapus
-  banyak. `projectId` dibaca dari `readActiveProjectId()` (localStorage) supaya `App.tsx` tidak
-  perlu prop baru. Detail: `docs/features/chat-sessions.md`.
+  dialog) berisi daftar sesi chat project aktif: cari, hapus satu baris, pilih banyak, hapus banyak.
+  `projectId` dibaca dari `readActiveProjectId()` (localStorage) supaya `App.tsx` tidak perlu prop
+  baru. Detail: `docs/features/chat-sessions.md`.
 - Ukuran: bar **36 px** (`--titlebar-h` di `web/src/chrome.css`), tombol **24 px** (`size-6`), ikon
-  **14 px** (`[&_svg]:size-3.5`). Tiap tombol punya `aria-label` + `title`; tombol Focus
-  menyertakan hint `Cmd/Ctrl+Shift+D` (`LAYOUT_SHORTCUT`) dan tombol **Chat** adalah toggle
-  (`aria-pressed`), jadi berfungsi juga sebagai penutup panel (ChatSidebar tidak punya tombol close
-  internal). Kontrol window mengikuti `readWindowCapabilities()`: close memakai `POST /quit`
-  (menghindari `win.close()`).
+  **14 px** (`[&_svg]:size-3.5`). Tiap tombol punya `aria-label` + `title`; tombol Focus menyertakan
+  hint `Cmd/Ctrl+Shift+D` (`LAYOUT_SHORTCUT`) dan tombol **Chat** adalah toggle (`aria-pressed`),
+  jadi berfungsi juga sebagai penutup panel (ChatSidebar tidak punya tombol close internal). Kontrol
+  window mengikuti `readWindowCapabilities()`: close memakai `POST /quit` (menghindari
+  `win.close()`).
 - CSS aktif = `web/src/chrome.css`, diimpor `web/src/main.tsx` setelah `index.css` +
   `focus-layout.css`. `web/src/titlebar.css` **pensiun** — isinya hanya komentar dan guard
   memastikan tidak ada rule aktif di sana.
-- Bar ikut flow (bukan `position: fixed`), jadi posisi render di `App.tsx` tidak penting. Alias
-  lama tetap ada dan berujung di `TitleBar`: `WindowToolbar.tsx` → `RightRail.tsx` → `TitleBar`.
-- Drag + klik ganda: **bukan** `-webkit-app-region` (tidak terdokumentasi untuk webview Deno).
-  Satu handler `onPointerDown` di seluruh `<header>` dari `web/src/hooks/useTitlebarDrag.ts`, dengan
+- Bar ikut flow (bukan `position: fixed`), jadi posisi render di `App.tsx` tidak penting. Alias lama
+  tetap ada dan berujung di `TitleBar`: `WindowToolbar.tsx` → `RightRail.tsx` → `TitleBar`.
+- Drag + klik ganda: **bukan** `-webkit-app-region` (tidak terdokumentasi untuk webview Deno). Satu
+  handler `onPointerDown` di seluruh `<header>` dari `web/src/hooks/useTitlebarDrag.ts`, dengan
   aturan murni di `web/src/lib/window-gesture.ts`:
   - drag baru menggeser jendela setelah pointer bergerak lebih dari `DRAG_START_PX` (3 px), supaya
     klik tunggal tidak "melekat",
   - **klik ganda = maximize/restore**, dideteksi dari dua `pointerdown` berurutan (≤
-    `DOUBLE_PRESS_MS` 400 ms dan ≤ `DOUBLE_PRESS_PX` 6 px pada `screenX`/`screenY` — koordinat layar,
-    bukan klien). Bukan dari event `dblclick`: `preventDefault()` + window yang bergeser membuat
-    `dblclick` tidak andal di webview Deno,
+    `DOUBLE_PRESS_MS` 400 ms dan ≤ `DOUBLE_PRESS_PX` 6 px pada `screenX`/`screenY` — koordinat
+    layar, bukan klien). Bukan dari event `dblclick`: `preventDefault()` + window yang bergeser
+    membuat `dblclick` tidak andal di webview Deno,
   - tombol/input/tab di dalam bar (`NO_DRAG_SELECTOR`, plus opt-out `data-no-window-drag`) tidak
     memulai drag,
   - di browser biasa (tanpa binding `windowDrag`/`windowControl`) seluruh handler jadi no-op.
@@ -67,10 +67,10 @@ menampilkan **nama project**.
 - macOS memakai titlebar transparan (`overlay`), jadi inset traffic light ada di title bar:
   `html[data-titlebar="overlay"] .app-titlebar { padding-left: var(--titlebar-native-inset) }`.
   Inset lama di activity bar dinetralkan (`padding-top: 0`) oleh `chrome.css`.
-- Blok `.chrome-rail*` di `index.css` sudah tidak dipakai elemen mana pun (dibiarkan agar berkas tema
-  tidak perlu ditulis ulang utuh).
-- Bar **tidak** disembunyikan di focus mode (`web/src/focus-layout.css` memaksa
-  `display: grid`) karena tombol keluar focus mode ada di sana.
+- Blok `.chrome-rail*` di `index.css` sudah tidak dipakai elemen mana pun (dibiarkan agar berkas
+  tema tidak perlu ditulis ulang utuh).
+- Bar **tidak** disembunyikan di focus mode (`web/src/focus-layout.css` memaksa `display: grid`)
+  karena tombol keluar focus mode ada di sana.
 - Perpindahan rail lama (bila masih perlu) memakai script ber-anchor: `deno task ui:right-rail`
   (dry-run) lalu `--write` (`scripts/apply-right-rail.ts`; tiap anchor harus cocok **tepat 1x**).
 - Guard test: `web/src/lib/title-bar.test.ts`, `web/src/lib/chrome-css.test.ts`,
@@ -78,36 +78,36 @@ menampilkan **nama project**.
 
 ## Activity bar
 
-| Menu             | Panel / perilaku                                                                                       |
-| ---------------- | ------------------------------------------------------------------------------------------------------ |
-| Workspace        | `WorkspacePanel` — daftar, buat, pilih, ganti nama (klik dua kali / ikon pensil), hapus project        |
-| Explorer         | `FileTreePanel` — butuh `workspace_path`; tombol buat file/folder; file yang belum disimpan ditebalkan |
-| Document         | `DocumentPanel` — Local / Docmost / Notion / Confluence                                                |
-| Ticket           | `TicketPanel` — filter + create/refresh; board full-height dengan scroll per kolom                     |
-| Workflows        | `WorkflowPanel` — daftar YAML, recent runs, create/refresh                                             |
-| Cron             | `CronPanel` — jadwal `schedule`/`on`, toggle enable, docs wiki                                         |
-| Project Settings | `SettingsPanel` — section nav (Workspace, Integrations, Backup & Restore); section Activity dihapus   |
-| Terminal         | Toggle **bottom panel** (bukan tab utama)                                                              |
-| Git              | `GitPanel` — branches / refresh                                                                        |
-| Global Settings  | `GlobalSettingsPanel` — section nav di aside (termasuk Backup & Restore)                               |
+| Menu             | Panel / perilaku                                                                                                  |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Workspace        | `WorkspacePanel` — daftar, buat, pilih, ganti nama (klik dua kali / ikon pensil), hapus project                   |
+| Explorer         | `FileTreePanel` — butuh `workspace_path`; tombol buat file/folder; file yang belum disimpan ditebalkan            |
+| Sesi             | `SessionsPanel` — sesi Cursor/Antigravity di disk, cakupan Workspace / Project / All; detail di tab `SessionsTab` |
+| Document         | `DocumentPanel` — Local / Docmost / Notion / Confluence                                                           |
+| Ticket           | `TicketPanel` — filter + create/refresh; board full-height dengan scroll per kolom                                |
+| Workflows        | `WorkflowPanel` — daftar YAML, recent runs, create/refresh                                                        |
+| Cron             | `CronPanel` — jadwal `schedule`/`on`, toggle enable, docs wiki                                                    |
+| Project Settings | `SettingsPanel` — section nav (Workspace, Integrations, Backup & Restore); section Activity dihapus               |
+| Terminal         | Toggle **bottom panel** (bukan tab utama)                                                                         |
+| Git              | `GitPanel` — branches / refresh                                                                                   |
+| Global Settings  | `GlobalSettingsPanel` — section nav di aside (termasuk Backup & Restore)                                          |
 
 File dan dokumen terbuka sebagai **tab dinamis**. Menu Workspace / Ticket / Settings / Git / Global
 membuka **singleton tab**.
 
-Shortcut shell: `Cmd/Ctrl+P` (Quick Open), `Cmd/Ctrl+L` (seleksi di editor/preview → dialog
-tambah ke chat), `Cmd/Ctrl+S` (simpan file), `Cmd/Ctrl+Shift+V` (preview markdown),
-`Cmd/Ctrl+Shift+F` (buka panel Find), dan `Cmd/Ctrl+Shift+D` (toggle layout deep work — lihat di
-bawah).
+Shortcut shell: `Cmd/Ctrl+P` (Quick Open), `Cmd/Ctrl+L` (seleksi di editor/preview → dialog tambah
+ke chat), `Cmd/Ctrl+S` (simpan file), `Cmd/Ctrl+Shift+V` (preview markdown), `Cmd/Ctrl+Shift+F`
+(buka panel Find), dan `Cmd/Ctrl+Shift+D` (toggle layout deep work — lihat di bawah).
 
 ## Area utama (`TabsBar`)
 
 Jenis tab: `workspace` | `ticket` | `workflow` | `workflow-docs` | `cron` | `cron-docs` | `settings`
-| `global` | `document` | `file` | `review` | `git`.
+| `global` | `document` | `file` | `review` | `git` | `sessions`.
 
 - **File**: Monaco (lazy), dirty flag, simpan tombol / `Cmd|Ctrl+S` → `PUT .../files/content`
 - **Document**: Markdown preview + Edit (lokal/Docmost); Notion/Confluence read-only
-- **Review**: review perubahan tool tulis file (`write_file`/`edit_file`/`delete_file`) dari chat (accept/reject hunk, atau keep/revert bila
-  perubahan sudah diterapkan)
+- **Review**: review perubahan tool tulis file (`write_file`/`edit_file`/`delete_file`) dari chat
+  (accept/reject hunk, atau keep/revert bila perubahan sudah diterapkan)
 - **Ticket**: Kanban board
 - **Git**: Changes + History
 - **Workflow**: editor YAML + DAG (React Flow) + run history/step logs
@@ -135,21 +135,21 @@ Endpoint & batas keamanannya ada di `docs/api.md`; detail fitur di `docs/feature
 
 Klik kanan pada tab membuka context menu (`ContextMenu` shadcn, per tab di `TabsBar`):
 
-| Item                 | Aksi                                                            |
-| -------------------- | --------------------------------------------------------------- |
-| Tutup                | tutup tab yang di-klik kanan                                    |
-| Tutup tab lain       | tutup semua tab kecuali tab itu (nonaktif bila hanya satu)   |
-| Tutup tab di kanan   | tutup semua tab setelahnya (nonaktif bila tab paling kanan)      |
-| Tutup tab di kiri    | tutup semua tab sebelumnya (nonaktif bila tab paling kiri)       |
-| Tutup semua tab      | tutup seluruh tab                                                |
+| Item               | Aksi                                                        |
+| ------------------ | ----------------------------------------------------------- |
+| Tutup              | tutup tab yang di-klik kanan                                |
+| Tutup tab lain     | tutup semua tab kecuali tab itu (nonaktif bila hanya satu)  |
+| Tutup tab di kanan | tutup semua tab setelahnya (nonaktif bila tab paling kanan) |
+| Tutup tab di kiri  | tutup semua tab sebelumnya (nonaktif bila tab paling kiri)  |
+| Tutup semua tab    | tutup seluruh tab                                           |
 
-Klik tengah (middle click) pada tab juga menutup tab tersebut. `TabsBar` tidak memegang state
-tab: setiap aksi mengirim event `rnd:tab-menu` lewat `web/src/lib/tab-menu.ts`
-(`requestTabMenuAction`), lalu `useEditorTabs` menanganinya (`closeOtherTabs`, `closeTabsAfter`,
-`closeTabsBefore`, `closeAllTabs`) dan memindahkan tab aktif ke tetangga terdekat yang tersisa.
+Klik tengah (middle click) pada tab juga menutup tab tersebut. `TabsBar` tidak memegang state tab:
+setiap aksi mengirim event `rnd:tab-menu` lewat `web/src/lib/tab-menu.ts` (`requestTabMenuAction`),
+lalu `useEditorTabs` menanganinya (`closeOtherTabs`, `closeTabsAfter`, `closeTabsBefore`,
+`closeAllTabs`) dan memindahkan tab aktif ke tetangga terdekat yang tersisa.
 
-State tab: `web/src/hooks/useEditorTabs.ts` (termasuk aksi tutup banyak tab), dikelola dari `App.tsx`.
-Urutan tab (drag & drop, `Alt+←/→`) dan split view dua pane dijelaskan di
+State tab: `web/src/hooks/useEditorTabs.ts` (termasuk aksi tutup banyak tab), dikelola dari
+`App.tsx`. Urutan tab (drag & drop, `Alt+←/→`) dan split view dua pane dijelaskan di
 `docs/features/tab-layout.md`.
 
 ## Layout deep work (Kanban + Chat)
@@ -164,8 +164,8 @@ Mode tampilan minimal untuk sesi fokus panjang: hanya area tab (Kanban) + chat s
   activity bar, panel kiri (semua `aside` kecuali chat), `TabsBar`, dan status bar. Chat dibuka
   otomatis (`rnd:chat-open-request`) dan tab Ticket difokuskan lewat item activity bar yang sama
   dengan klik user.
-- Title bar **tidak** ikut disembunyikan (rule fail-safe di `focus-layout.css`): tombol keluar
-  focus mode ada di sana, jadi user tidak terkunci.
+- Title bar **tidak** ikut disembunyikan (rule fail-safe di `focus-layout.css`): tombol keluar focus
+  mode ada di sana, jadi user tidak terkunci.
 - Sifatnya presentasional: bila selector CSS tidak cocok lagi, chrome hanya tetap terlihat (shell
   tidak error). Panel Global Settings (termasuk section Layout) ikut tersembunyi saat mode aktif,
   jadi keluar lewat title bar atau shortcut.
@@ -208,9 +208,9 @@ Tombol **Chat** di title bar membuka panel; tombol yang sama (state aktif) menut
 - Banner run background (`ChatBackgroundRunBanner`, di atas composer): "Run masih berjalan di
   background · N langkah" + tombol **Hentikan run** / **Keluar sekarang** saat run masih jalan
   sementara window diparkir/di-hide (`docs/features/background-runs.md`)
-- Mode saat aplikasi ditutup dipilih di **Global Settings → Tools → kartu "Saat aplikasi
-  ditutup"**: `Select` (`id="chat-background-mode"`) berisi `park` (default) / `background` / `off`
-  dengan teks bantuan yang mengikuti pilihan
+- Mode saat aplikasi ditutup dipilih di **Global Settings → Tools → kartu "Saat aplikasi ditutup"**:
+  `Select` (`id="chat-background-mode"`) berisi `park` (default) / `background` / `off` dengan teks
+  bantuan yang mengikuti pilihan
 
 ### Drag & drop ke chat
 
@@ -262,8 +262,8 @@ menampilkan collapsible **Perubahan file** — komponen `web/src/components/Chat
 
 ## Review perubahan AI
 
-Global Settings → Tools mengatur kapan tool tulis file (`write_file`/`edit_file`/`delete_file`) direview dan berapa lama antrean hunk disimpan
-(`src/server/chat/settings.ts`, `app_settings`):
+Global Settings → Tools mengatur kapan tool tulis file (`write_file`/`edit_file`/`delete_file`)
+direview dan berapa lama antrean hunk disimpan (`src/server/chat/settings.ts`, `app_settings`):
 
 | `auto_approve_writes` | `chat_write_review_mode` | Perilaku                                                                                                             |
 | --------------------- | ------------------------ | -------------------------------------------------------------------------------------------------------------------- |
@@ -273,15 +273,16 @@ Global Settings → Tools mengatur kapan tool tulis file (`write_file`/`edit_fil
 
 `chat_review_keep_hours` (1–168, default **24**) mengatur TTL run dengan hunk belum di-settle.
 
-Mode `end` (deferred review) **tidak** memunculkan prompt izin per-tool: tool tulis file (`write_file`/`edit_file`/`delete_file`) dan tool
-read-only dikecualikan oleh `src/server/chat/approval.ts` (`needsToolPermission`), jadi satu-satunya
-interaksi adalah kartu review di akhir.
+Mode `end` (deferred review) **tidak** memunculkan prompt izin per-tool: tool tulis file
+(`write_file`/`edit_file`/`delete_file`) dan tool read-only dikecualikan oleh
+`src/server/chat/approval.ts` (`needsToolPermission`), jadi satu-satunya interaksi adalah kartu
+review di akhir.
 
 Mode `end` (deferred review):
 
-- Selama run, setiap tool tulis file (`write_file`/`edit_file`/`delete_file`) langsung diterapkan ke disk dan dicatat sebagai entri review
-  (`run.pendingChanges`, `applied: true`, semua hunk sudah `accepted`). Langkah chat menampilkan
-  “Diterapkan: `<path>`”.
+- Selama run, setiap tool tulis file (`write_file`/`edit_file`/`delete_file`) langsung diterapkan ke
+  disk dan dicatat sebagai entri review (`run.pendingChanges`, `applied: true`, semua hunk sudah
+  `accepted`). Langkah chat menampilkan “Diterapkan: `<path>`”.
 - Saat run selesai, respons `done` membawa `runId`, `pendingChanges`, dan `reviewDeferred: true`.
   Run tetap di memori selama masih ada hunk belum di-settle (TTL dari `chat_review_keep_hours`,
   default 24 jam dari `finishedAt`); run tanpa antrean review dihapus setelah 10 menit. Restart app
@@ -345,23 +346,22 @@ disembunyikan. WebSocket ke `/api/projects/:id/terminal`.
 Mermaid mengikuti tema yang sama.
 
 Cache SVG Mermaid (`web/src/lib/mermaid-svg-cache.ts`) disimpan di `localStorage`
-(`lullaby:mermaid-svg:*`) dengan key hash dari `MERMAID_CACHE_VERSION` + tema + source diagram,
-jadi source tidak terbaca di key dan diagram yang sama tidak mengunduh chunk mermaid lagi. Batas:
-256 KB/entri, 40 entri, 2 MB total (entri tertua dievakuasi). Bump `MERMAID_CACHE_VERSION` setiap
+(`lullaby:mermaid-svg:*`) dengan key hash dari `MERMAID_CACHE_VERSION` + tema + source diagram, jadi
+source tidak terbaca di key dan diagram yang sama tidak mengunduh chunk mermaid lagi. Batas: 256
+KB/entri, 40 entri, 2 MB total (entri tertua dievakuasi). Bump `MERMAID_CACHE_VERSION` setiap
 upgrade `mermaid` (atau ubah opsi `initialize()`); cache ikut hilang bila data aplikasi/localStorage
 di-reset.
 
 ## Menu API
 
-- Item activity bar: `{ id: "api", labelKey: "nav.api", icon: Server }` dengan
-  `requiresProject` + `requiresWorkspace` (LOCAL-CE1CE6).
-- `TabKind` baru: `api`; ikon tab `Server`; masuk `FRAMED_KINDS`
-  (tab mengatur scroll sendiri).
-- Kunci tab: `api:${projectId}:${collectionId}:${slug}` (`apiTabKey()`),
-  field tambahan `EditorTab.apiCollectionId` + `EditorTab.apiSlug`.
-- Panel kiri: `ApiPanel` (tree collection → folder → request) di-*lazy* dari
-  `App.tsx`; semua dialognya juga `lazy()`.
+- Item activity bar: `{ id: "api", labelKey: "nav.api", icon: Server }` dengan `requiresProject` +
+  `requiresWorkspace` (LOCAL-CE1CE6).
+- `TabKind` baru: `api`; ikon tab `Server`; masuk `FRAMED_KINDS` (tab mengatur scroll sendiri).
+- Kunci tab: `api:${projectId}:${collectionId}:${slug}` (`apiTabKey()`), field tambahan
+  `EditorTab.apiCollectionId` + `EditorTab.apiSlug`.
+- Panel kiri: `ApiPanel` (tree collection → folder → request) di-_lazy_ dari `App.tsx`; semua
+  dialognya juga `lazy()`.
 - Tab kanan: `ApiRequestTab` (method + URL + environment + Send, sub-tab
   Params/Headers/Body/Auth/Docs, response viewer Pretty/Raw/Headers/Preview).
-- i18n: `nav.api` + prefix `api.*` tersedia di kamus `id` dan `en`.
-  Detail: `docs/features/api-client.md`.
+- i18n: `nav.api` + prefix `api.*` tersedia di kamus `id` dan `en`. Detail:
+  `docs/features/api-client.md`.

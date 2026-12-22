@@ -85,6 +85,7 @@ export const COMMAND_IDS = {
 export const MENU_COMMAND_IDS = [
   "workspace",
   "files",
+  "sessions",
   "document",
   "ticket",
   "git",

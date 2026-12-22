@@ -32,6 +32,8 @@ import {
 } from "@/components/ui/empty";
 import { FileTreePanel } from "@/components/FileTreePanel";
 import { FindTab } from "@/components/FindTab";
+import { SessionsPanel } from "@/components/sessions/SessionsPanel";
+import { SessionsTab } from "@/components/sessions/SessionsTab";
 import { AddToChatDialog } from "@/components/AddToChatDialog";
 import { QuickOpen } from "@/components/QuickOpen";
 import {
@@ -1032,6 +1034,7 @@ export default function App() {
     } else if (next === "git") openSingleton("git", "Git");
     else if (next === "api") openSingleton("api", "API");
     else if (next === "find") setMenu("find");
+    else if (next === "sessions") openSingleton("sessions", "Sessions");
     else if (next === "workflow") openSingleton("workflow", "Workflows");
     else if (next === "cron") openSingleton("cron", "Cron");
     else if (next === "tests") openSingleton("tests", "Tests");
@@ -1429,6 +1432,13 @@ export default function App() {
             />
           </Suspense>
         );
+      case "sessions":
+        return (
+          <SessionsTab
+            projectId={currentId}
+            onProjectChange={setCurrentId}
+          />
+        );
       case "git":
         return (
           <GitTab
@@ -1507,6 +1517,7 @@ export default function App() {
           (menu === "workspace" ||
             menu === "files" ||
             menu === "find" ||
+            menu === "sessions" ||
             menu === "document" ||
             menu === "settings" ||
             menu === "ticket" ||
@@ -1554,6 +1565,9 @@ export default function App() {
                     void openFile(path, false, line, true);
                   }}
                 />
+              )}
+              {menu === "sessions" && (
+                <SessionsPanel projectId={currentId} />
               )}
               {menu === "settings" && (
                 <SettingsPanel

@@ -84,6 +84,7 @@ export const common: MessageDict = {
   "command.find.workspace": "Find in workspace",
   "command.menu.workspace": "Open Workspace menu",
   "command.menu.files": "Open Explorer menu",
+  "command.menu.sessions": "Open Sessions menu",
   "command.menu.document": "Open Document menu",
   "command.menu.ticket": "Open Ticket menu",
   "command.menu.git": "Open Git menu",

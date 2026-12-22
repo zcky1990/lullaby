@@ -63,6 +63,10 @@ import {
   type AddToChatDetail,
 } from "@/lib/add-to-chat-events";
 import {
+  CHAT_SESSION_OPEN_EVENT,
+  type ChatSessionOpenDetail,
+} from "@/lib/cli-session-events";
+import {
   AUTO_BUILD_EVENT,
   type AutoBuildDetail,
 } from "@/lib/auto-build-events";
@@ -276,6 +280,7 @@ export function ChatSidebar({
   const [entries, setEntries] = useState<ChatEntry[]>([]);
   const projectIdRef = useRef(projectId);
   projectIdRef.current = projectId;
+  const pendingOpenRef = useRef<ChatSessionOpenDetail | null>(null);
   const [attachments, setAttachments] = useState<AttachmentDraft[]>([]);
   const [dragging, setDragging] = useState(false);
   const [contextLoading, setContextLoading] = useState(false);
@@ -623,6 +628,11 @@ export function ChatSidebar({
         if (!shouldApplyChatSessionLoad(loadId, projectIdRef.current, cancelled)) return;
         setSessions(result.sessions);
         setSessionsLoading(false);
+        const pending = pendingOpenRef.current;
+        if (pending && pending.projectId === loadId) {
+          pendingOpenRef.current = null;
+          void selectSession(pending.sessionId);
+        }
       } catch (error) {
         if (!shouldApplyChatSessionLoad(loadId, projectIdRef.current, cancelled)) return;
         // Satu retry singkat: race/timeout di server kadang gagal sekali.
@@ -642,6 +652,21 @@ export function ChatSidebar({
       cancelled = true;
     };
   }, [projectId]);
+
+  useEffect(() => {
+    const onOpen = (event: Event) => {
+      const detail = (event as CustomEvent<ChatSessionOpenDetail>).detail;
+      if (!detail?.projectId || !detail.sessionId) return;
+      pendingOpenRef.current = detail;
+      if (projectIdRef.current === detail.projectId && !sessionsLoading) {
+        pendingOpenRef.current = null;
+        void refreshSessions();
+        void selectSession(detail.sessionId);
+      }
+    };
+    window.addEventListener(CHAT_SESSION_OPEN_EVENT, onOpen);
+    return () => window.removeEventListener(CHAT_SESSION_OPEN_EVENT, onOpen);
+  }, [refreshSessions, sessionsLoading]);
 
   useEffect(() => {
     let cancelled = false;
