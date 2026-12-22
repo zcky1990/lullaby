@@ -39,6 +39,7 @@ const LlmConfig = z.object({
   model: z.string().optional(),
   apiKey: z.string().optional(),
   providerId: z.string().optional(),
+  command: z.string().optional(),
 });
 
 function invalid(error: z.ZodError): TestResult {
@@ -65,9 +66,19 @@ async function testLlm(cfg: z.infer<typeof LlmConfig>): Promise<TestResult> {
     return {
       ok: false,
       message:
-        "Provider Cursor SDK telah dihapus. Gunakan OpenAI, Anthropic, atau provider OpenAI-compatible.",
+        "Provider Cursor SDK telah dihapus. Gunakan cursor-cli, OpenAI, Anthropic, atau provider OpenAI-compatible.",
       latencyMs: elapsed(),
     };
+  }
+  const providerName = (cfg.provider ?? "openai").toLowerCase();
+  if (providerName === "cursor-cli" || providerName === "antigravity-cli") {
+    const { testCliProvider } = await import("../server/chat/cli-provider.ts");
+    return await testCliProvider({
+      provider: providerName,
+      command: cfg.command,
+      apiKey,
+      providerId: cfg.providerId,
+    });
   }
   if (!cfg.baseUrl) {
     return { ok: false, message: "Base URL provider LLM belum diisi.", latencyMs: elapsed() };

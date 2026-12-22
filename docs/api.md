@@ -71,6 +71,7 @@ sebelum router utama).
 | `POST`         | `/api/settings/mcp/tools`              | Discover tools satu server                |
 | `GET`/`POST`   | `/api/llm`                             | List / create provider                    |
 | `PUT`/`DELETE` | `/api/llm/:id`                         | Update / hapus                            |
+| `POST`         | `/api/llm/cli/models`                  | Daftar model dari CLI Cursor / Antigravity |
 | `GET`          | `/api/llm/catalog/sources`             | Daftar sumber katalog + pilihan tersimpan |
 | `POST`         | `/api/llm/catalog/source`              | `{ source }` simpan pilihan sumber        |
 | `GET`          | `/api/llm/catalog?source=&refresh=`    | Index provider katalog                    |

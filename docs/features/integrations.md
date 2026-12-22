@@ -14,7 +14,7 @@ Project Settings → Integrations (`IntegrationForm` + `SINGLETONS` di `web/src/
 | **clickup**    | apiToken, listId, teamId?, …                                | Board + transition + sync lokal           |
 | **linear**     | apiKey (`Authorization` tanpa `Bearer`), teamId, projectId? | Board (GraphQL) + transition + sync lokal |
 | **github**     | baseUrl, token, org, repo, …                                | Health / meta kode (UI Code)              |
-| **llm**        | Global Settings → LLM Providers                             | Chat + generate tickets                   |
+| **llm**        | Global Settings → LLM Providers (HTTP atau CLI Cursor/Antigravity) | Chat + generate tickets            |
 
 Test koneksi: `POST /api/integrations/test` → `src/integrations/index.ts`.
 

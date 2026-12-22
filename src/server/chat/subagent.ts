@@ -6,6 +6,8 @@ import {
   readPromptSettings,
 } from "../prompts.ts";
 import { loadEnabledSkills, projectSlug, readSkillBody, type SkillInfo } from "../skills.ts";
+import { flattenTurnsToPrompt, isCliLlmProvider, runCliAgent } from "./cli-provider.ts";
+import { applyCliWorkspaceChanges, snapshotCliWorkspace } from "./cli-workspace.ts";
 import { complete, safeParse } from "./llm.ts";
 import { isFinalMaxStep, shouldContinueSteps, toolsForStep, turnsForStep } from "./max-steps.ts";
 import { loadMcpChatTools } from "./mcp-tools.ts";
@@ -322,6 +324,85 @@ export async function runSpawnAgent(
         filesTouched,
         canceled: true,
       });
+    }
+
+    if (isCliLlmProvider(child.provider)) {
+      const snapshot = mode === "build" ? await snapshotCliWorkspace(child.workspace) : null;
+      try {
+        const cli = await runCliAgent({
+          provider: child.provider,
+          prompt: flattenTurnsToPrompt(child.turns),
+          workspace: child.workspace,
+          mode,
+          signal: parent.abort?.signal,
+          onToolStep: (step) => {
+            toolLog.push({ name: step.name, summary: step.summary });
+            emitChatStep(parent, {
+              id: `subagent-${child.id}-cli-${toolLog.length}`,
+              kind: "tool",
+              status: "done",
+              title: step.summary || step.name,
+              toolName: step.name,
+            });
+          },
+        });
+        if (cli.canceled || isCancelled(parent)) {
+          emitChatStep(parent, {
+            id: `subagent-${child.id}-start`,
+            kind: "tool",
+            status: "error",
+            title: "Subagent dibatalkan",
+            toolName: SPAWN_AGENT_TOOL_NAME,
+          });
+          return resultJson({
+            message: "(dibatalkan)",
+            toolLog,
+            createdTickets: [],
+            filesTouched,
+            canceled: true,
+          });
+        }
+        if (mode === "build" && snapshot) {
+          const touched = await applyCliWorkspaceChanges(
+            parent,
+            snapshot,
+            options.deferReview,
+          );
+          filesTouched.push(...touched);
+        }
+        emitChatStep(parent, {
+          id: `subagent-${child.id}-start`,
+          kind: "tool",
+          status: "done",
+          title: "Subagent selesai",
+          toolName: SPAWN_AGENT_TOOL_NAME,
+          detail: summarizeToolResult(cli.text),
+        });
+        return resultJson({
+          message: cli.text || "(selesai)",
+          toolLog,
+          createdTickets: [],
+          filesTouched,
+          canceled: false,
+        });
+      } catch (error) {
+        emitChatStep(parent, {
+          id: `subagent-${child.id}-start`,
+          kind: "tool",
+          status: "error",
+          title: "Subagent CLI gagal",
+          toolName: SPAWN_AGENT_TOOL_NAME,
+          detail: (error as Error).message,
+        });
+        return resultJson({
+          message: "",
+          toolLog,
+          createdTickets: [],
+          filesTouched,
+          canceled: isCancelled(parent),
+          error: (error as Error).message,
+        });
+      }
     }
 
     child.mcpTools = mcp.byName;

@@ -8,7 +8,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useI18n } from "@/lib/i18n";
-import { type LlmProvider } from "@/lib/api";
+import { isCliLlmProvider, type LlmProvider } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 interface Props {
@@ -51,6 +51,7 @@ export function LlmProviderModelSelect({
             <SelectLabel className="text-xs">{provider.name}</SelectLabel>
             <SelectItem value={provider.id} className="text-xs">
               {provider.model ? provider.model : provider.name}
+              {isCliLlmProvider(provider) ? ` ${t("settings.llm.cli.badgeParen")}` : ""}
             </SelectItem>
           </SelectGroup>
         ))}

@@ -23,6 +23,8 @@ import {
 import { needsToolPermission as toolPermissionNeeded } from "./approval.ts";
 import { notifyAutomationAfterRun } from "../automation.ts";
 import { complete, type CompleteResult, safeParse, VARIANT_TEMPERATURE } from "./llm.ts";
+import { isCliLlmProvider } from "./cli-provider.ts";
+import { runCliChatTurn } from "./cli-chat.ts";
 import { applyStoredCompaction, compactTurns, sliceAfterWatermark } from "./compact.ts";
 import {
   addUsageTotals,
@@ -622,6 +624,22 @@ export async function advance(run: Run): Promise<ChatResponse> {
     // BG-6: lanjutkan batch tool yang terputus — sebelum model dipanggil lagi,
     // jadi `tool_call_id` lama dipakai ulang dan tool yang sudah punya hasil
     // tidak dieksekusi dua kali.
+    if (isCliLlmProvider(run.provider)) {
+      return await runCliChatTurn(run, {
+        finish: async (cliRun, message) => {
+          if (cliRun.mode === "build") scheduleSkillLearn(cliRun);
+          return await finishRun(cliRun, {
+            status: "done",
+            message,
+            sessionId: cliRun.sessionId,
+            changes: cliRun.mode === "plan" ? [] : cliRun.changes,
+            createdTickets: cliRun.mode === "plan" ? [] : cliRun.createdTickets,
+          });
+        },
+        cancelled: cancelledResponse,
+        recordUsage: recordModelUsage,
+      });
+    }
     const resumeBatch = run.mode === "build" ? pendingBatchOf(run.turns) : [];
     if (resumeBatch.length) {
       const outcome = await executeToolBatch(run, resumeBatch, batchContext);

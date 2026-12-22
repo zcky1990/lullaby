@@ -44,6 +44,7 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import {
   api,
+  isCliLlmProvider,
   type ChatAttachment,
   type ChatMentionRef,
   type ChatMode,
@@ -2120,6 +2121,7 @@ export function ChatSidebar({
                     <SelectLabel className="text-xs">{provider.name}</SelectLabel>
                     <SelectItem value={provider.id} className="text-xs">
                       {provider.model ? provider.model : provider.name}
+                      {isCliLlmProvider(provider) ? ` ${t("settings.llm.cli.badgeParen")}` : ""}
                     </SelectItem>
                   </SelectGroup>
                 ))}

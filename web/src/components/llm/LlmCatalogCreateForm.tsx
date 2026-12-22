@@ -6,6 +6,7 @@ import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { CatalogProviderPicker } from "@/components/llm/CatalogProviderPicker";
 import { LlmProviderForm } from "@/components/LlmProviderForm";
+import { LlmCliProviderForm } from "@/components/llm/LlmCliProviderForm";
 import { useI18n } from "@/lib/i18n";
 import { formatApiError } from "@/lib/api-error";
 import type { LlmProviderPayload, TestResult } from "@/lib/api";
@@ -28,7 +29,7 @@ interface Props {
   onCancel?: () => void;
 }
 
-type Tab = "catalog" | "custom";
+type Tab = "catalog" | "custom" | "cli";
 
 /**
  * Form tambah provider LLM — **zero-config**: pilih sumber katalog, pilih
@@ -247,6 +248,7 @@ export function LlmCatalogCreateForm({ onSave, onTest, onCancel }: Props) {
       <div className="flex items-center gap-1">
         {tabButton("catalog", t("settings.llm.catalog.tab"))}
         {tabButton("custom", t("settings.llm.catalog.tabCustom"))}
+        {tabButton("cli", t("settings.llm.cli.tab"))}
       </div>
       <Separator />
 
@@ -257,6 +259,8 @@ export function LlmCatalogCreateForm({ onSave, onTest, onCancel }: Props) {
           onDelete={async () => {}}
           onCancel={onCancel}
         />
+      ) : tab === "cli" ? (
+        <LlmCliProviderForm onSave={onSave} onTest={onTest} onCancel={onCancel} />
       ) : (
         <div className="flex flex-col gap-3">
           <CatalogProviderPicker

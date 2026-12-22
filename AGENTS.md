@@ -163,11 +163,18 @@ local run means a green PR.
   request/first provider) and prepends the persona to the system prompt. UI: Global Settings → Roles
   and a role selector in the chat composer (model select locks when the role has a provider).
 - **LLM providers are global**: `llm_providers` has no `project_id` (existing per-project rows are
-  migrated into the global table at startup). OpenAI-compatible HTTP providers only (the former
-  Cursor SDK provider type was removed; legacy `chat_sessions.source` / `cursor_agent_id` columns
-  may still exist). API key lives in `llm_providers.api_key`. Project Settings no longer manages
-  them; Global Settings → LLM Providers does, via `GET/POST /api/llm` and `PUT/DELETE /api/llm/:id`.
-  Chat and `generateTicketsFromDocument` resolve providers from the global list.
+  migrated into the global table at startup). HTTP providers stay OpenAI-compatible or Anthropic
+  (the former Cursor SDK type `cursor` remains rejected). CLI providers `cursor-cli` and
+  `antigravity-cli` (`mode: cli`) run the local Cursor Agent CLI (`cursor-agent` / `agent`) or
+  Antigravity CLI (`agy`) via `src/server/chat/cli-provider.ts`: Plan / `complete()` /
+  `completeStream()` are read-only (`--mode plan` or `ask`); Chat Build, workflow `agent`, and
+  `spawn_agent` are CLI-native in the run workspace/worktree, with git snapshot → Review. Chat
+  sessions store `cli_session_id` / `cli_provider_id` for `--resume` / `--conversation`. Optional
+  CLI settings live in `llm_providers.config`. API key lives in `llm_providers.api_key` (optional
+  for CLI if the local login session is used). Project Settings no longer manages them; Global
+  Settings → LLM Providers does, via `GET/POST /api/llm`, `PUT/DELETE /api/llm/:id`, and
+  `POST /api/llm/cli/models`. Chat and `generateTicketsFromDocument` resolve providers from the
+  global list.
 - **Workflows**: definitions are YAML files in `<workspace>/.workflows/<slug>.yaml` (fallback
   `appDataDir()/<project-slug>/workflows`), parsed with `@std/yaml` + Zod
   (`src/server/workflow/parse.ts`), stored/validated via `store.ts`, and executed by `runner.ts`

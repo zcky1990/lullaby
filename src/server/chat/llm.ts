@@ -1,5 +1,6 @@
 import type { LlmProviderRow } from "../../db/db.ts";
 import { request } from "../../integrations/http.ts";
+import { completeCli, isCliLlmProvider } from "./cli-provider.ts";
 import { extractStreamDelta, type LlmStreamKind, readSseEvents } from "./llm-stream.ts";
 import type { ChatAttachment, ChatTurn, ToolCall, ToolDef } from "./types.ts";
 import { type LlmUsage, normalizeUsage } from "./usage.ts";
@@ -17,6 +18,10 @@ export interface CompleteOptions {
    * `jsonMode` (lihat `breakdown.ts`). Anthropic mengabaikannya.
    */
   jsonMode?: boolean;
+  /** Provider CLI: effort Antigravity (`low|medium|high`). */
+  effort?: "low" | "medium" | "high";
+  /** Provider CLI: id sesi native untuk resume (opsional). */
+  cliSessionId?: string;
 }
 
 export interface CompleteResult {
@@ -351,7 +356,22 @@ export function complete(
   const type = (provider.provider || "openai").toLowerCase();
   const options = asCompleteOptions(workspaceOrOptions);
   if (type === "cursor") {
-    throw new Error("Cursor SDK provider telah dihapus. Gunakan provider OpenAI/Anthropic.");
+    throw new Error(
+      "Provider Cursor SDK telah dihapus. Gunakan cursor-cli, OpenAI, atau Anthropic.",
+    );
+  }
+  if (isCliLlmProvider(provider)) {
+    return completeCli(provider, turns, {
+      workspace: options.workspace,
+      signal: options.signal,
+      jsonMode: options.jsonMode,
+      effort: options.effort,
+      temperature,
+    }).then((result) => ({
+      text: result.text,
+      toolCalls: [],
+      ...(result.usage ? { usage: result.usage } : {}),
+    }));
   }
   return type === "anthropic"
     ? completeAnthropic(provider, turns, tools, temperature, maxTokens, options.signal)
@@ -397,7 +417,17 @@ export async function completeStream(
 ): Promise<CompleteResult> {
   const type = (provider.provider || "openai").toLowerCase();
   if (type === "cursor") {
-    throw new Error("Cursor SDK provider telah dihapus. Gunakan provider OpenAI/Anthropic.");
+    throw new Error(
+      "Provider Cursor SDK telah dihapus. Gunakan cursor-cli, OpenAI, atau Anthropic.",
+    );
+  }
+  if (isCliLlmProvider(provider)) {
+    const result = await completeCli(provider, turns, {
+      signal: options.signal,
+      temperature: options.temperature,
+      onDelta: options.onDelta,
+    });
+    return { text: result.text, toolCalls: [], ...(result.usage ? { usage: result.usage } : {}) };
   }
   const kind: LlmStreamKind = type === "anthropic" ? "anthropic" : "openai";
   const base = (provider.base_url ?? "").replace(/\/+$/, "");

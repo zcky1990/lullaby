@@ -116,6 +116,8 @@ CREATE TABLE IF NOT EXISTS chat_sessions (
   title           TEXT NOT NULL DEFAULT 'Chat',
   source          TEXT NOT NULL DEFAULT 'app',
   cursor_agent_id TEXT,
+  cli_session_id  TEXT,
+  cli_provider_id TEXT,
   created_at      TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at      TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -314,6 +316,8 @@ function migrate(db: DatabaseSync): void {
   ensureColumn(db, "llm_providers", "api_key", "api_key TEXT");
   ensureColumn(db, "chat_messages", "changes", "changes TEXT");
   ensureColumn(db, "chat_sessions", "cursor_agent_id", "cursor_agent_id TEXT");
+  ensureColumn(db, "chat_sessions", "cli_session_id", "cli_session_id TEXT");
+  ensureColumn(db, "chat_sessions", "cli_provider_id", "cli_provider_id TEXT");
   ensureColumn(db, "chat_sessions", "source", "source TEXT NOT NULL DEFAULT 'app'");
   ensureColumn(
     db,
@@ -619,13 +623,26 @@ export async function pruneEvents(keep = 1000): Promise<void> {
   ).run(keep);
 }
 
+function parseJsonObject(raw: string | null | undefined): Record<string, unknown> {
+  try {
+    const parsed = JSON.parse(raw || "{}") as unknown;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? parsed as Record<string, unknown>
+      : {};
+  } catch {
+    return {};
+  }
+}
+
 async function decodeLlmRow(
   row: LlmProviderRow | null | undefined,
 ): Promise<LlmProviderRow | null> {
   if (!row) return null;
+  const decryptedConfig = await decryptConfigSecrets(parseJsonObject(row.config));
   return {
     ...row,
     api_key: await decryptSecretValue(row.api_key),
+    config: JSON.stringify(decryptedConfig),
   };
 }
 
@@ -656,15 +673,17 @@ export interface LlmProviderInputRow {
   baseUrl?: string;
   apiKey?: string;
   mode: IntegrationMode;
+  config?: Record<string, unknown>;
 }
 
 export async function createLlmProvider(input: LlmProviderInputRow): Promise<LlmProviderRow> {
   const db = await getDb();
   const apiKey = await encryptSecretValue(input.apiKey ?? null);
+  const config = await encryptConfigSecrets(input.config ?? {});
   db.prepare(
     `INSERT INTO llm_providers
        (id, name, provider, model, base_url, api_key, mode, config)
-     VALUES (?, ?, ?, ?, ?, ?, ?, '{}')`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     input.id,
     input.name,
@@ -673,6 +692,7 @@ export async function createLlmProvider(input: LlmProviderInputRow): Promise<Llm
     input.baseUrl ?? null,
     apiKey,
     input.mode,
+    JSON.stringify(config),
   );
   return (await getLlmProvider(input.id))!;
 }
@@ -682,11 +702,18 @@ export async function updateLlmProvider(
   input: Omit<LlmProviderInputRow, "id">,
 ): Promise<LlmProviderRow | null> {
   const db = await getDb();
+  const existing = db.prepare("SELECT config FROM llm_providers WHERE id = ?").get(id) as
+    | { config: string }
+    | undefined;
+  if (!existing) return null;
   const apiKey = await encryptSecretValue(input.apiKey ?? null);
+  const config = input.config !== undefined
+    ? await encryptConfigSecrets(input.config)
+    : parseJsonObject(existing.config);
   db.prepare(
     `UPDATE llm_providers SET
        name = ?, provider = ?, model = ?, base_url = ?, api_key = ?, mode = ?,
-       updated_at = datetime('now')
+       config = ?, updated_at = datetime('now')
      WHERE id = ?`,
   ).run(
     input.name,
@@ -695,6 +722,7 @@ export async function updateLlmProvider(
     input.baseUrl ?? null,
     apiKey,
     input.mode,
+    JSON.stringify(config),
     id,
   );
   return await getLlmProvider(id);
@@ -723,6 +751,8 @@ export interface ChatSessionRow {
   project_id: string;
   title: string;
   cursor_agent_id: string | null;
+  cli_session_id: string | null;
+  cli_provider_id: string | null;
   source: string;
   created_at: string;
   updated_at: string;
@@ -800,6 +830,19 @@ export async function setChatSessionCursorAgentId(
   db.prepare(
     "UPDATE chat_sessions SET cursor_agent_id = ?, updated_at = datetime('now') WHERE id = ?",
   ).run(cursorAgentId, sessionId);
+}
+
+/** Simpan / hapus referensi sesi CLI native (`--resume` / `--conversation`). */
+export async function updateChatSessionCliRef(
+  sessionId: string,
+  providerId: string | null,
+  cliSessionId: string | null,
+): Promise<void> {
+  const db = await getDb();
+  db.prepare(
+    "UPDATE chat_sessions SET cli_provider_id = ?, cli_session_id = ?, updated_at = datetime('now') " +
+      "WHERE id = ?",
+  ).run(providerId, cliSessionId, sessionId);
 }
 
 export async function upsertImportedCursorSession(input: {

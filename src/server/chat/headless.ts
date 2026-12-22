@@ -7,6 +7,8 @@ import {
 } from "../prompts.ts";
 import { loadEnabledSkills, projectSlug, readSkillBody, type SkillInfo } from "../skills.ts";
 import { systemPrompt } from "./agent.ts";
+import { isCliLlmProvider } from "./cli-provider.ts";
+import { runCliHeadless } from "./cli-chat.ts";
 import { complete, safeParse } from "./llm.ts";
 import {
   isFinalMaxStep,
@@ -155,6 +157,10 @@ export async function runHeadlessAgent(input: HeadlessAgentInput): Promise<Headl
   for (const turn of input.turns) {
     if (turn.role === "system") continue;
     turns.push(turn);
+  }
+
+  if (isCliLlmProvider(input.provider)) {
+    return await runCliHeadless({ ...input, turns, mode });
   }
 
   const run = makeRun(

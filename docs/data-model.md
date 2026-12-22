@@ -27,7 +27,11 @@ Satu baris per `(project_id, kind)`.
 
 ### `llm_providers` (global)
 
-`name`, `provider`, `model`, `base_url`, `api_key` (terenkripsi at-rest), `mode`.
+`name`, `provider`, `model`, `base_url`, `api_key` (terenkripsi at-rest), `mode`, `config`.
+
+`provider`: `openai` | `anthropic` (HTTP) atau `cursor-cli` | `antigravity-cli` (`mode: cli`).
+`config` JSON opsional untuk CLI (`command`, `sandbox`, `allowEdits`, `autoApprove`, `timeoutSec`,
+`extraArgs`).
 
 `provider` menyimpan **dialek wire** (`openai` | `anthropic`) yang dipakai `src/server/chat/llm.ts`,
 bukan id katalog. Saat provider ditambahkan dari katalog (sumber bisa dipilih, default OpenRouter),
@@ -55,6 +59,9 @@ Sesi per project. Message menyimpan `role`, `content`, opsional `changes` JSON (
 Kolom legacy `source` / `cursor_agent_id` boleh tetap ada (bekas mirror agent Cursor SDK yang
 sudah dihapus dari app). Sesi lama dengan `source = 'cursor'` masih bisa tampil di sidebar
 dengan badge read-only; tidak ada import/sync SDK baru.
+
+Kolom `cli_session_id` / `cli_provider_id` menyimpan sesi native CLI (`--resume` /
+`--conversation`) bila chat memakai provider `cursor-cli` atau `antigravity-cli`.
 
 ### `hidden_cursor_agents`
 

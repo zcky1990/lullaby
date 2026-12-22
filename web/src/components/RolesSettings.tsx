@@ -14,7 +14,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Spinner } from "@/components/ui/spinner";
 import { useI18n } from "@/lib/i18n";
-import type { LlmProvider, Role } from "@/lib/api";
+import { isCliLlmProvider, type LlmProvider, type Role } from "@/lib/api";
 
 interface RolePayload {
   name: string;
@@ -223,6 +223,7 @@ function RoleForm({
                 <SelectItem key={provider.id} value={provider.id}>
                   {provider.name}
                   {provider.model ? ` · ${provider.model}` : ""}
+                  {isCliLlmProvider(provider) ? ` ${t("settings.llm.cli.badgeParen")}` : ""}
                 </SelectItem>
               ))}
             </SelectGroup>

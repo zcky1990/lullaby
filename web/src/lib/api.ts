@@ -22,6 +22,15 @@ export interface Integration {
   hasSecrets?: boolean;
 }
 
+export interface LlmCliConfig {
+  command?: string;
+  extraArgs?: string[];
+  sandbox?: "default" | "enabled" | "disabled";
+  allowEdits?: boolean;
+  autoApprove?: boolean;
+  timeoutSec?: number;
+}
+
 export interface LlmProvider {
   id: string;
   name: string;
@@ -31,6 +40,7 @@ export interface LlmProvider {
   apiKey: string | null;
   hasApiKey?: boolean;
   mode: string;
+  config?: LlmCliConfig | Record<string, unknown>;
   updatedAt: string;
 }
 
@@ -899,6 +909,12 @@ export interface LlmProviderPayload {
   baseUrl?: string;
   apiKey?: string;
   mode: string;
+  config?: LlmCliConfig;
+}
+
+export function isCliLlmProvider(provider: { provider?: string | null; mode?: string | null }): boolean {
+  const value = (provider.provider ?? "").trim().toLowerCase();
+  return value === "cursor-cli" || value === "antigravity-cli";
 }
 
 export type RequestOptions = RequestInit & {
@@ -1164,6 +1180,16 @@ export const api = {
   updateLlm: (id: string, payload: LlmProviderPayload) =>
     request<{ provider: LlmProvider }>(`/api/llm/${id}`, jsonInit("PUT", payload)),
   deleteLlm: (id: string) => request<{ ok: boolean }>(`/api/llm/${id}`, { method: "DELETE" }),
+  listCliModels: (payload: {
+    provider: string;
+    command?: string;
+    apiKey?: string;
+    providerId?: string;
+  }) =>
+    request<{ models: Array<{ id: string; label: string }>; command: string }>(
+      "/api/llm/cli/models",
+      jsonInit("POST", payload, { timeoutMs: 30_000 }),
+    ),
   chatStream: async (
     projectId: string,
     payload: ChatRequestPayload,

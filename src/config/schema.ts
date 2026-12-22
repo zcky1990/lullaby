@@ -38,8 +38,38 @@ export type TicketProvider = z.infer<typeof TicketProvider>;
 export const DocumentSource = z.enum(["docmost", "notion", "confluence"]);
 export type DocumentSource = z.infer<typeof DocumentSource>;
 
-export const IntegrationMode = z.enum(["api", "mcp"]);
+export const IntegrationMode = z.enum(["api", "mcp", "cli"]);
 export type IntegrationMode = z.infer<typeof IntegrationMode>;
+
+/** Tipe provider LLM yang dieksekusi lewat CLI lokal (Cursor / Antigravity). */
+export const CLI_LLM_PROVIDERS = ["cursor-cli", "antigravity-cli"] as const;
+export type CliLlmProvider = typeof CLI_LLM_PROVIDERS[number];
+
+export function isCliLlmProviderName(provider: string | null | undefined): boolean {
+  const value = (provider ?? "").trim().toLowerCase();
+  return value === "cursor-cli" || value === "antigravity-cli";
+}
+
+const optionalCliText = z
+  .string()
+  .trim()
+  .max(400)
+  .optional()
+  .transform((v) => (v === "" ? undefined : v));
+
+/**
+ * Konfigurasi opsional provider CLI (`llm_providers.config`).
+ * Field kosong diabaikan supaya provider HTTP lama tetap valid tanpa `config`.
+ */
+export const LlmCliConfig = z.object({
+  command: optionalCliText,
+  extraArgs: z.array(z.string().trim().min(1).max(200)).max(40).optional(),
+  sandbox: z.enum(["default", "enabled", "disabled"]).optional(),
+  allowEdits: z.boolean().optional(),
+  autoApprove: z.boolean().optional(),
+  timeoutSec: z.number().int().min(30).max(1800).optional(),
+});
+export type LlmCliConfig = z.infer<typeof LlmCliConfig>;
 
 const optionalText = z
   .string()
@@ -87,6 +117,7 @@ export const LlmProviderInput = z.object({
   baseUrl: optionalUrl,
   apiKey: optionalText,
   mode: IntegrationMode.default("api"),
+  config: LlmCliConfig.optional(),
 });
 export type LlmProviderInput = z.infer<typeof LlmProviderInput>;
 

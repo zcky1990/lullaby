@@ -173,6 +173,7 @@ import {
 import {
   createLlmHandler,
   deleteLlmHandler,
+  listCliModelsHandler,
   listLlmHandler,
   updateLlmHandler,
 } from "./routes/llm.ts";
@@ -2319,6 +2320,10 @@ export async function handleRequest(req: Request): Promise<Response> {
     if (pathname === "/api/llm") {
       if (method === "GET") return await listLlmHandler();
       if (method === "POST") return await createLlmHandler(req);
+    }
+
+    if (pathname === "/api/llm/cli/models") {
+      return await listCliModelsHandler(req);
     }
 
     const llmItem = pathname.match(/^\/api\/llm\/([^/]+)$/);

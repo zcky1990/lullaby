@@ -2,11 +2,14 @@ import { ChevronDown, Plus } from "lucide-react";
 import { LlmCatalogCreateForm } from "@/components/llm/LlmCatalogCreateForm";
 import { ProviderModelPicker } from "@/components/llm/ProviderModelPicker";
 import { LlmProviderForm } from "@/components/LlmProviderForm";
+import { LlmCliProviderForm } from "@/components/llm/LlmCliProviderForm";
+import { isCliLlmProvider } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Separator } from "@/components/ui/separator";
 import { useI18n } from "@/lib/i18n";
 import type { LlmProvider, LlmProviderPayload, TestResult } from "@/lib/api";
+import { Badge } from "@/components/ui/badge";
 
 interface Props {
   providers: LlmProvider[];
@@ -61,9 +64,14 @@ export function LlmProvidersSettings({
         >
           <CollapsibleTrigger asChild>
             <Button variant="ghost" className="w-full justify-between px-3">
-              <span className="truncate text-left">
-                {provider.name}
-                {provider.model ? ` · ${provider.model}` : ""}
+              <span className="flex min-w-0 items-center gap-2 truncate text-left">
+                <span className="truncate">
+                  {provider.name}
+                  {provider.model ? ` · ${provider.model}` : ""}
+                </span>
+                {isCliLlmProvider(provider) ? (
+                  <Badge variant="secondary">{t("settings.llm.cli.badge")}</Badge>
+                ) : null}
               </span>
               <ChevronDown className="size-4 shrink-0" />
             </Button>
@@ -72,23 +80,34 @@ export function LlmProvidersSettings({
             {/* Zero-config: model dipilih dari katalog setelah provider ada.
                 Picker mencari provider ini di semua sumber katalog (OpenRouter /
                 models.dev) lewat `findProviderAcrossSources`. */}
-            <ProviderModelPicker
-              provider={provider}
-              onSave={(model) =>
-                onSaveLlm(provider.id, {
-                  name: provider.name,
-                  provider: provider.provider,
-                  model,
-                  baseUrl: provider.baseUrl ?? undefined,
-                  mode: provider.mode,
-                })}
-            />
-            <LlmProviderForm
-              provider={provider}
-              onSave={(payload) => onSaveLlm(provider.id, payload)}
-              onTest={onTestLlm}
-              onDelete={() => onDeleteLlm(provider.id)}
-            />
+            {isCliLlmProvider(provider) ? (
+              <LlmCliProviderForm
+                provider={provider}
+                onSave={(payload) => onSaveLlm(provider.id, payload)}
+                onTest={onTestLlm}
+                onDelete={() => onDeleteLlm(provider.id)}
+              />
+            ) : (
+              <>
+                <ProviderModelPicker
+                  provider={provider}
+                  onSave={(model) =>
+                    onSaveLlm(provider.id, {
+                      name: provider.name,
+                      provider: provider.provider,
+                      model,
+                      baseUrl: provider.baseUrl ?? undefined,
+                      mode: provider.mode,
+                    })}
+                />
+                <LlmProviderForm
+                  provider={provider}
+                  onSave={(payload) => onSaveLlm(provider.id, payload)}
+                  onTest={onTestLlm}
+                  onDelete={() => onDeleteLlm(provider.id)}
+                />
+              </>
+            )}
           </CollapsibleContent>
         </Collapsible>
       ))}

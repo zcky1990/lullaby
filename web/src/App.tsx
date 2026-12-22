@@ -1129,6 +1129,9 @@ export default function App() {
           model: payload.model ?? "",
           ...(payload.apiKey?.trim() ? { apiKey: payload.apiKey } : {}),
           ...(providerId ? { providerId } : {}),
+          ...(payload.config?.command?.trim()
+            ? { command: payload.config.command.trim() }
+            : {}),
         },
       })
     ).result;

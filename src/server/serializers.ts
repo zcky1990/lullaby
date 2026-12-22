@@ -25,6 +25,17 @@ export function serializeIntegration(row: {
   };
 }
 
+function parseLlmConfig(raw: string | null | undefined): Record<string, unknown> {
+  try {
+    const parsed = JSON.parse(raw || "{}") as unknown;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? parsed as Record<string, unknown>
+      : {};
+  } catch {
+    return {};
+  }
+}
+
 export function serializeLlm(row: {
   id: string;
   name: string;
@@ -45,6 +56,7 @@ export function serializeLlm(row: {
     apiKey: row.api_key ? SECRET_MASK : "",
     hasApiKey: Boolean(row.api_key),
     mode: row.mode,
+    config: maskConfigSecrets(parseLlmConfig(row.config)),
     updatedAt: row.updated_at,
   };
 }
