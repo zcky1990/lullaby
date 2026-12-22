@@ -75,6 +75,13 @@ describe("wiring menu sesi CLI", () => {
     expect(read("../components/chat/CliAgentSessionsList.tsx")).toContain(
       "CLI_SESSION_SCOPES",
     );
+    expect(read("../components/chat/CliAgentSessionsList.tsx")).toContain(
+      "SessionDisclosure",
+    );
+    expect(messages.id["cliSessions.filters"]).toBeTruthy();
+    expect(messages.en["cliSessions.filters"]).toBeTruthy();
+    expect(messages.id["cliSessions.groupsAria"]).toBeTruthy();
+    expect(messages.en["cliSessions.groupsAria"]).toBeTruthy();
     expect(read("./api.ts")).toContain("/api/cli-sessions");
     expect(messages.id["chat.sessions.view.agent"]).toBeTruthy();
     expect(messages.en["chat.sessions.view.agent"]).toBeTruthy();

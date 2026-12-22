@@ -709,6 +709,10 @@ html[data-platform="macos"] nav[class*="w-12"] {
   min-height: 0;
 }
 
+.chat-sidebar-panel[hidden] {
+  pointer-events: none;
+}
+
 .chat-sidebar-panel:not([hidden]) {
   display: flex;
   flex-direction: column;
@@ -718,4 +722,90 @@ html[data-platform="macos"] nav[class*="w-12"] {
 .chat-sidebar-panel:not([hidden]) > * {
   flex: 1 1 auto;
   min-height: 0;
+}
+
+.session-disclosure {
+  margin-block: 2px;
+}
+
+.session-disclosure > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.5ch;
+  padding: 6px 8px;
+  border-radius: 6px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 500;
+  list-style: none;
+}
+
+.session-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+.session-disclosure > summary::before {
+  content: "";
+  inline-size: 0.85em;
+  block-size: 0.85em;
+  flex-shrink: 0;
+  background-color: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M4 6.5 8 10.5 12 6.5' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  rotate: -90deg;
+}
+
+.session-disclosure > summary:dir(rtl)::before {
+  rotate: 90deg;
+}
+
+.session-disclosure[open] > summary::before {
+  rotate: 0deg;
+}
+
+.session-disclosure > summary:hover {
+  background: color-mix(in oklab, var(--accent) 70%, transparent);
+  color: var(--foreground);
+}
+
+.session-disclosure > summary:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.session-disclosure-label {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-disclosure-count {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+}
+
+.session-disclosure::details-content {
+  interpolate-size: allow-keywords;
+  overflow: clip;
+  contain: layout;
+}
+
+.session-disclosure:not([open])::details-content {
+  block-size: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .session-disclosure > summary::before {
+    transition: rotate 0.2s;
+  }
+
+  .session-disclosure::details-content {
+    transition: block-size, content-visibility, display;
+    transition-duration: 0.2s;
+    transition-timing-function: ease-in-out;
+    transition-behavior: allow-discrete;
+  }
 }

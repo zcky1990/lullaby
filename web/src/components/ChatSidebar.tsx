@@ -2555,6 +2555,10 @@ export function ChatSidebar({
               void selectSession(id);
               setSidebarTab("chat");
             }}
+            onNewSession={() => {
+              void selectSession("new");
+              setSidebarTab("chat");
+            }}
             onResumed={() => setSidebarTab("chat")}
           />
         </div>

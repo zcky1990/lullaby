@@ -89,6 +89,11 @@ export const chat: MessageDict = {
     "Hapus {count} sesi chat? Tidak bisa dibatalkan.",
   "chat.sessions.deleting": "Menghapus…",
   "chat.sessions.manageEmpty": "Belum ada sesi chat.",
+  "chat.sessions.needProject": "Pilih project dulu untuk melihat sesi chat.",
+  "chat.sessions.groupsAria": "Sesi chat menurut waktu",
+  "chat.sessions.group.today": "Hari ini",
+  "chat.sessions.group.yesterday": "Kemarin",
+  "chat.sessions.group.earlier": "Lebih lama",
   "chat.sessions.manageFailed": "Gagal menghapus: {error}",
   "chat.sessions.currentBadge": "Terbuka",
 

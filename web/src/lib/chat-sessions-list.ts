@@ -76,20 +76,115 @@ export function toggleAllSessionSelection(
   return new Set([...selection, ...rows.map((row) => row.id)]);
 }
 
+export type SessionRecency = "today" | "yesterday" | "earlier";
+
+export const SESSION_RECENCY_ORDER: SessionRecency[] = [
+  "today",
+  "yesterday",
+  "earlier",
+];
+
+export interface SessionRecencyGroup<T extends ChatSessionRow> {
+  recency: SessionRecency;
+  sessions: T[];
+}
+
+/** `updated_at` SQLite (`YYYY-MM-DD HH:MM:SS`, UTC) atau ISO → Date lokal. */
+export function parseSessionWhen(value?: string | null): Date | null {
+  if (!value) return null;
+  const normalized = value.includes("T")
+    ? value
+    : `${value.replace(" ", "T")}Z`;
+  const date = new Date(normalized);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function startOfLocalDay(date: Date): number {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate())
+    .getTime();
+}
+
+/**
+ * Bucket `updated_at` menurut hari kalender lokal.
+ * Nilai kosong/rusak masuk **Lebih lama** supaya daftar tetap utuh.
+ */
+export function sessionRecency(
+  value: string | null | undefined,
+  now = new Date(),
+): SessionRecency {
+  const date = parseSessionWhen(value);
+  if (!date) return "earlier";
+  const day = startOfLocalDay(date);
+  const today = startOfLocalDay(now);
+  const yesterday = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() - 1,
+  ).getTime();
+  if (day === today) return "today";
+  if (day === yesterday) return "yesterday";
+  return "earlier";
+}
+
+/** Kelompokkan daftar (sudah terfilter) jadi Hari ini / Kemarin / Lebih lama. */
+export function groupSessionsByRecency<T extends ChatSessionRow>(
+  rows: readonly T[],
+  now = new Date(),
+): SessionRecencyGroup<T>[] {
+  const buckets: Record<SessionRecency, T[]> = {
+    today: [],
+    yesterday: [],
+    earlier: [],
+  };
+  for (const row of rows) {
+    buckets[sessionRecency(row.updatedAt, now)].push(row);
+  }
+  return SESSION_RECENCY_ORDER
+    .filter((recency) => buckets[recency].length > 0)
+    .map((recency) => ({ recency, sessions: buckets[recency] }));
+}
+
 /**
  * `updated_at` SQLite (`YYYY-MM-DD HH:MM:SS`, UTC) → waktu lokal.
  * Nilai yang tidak bisa di-parse dikembalikan kosong supaya baris tetap rapi.
  */
 export function formatSessionWhen(value?: string | null): string {
-  if (!value) return "";
-  const normalized = value.includes("T")
-    ? value
-    : `${value.replace(" ", "T")}Z`;
-  const date = new Date(normalized);
-  if (Number.isNaN(date.getTime())) return "";
+  const date = parseSessionWhen(value);
+  if (!date) return "";
   try {
     return date.toLocaleString();
   } catch {
     return "";
+  }
+}
+
+/**
+ * Waktu ringkas di daftar sesi: jam hari ini, "kemarin", atau tanggal pendek.
+ * `title` baris tetap memakai `formatSessionWhen` untuk nilai lengkap.
+ */
+export function formatSessionRelativeWhen(
+  value: string | null | undefined,
+  locale: string,
+  now = new Date(),
+): string {
+  const date = parseSessionWhen(value);
+  if (!date) return "";
+  try {
+    const recency = sessionRecency(value, now);
+    if (recency === "today") {
+      return date.toLocaleTimeString(locale, {
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+    }
+    if (recency === "yesterday") {
+      return new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(
+        -1,
+        "day",
+      );
+    }
+    return date.toLocaleDateString(locale, { day: "numeric", month: "short" });
+  } catch {
+    return formatSessionWhen(value);
   }
 }

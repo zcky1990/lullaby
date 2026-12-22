@@ -9,6 +9,8 @@ export const cliSessions: MessageDict = {
   "cliSessions.search": "Search sessions",
   "cliSessions.searchPlaceholder": "Title, preview, or path…",
   "cliSessions.refresh": "Refresh",
+  "cliSessions.filters": "Scope and refresh",
+  "cliSessions.groupsAria": "Agent sessions by workspace",
   "cliSessions.loading": "Loading sessions…",
   "cliSessions.empty": "No Cursor or Antigravity sessions in this scope.",
   "cliSessions.needProject":

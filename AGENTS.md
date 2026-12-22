@@ -206,10 +206,11 @@ local run means a green PR.
 - **CLI sessions**: the right chat sidebar has **Chat** / **Sesi** tabs. The Sesi tab
   (`ChatSessionsMenu`) lists local chat sessions plus Cursor (`~/.cursor/chats`,
   `~/.cursor/projects/.../agent-transcripts`) and Antigravity (`~/.gemini/antigravity-cli`) stores.
-  Scope toggle Workspace / Project / All is one segmented control. Clicking a session resumes it
-  (`POST /api/cli-sessions/resume`) into Lullaby chat and sets `cli_session_id` when a matching CLI
-  provider exists. Title bar Chat only toggles the sidebar. Docs: `docs/features/cli-sessions.md`.
-  Tests: `test/cli-sessions.test.ts`.
+  Chat sessions group by Today / Yesterday / Older in collapsible `<details>`; agent sessions group
+  by workspace the same way. Scope toggle Workspace / Project / All is one segmented control.
+  Clicking a session resumes it (`POST /api/cli-sessions/resume`) into Lullaby chat and sets
+  `cli_session_id` when a matching CLI provider exists. Title bar Chat only toggles the sidebar.
+  Docs: `docs/features/cli-sessions.md`. Tests: `test/cli-sessions.test.ts`.
 - **List/menus**: `ActivityBar` (left rail) opens tabs in the main area (`TabsBar`).
   Workspace/Explorer/Document/Project Settings/Ticket/Workflows/Cron keep a **separate** side panel
   in `<aside>` (`WorkspacePanel`, `FileTreePanel`, `DocumentPanel`, `SettingsPanel`, `TicketPanel`,

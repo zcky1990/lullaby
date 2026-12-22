@@ -12,20 +12,23 @@ dan menghapus **beberapa sesi sekaligus**.
 2. Isi panel Sesi:
    - grup tombol **Chat** / **Agent** (sesi Cursor/Antigravity; lihat
      [cli-sessions.md](cli-sessions.md)),
-   - header: judul + badge jumlah sesi (`{count} sesi`),
+   - header: judul, badge jumlah sesi (`{count} sesi`), dan **Chat baru**,
    - input **Cari sesi…** (filter judul/id, case-insensitive),
-   - daftar sesi: checkbox, judul (klik untuk membuka di tab Chat), badge **Cursor**
-     (sesi hasil mirror), badge **Terbuka**, waktu `updated_at`, dan tombol hapus
+   - daftar sesi dikelompokkan **Hari ini / Kemarin / Lebih lama** dalam
+     `<details>` yang bisa dilipat; **Lebih lama** tertutup kecuali sedang mencari,
+   - tiap baris: checkbox, judul (klik untuk membuka di tab Chat), badge **Cursor**
+     (sesi hasil mirror), badge **Terbuka**, waktu ringkas, dan tombol hapus
      per baris,
    - footer: **Pilih semua / Kosongkan pilihan** (hanya menyentuh baris yang terlihat oleh
-     filter) + `{count} dipilih` + **Hapus {count} sesi**.
+     filter); tombol **Hapus {count} sesi** muncul setelah ada pilihan.
 3. Semua penghapusan (satu baris maupun banyak) memakai satu jalur: konfirmasi → `POST
    /api/projects/:id/chat/sessions/bulk-delete` body `{ sessionIds: string[] }`. Baris yang
    terhapus langsung dibuang dari daftar lokal, dan `ChatSidebar` memuat ulang pemilih sesi.
 4. Menutup sidebar membersihkan filter + pilihan (buka lagi = mulai bersih).
 
-Helper murni daftar sesi (filter, toggle seleksi, pilih semua, prune id hilang, format
-waktu) ada di `web/src/lib/chat-sessions-list.ts` supaya bisa diuji tanpa React.
+Helper murni daftar sesi (filter, toggle seleksi, pilih semua, prune id hilang, grup
+waktu, format waktu) ada di `web/src/lib/chat-sessions-list.ts` supaya bisa diuji
+tanpa React.
 
 Perintah palette **Kelola sesi chat dan agent** membuka sidebar kanan pada tab Sesi
 (tampilan Agent).

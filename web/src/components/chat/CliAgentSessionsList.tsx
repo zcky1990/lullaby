@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { MessagesSquare, RefreshCw, Search } from "lucide-react";
+import { SessionDisclosure } from "@/components/chat/SessionDisclosure";
 import { CliAgentIcon } from "@/components/cli/CliAgentIcon";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -39,11 +40,14 @@ import { api } from "@/lib/api";
 import { requestChatOpen } from "@/lib/chat-drag";
 import { requestOpenChatSession } from "@/lib/cli-session-events";
 import {
+  formatSessionRelativeWhen,
+  formatSessionWhen,
+} from "@/lib/chat-sessions-list";
+import {
   CLI_SESSION_SCOPES,
   type CliSessionScope,
   type CliSessionSummary,
   filterCliSessions,
-  formatCliSessionWhen,
   groupCliSessions,
   isCliSessionScope,
 } from "@/lib/cli-sessions";
@@ -69,7 +73,7 @@ export function CliAgentSessionsList({
   fill = false,
   onResumed,
 }: Props) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [scope, setScope] = useState<CliSessionScope>(
     projectId ? "workspace" : "all",
   );
@@ -118,6 +122,7 @@ export function CliAgentSessionsList({
     () => groupCliSessions(visible, t("cliSessions.unknownWorkspace")),
     [visible, t],
   );
+  const searching = query.trim().length > 0;
 
   const resume = async (session: CliSessionSummary) => {
     const key = `${session.agent}:${session.id}`;
@@ -156,36 +161,6 @@ export function CliAgentSessionsList({
       data-cli-sessions-menu
     >
       <div className="flex flex-col gap-2 px-2 py-2">
-        <FieldSet className="gap-2">
-          <FieldLegend variant="label">
-            {t("cliSessions.scope.label")}
-          </FieldLegend>
-          <ToggleGroup
-            type="single"
-            variant="outline"
-            size="sm"
-            spacing={0}
-            value={scope}
-            aria-label={t("cliSessions.scope.label")}
-            className="w-full"
-            onKeyDown={(event) => event.stopPropagation()}
-            onValueChange={(value) => {
-              if (isCliSessionScope(value)) setScope(value);
-            }}
-          >
-            {CLI_SESSION_SCOPES.map((item) => (
-              <ToggleGroupItem
-                key={item}
-                value={item}
-                disabled={!projectId && item !== "all"}
-                aria-label={t(SCOPE_KEY[item])}
-                className="flex-1"
-              >
-                {t(SCOPE_KEY[item])}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-        </FieldSet>
         <search>
           <form onSubmit={(event) => event.preventDefault()}>
             <FieldGroup>
@@ -217,16 +192,54 @@ export function CliAgentSessionsList({
             </FieldGroup>
           </form>
         </search>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="self-start"
-          onClick={() => setReload((value) => value + 1)}
+        <SessionDisclosure
+          key={searching ? "filters-q" : "filters"}
+          label={t("cliSessions.filters")}
+          initiallyOpen
         >
-          <RefreshCw data-icon="inline-start" />
-          {t("cliSessions.refresh")}
-        </Button>
+          <div className="flex flex-col gap-2 px-1 pb-1">
+            <FieldSet className="gap-2">
+              <FieldLegend variant="label">
+                {t("cliSessions.scope.label")}
+              </FieldLegend>
+              <ToggleGroup
+                type="single"
+                variant="outline"
+                size="sm"
+                spacing={0}
+                value={scope}
+                aria-label={t("cliSessions.scope.label")}
+                className="w-full"
+                onKeyDown={(event) => event.stopPropagation()}
+                onValueChange={(value) => {
+                  if (isCliSessionScope(value)) setScope(value);
+                }}
+              >
+                {CLI_SESSION_SCOPES.map((item) => (
+                  <ToggleGroupItem
+                    key={item}
+                    value={item}
+                    disabled={!projectId && item !== "all"}
+                    aria-label={t(SCOPE_KEY[item])}
+                    className="flex-1"
+                  >
+                    {t(SCOPE_KEY[item])}
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
+            </FieldSet>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="self-start"
+              onClick={() => setReload((value) => value + 1)}
+            >
+              <RefreshCw data-icon="inline-start" />
+              {t("cliSessions.refresh")}
+            </Button>
+          </div>
+        </SessionDisclosure>
       </div>
       <Separator />
       <div
@@ -265,64 +278,81 @@ export function CliAgentSessionsList({
               </EmptyHeader>
             </Empty>
           )
-          : groups.map((group) => (
-            <section key={group.workspacePath} className="mb-2">
-              <p className="truncate px-2 py-1 text-xs text-muted-foreground">
-                {group.workspacePath}
-              </p>
-              <ItemGroup>
-                {group.sessions.map((session) => {
-                  const key = `${session.agent}:${session.id}`;
-                  return (
-                    <Item
-                      key={key}
-                      asChild
-                      size="sm"
-                      variant={resuming === key ? "muted" : "default"}
-                      className="w-full gap-2 px-2 py-1.5 text-left"
-                    >
-                      <button
-                        type="button"
-                        disabled={!!resuming}
-                        onClick={() => void resume(session)}
-                      >
-                        <ItemMedia>
-                          <CliAgentIcon kind={session.agent} />
-                        </ItemMedia>
-                        <ItemContent className="min-w-0">
-                          <ItemTitle className="min-w-0 max-w-full">
-                            <span className="truncate">{session.title}</span>
-                            <Badge variant="outline">
-                              {session.agent === "cursor"
-                                ? t("cliSessions.agent.cursor")
-                                : t("cliSessions.agent.antigravity")}
-                            </Badge>
-                          </ItemTitle>
-                          {session.preview
-                            ? (
-                              <ItemDescription>
-                                {session.preview}
-                              </ItemDescription>
-                            )
-                            : null}
-                          <ItemDescription>
-                            {resuming === key
-                              ? (
-                                <span className="inline-flex items-center gap-1.5">
-                                  <Spinner />
-                                  {t("cliSessions.resuming")}
+          : (
+            <div
+              className="flex flex-col"
+              role="group"
+              aria-label={t("cliSessions.groupsAria")}
+            >
+              {groups.map((group, index) => (
+                <SessionDisclosure
+                  key={`${group.workspacePath}:${searching ? "q" : "idle"}`}
+                  label={group.workspacePath}
+                  count={group.sessions.length}
+                  initiallyOpen={searching || groups.length <= 2 || index === 0}
+                >
+                  <ItemGroup>
+                    {group.sessions.map((session) => {
+                      const key = `${session.agent}:${session.id}`;
+                      const when = formatSessionRelativeWhen(
+                        session.updatedAt,
+                        locale,
+                      );
+                      const whenFull = formatSessionWhen(session.updatedAt);
+                      return (
+                        <Item
+                          key={key}
+                          asChild
+                          size="sm"
+                          variant={resuming === key ? "muted" : "default"}
+                          className="w-full gap-2 px-2 py-1.5 text-left"
+                        >
+                          <button
+                            type="button"
+                            disabled={!!resuming}
+                            onClick={() => void resume(session)}
+                          >
+                            <ItemMedia>
+                              <CliAgentIcon kind={session.agent} />
+                            </ItemMedia>
+                            <ItemContent className="min-w-0">
+                              <ItemTitle className="min-w-0 max-w-full">
+                                <span className="truncate">
+                                  {session.title}
                                 </span>
-                              )
-                              : formatCliSessionWhen(session.updatedAt)}
-                          </ItemDescription>
-                        </ItemContent>
-                      </button>
-                    </Item>
-                  );
-                })}
-              </ItemGroup>
-            </section>
-          ))}
+                                <Badge variant="outline">
+                                  {session.agent === "cursor"
+                                    ? t("cliSessions.agent.cursor")
+                                    : t("cliSessions.agent.antigravity")}
+                                </Badge>
+                              </ItemTitle>
+                              {session.preview
+                                ? (
+                                  <ItemDescription>
+                                    {session.preview}
+                                  </ItemDescription>
+                                )
+                                : null}
+                              <ItemDescription title={whenFull || undefined}>
+                                {resuming === key
+                                  ? (
+                                    <span className="inline-flex items-center gap-1.5">
+                                      <Spinner />
+                                      {t("cliSessions.resuming")}
+                                    </span>
+                                  )
+                                  : when}
+                              </ItemDescription>
+                            </ItemContent>
+                          </button>
+                        </Item>
+                      );
+                    })}
+                  </ItemGroup>
+                </SessionDisclosure>
+              ))}
+            </div>
+          )}
       </div>
     </div>
   );

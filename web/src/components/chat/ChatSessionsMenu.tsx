@@ -9,8 +9,9 @@
  * Lihat `docs/features/chat-sessions.md`.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { MessagesSquare, Search, Trash2 } from "lucide-react";
+import { MessagesSquare, Plus, Search, Trash2 } from "lucide-react";
 import { CliAgentSessionsList } from "@/components/chat/CliAgentSessionsList";
+import { SessionDisclosure } from "@/components/chat/SessionDisclosure";
 import { CliAgentBadge } from "@/components/cli/CliAgentIcon";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -52,7 +53,9 @@ import { formatApiError } from "@/lib/api-error";
 import {
   allRowsSelected,
   filterSessionRows,
+  formatSessionRelativeWhen,
   formatSessionWhen,
+  groupSessionsByRecency,
   pruneSessionSelection,
   toggleAllSessionSelection,
   toggleSessionSelection,
@@ -71,9 +74,17 @@ export interface ChatSessionsMenuProps {
   onDeleted?: (sessionIds: string[]) => void;
   /** Buka sesi di tab Chat. */
   onOpenSession?: (sessionId: string) => void;
+  /** Mulai chat baru di tab Chat. */
+  onNewSession?: () => void;
   /** Setelah sesi CLI dilanjutkan ke chat. */
   onResumed?: () => void;
 }
+
+const RECENCY_KEY = {
+  today: "chat.sessions.group.today",
+  yesterday: "chat.sessions.group.yesterday",
+  earlier: "chat.sessions.group.earlier",
+} as const;
 
 function SessionListSkeleton({ label }: { label: string }) {
   return (
@@ -107,9 +118,10 @@ export function ChatSessionsMenu({
   active = false,
   onDeleted,
   onOpenSession,
+  onNewSession,
   onResumed,
 }: ChatSessionsMenuProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [view, setView] = useState<ChatSessionsMenuView>("chat");
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [loading, setLoading] = useState(false);
@@ -163,7 +175,9 @@ export function ChatSessionsMenu({
     sessions,
     query,
   ]);
+  const groups = useMemo(() => groupSessionsByRecency(visible), [visible]);
   const allVisibleSelected = allRowsSelected(visible, selected);
+  const searching = query.trim().length > 0;
 
   const toggleOne = (id: string) => {
     setSelected((current) => toggleSessionSelection(current, id));
@@ -201,7 +215,7 @@ export function ChatSessionsMenu({
   };
 
   const emptyTitle = !projectId
-    ? t("cliSessions.needProject")
+    ? t("chat.sessions.needProject")
     : query.trim()
     ? t("chat.sessions.searchEmpty")
     : t("chat.sessions.manageEmpty");
@@ -209,16 +223,28 @@ export function ChatSessionsMenu({
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-chat-sessions-panel>
       <div className="flex items-center justify-between gap-2 px-3 py-2">
-        <span className="text-sm font-medium">
+        <span className="min-w-0 truncate text-sm font-medium">
           {t("chat.sessions.manageTitle")}
         </span>
-        {view === "chat"
-          ? (
-            <Badge variant="secondary" className="shrink-0">
-              {t("chat.sessions.count", { count: sessions.length })}
-            </Badge>
-          )
-          : null}
+        <div className="flex shrink-0 items-center gap-1.5">
+          {view === "chat"
+            ? (
+              <Badge variant="secondary">
+                {t("chat.sessions.count", { count: sessions.length })}
+              </Badge>
+            )
+            : null}
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={disabled}
+            onClick={() => onNewSession?.()}
+          >
+            <Plus data-icon="inline-start" />
+            {t("chat.sessions.new")}
+          </Button>
+        </div>
       </div>
       <Separator />
 
@@ -303,78 +329,108 @@ export function ChatSessionsMenu({
                 : visible.length === 0
                 ? <SessionListEmpty title={emptyTitle} />
                 : (
-                  <ItemGroup>
-                    {visible.map((session) => {
-                      const checked = selected.has(session.id);
-                      const title = session.title || session.id;
-                      return (
-                        <Item
-                          key={session.id}
-                          size="sm"
-                          variant={checked ? "muted" : "default"}
-                          className="w-full gap-2 px-2 py-1.5"
-                        >
-                          <ItemMedia>
-                            <Checkbox
-                              checked={checked}
-                              disabled={busy || disabled}
-                              onCheckedChange={() => toggleOne(session.id)}
-                              aria-label={t("chat.sessions.selectOne", {
-                                title,
-                              })}
-                            />
-                          </ItemMedia>
-                          <ItemContent className="min-w-0">
-                            <button
-                              type="button"
-                              className="min-w-0 max-w-full text-left"
-                              disabled={disabled}
-                              onClick={() => onOpenSession?.(session.id)}
-                            >
-                              <ItemTitle className="min-w-0 max-w-full">
-                                <span className="truncate">{title}</span>
-                                {session.source === "cursor"
-                                  ? (
-                                    <CliAgentBadge
-                                      kind="cursor"
-                                      label="Cursor"
-                                    />
-                                  )
-                                  : null}
-                                {currentSessionId &&
-                                    session.id === currentSessionId
-                                  ? (
-                                    <Badge variant="secondary">
-                                      {t("chat.sessions.currentBadge")}
-                                    </Badge>
-                                  )
-                                  : null}
-                              </ItemTitle>
-                              <ItemDescription>
-                                {formatSessionWhen(session.updatedAt)}
-                              </ItemDescription>
-                            </button>
-                          </ItemContent>
-                          <ItemActions>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              className="size-8"
-                              disabled={busy || disabled}
-                              onClick={() => void remove([session.id])}
-                              title={t("chat.sessions.deleteAria")}
-                              aria-label={t("chat.sessions.deleteOneAria", {
-                                title,
-                              })}
-                            >
-                              <Trash2 />
-                            </Button>
-                          </ItemActions>
-                        </Item>
-                      );
-                    })}
-                  </ItemGroup>
+                  <div
+                    className="flex flex-col"
+                    role="group"
+                    aria-label={t("chat.sessions.groupsAria")}
+                  >
+                    {groups.map((group) => (
+                      <SessionDisclosure
+                        key={`${group.recency}:${searching ? "q" : "idle"}`}
+                        label={t(RECENCY_KEY[group.recency])}
+                        count={group.sessions.length}
+                        initiallyOpen={searching ||
+                          group.recency !== "earlier" ||
+                          groups.length === 1}
+                      >
+                        <ItemGroup>
+                          {group.sessions.map((session) => {
+                            const checked = selected.has(session.id);
+                            const title = session.title || session.id;
+                            const when = formatSessionRelativeWhen(
+                              session.updatedAt,
+                              locale,
+                            );
+                            const whenFull = formatSessionWhen(
+                              session.updatedAt,
+                            );
+                            return (
+                              <Item
+                                key={session.id}
+                                size="sm"
+                                variant={checked ? "muted" : "default"}
+                                className="w-full gap-2 px-2 py-1.5"
+                              >
+                                <ItemMedia>
+                                  <Checkbox
+                                    checked={checked}
+                                    disabled={busy || disabled}
+                                    onCheckedChange={() =>
+                                      toggleOne(session.id)}
+                                    aria-label={t("chat.sessions.selectOne", {
+                                      title,
+                                    })}
+                                  />
+                                </ItemMedia>
+                                <ItemContent className="min-w-0">
+                                  <button
+                                    type="button"
+                                    className="min-w-0 max-w-full text-left"
+                                    disabled={disabled}
+                                    onClick={() => onOpenSession?.(session.id)}
+                                  >
+                                    <ItemTitle className="min-w-0 max-w-full">
+                                      <span className="truncate">{title}</span>
+                                      {session.source === "cursor"
+                                        ? (
+                                          <CliAgentBadge
+                                            kind="cursor"
+                                            label="Cursor"
+                                          />
+                                        )
+                                        : null}
+                                      {currentSessionId &&
+                                          session.id === currentSessionId
+                                        ? (
+                                          <Badge variant="secondary">
+                                            {t("chat.sessions.currentBadge")}
+                                          </Badge>
+                                        )
+                                        : null}
+                                    </ItemTitle>
+                                    {when
+                                      ? (
+                                        <ItemDescription title={whenFull}>
+                                          {when}
+                                        </ItemDescription>
+                                      )
+                                      : null}
+                                  </button>
+                                </ItemContent>
+                                <ItemActions>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    className="size-8"
+                                    disabled={busy || disabled}
+                                    onClick={() => void remove([session.id])}
+                                    title={t("chat.sessions.deleteAria")}
+                                    aria-label={t(
+                                      "chat.sessions.deleteOneAria",
+                                      { title },
+                                    )}
+                                  >
+                                    <Trash2 />
+                                  </Button>
+                                </ItemActions>
+                              </Item>
+                            );
+                          })}
+                        </ItemGroup>
+                      </SessionDisclosure>
+                    ))}
+                  </div>
                 )}
             </div>
 
@@ -400,30 +456,35 @@ export function ChatSessionsMenu({
                   ? t("chat.sessions.clearSelection")
                   : t("chat.sessions.selectAll")}
               </Button>
-              <div className="flex items-center gap-2">
-                <Badge variant="outline">
-                  {t("chat.sessions.selectedCount", { count: selected.size })}
-                </Badge>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="destructive"
-                  disabled={busy || disabled || selected.size === 0 ||
-                    !projectId}
-                  onClick={() => void remove([...selected])}
-                >
-                  {busy
-                    ? (
-                      <>
-                        <Spinner data-icon="inline-start" />
-                        {t("chat.sessions.deleting")}
-                      </>
-                    )
-                    : t("chat.sessions.deleteSelected", {
-                      count: selected.size,
-                    })}
-                </Button>
-              </div>
+              {selected.size > 0
+                ? (
+                  <div className="flex items-center gap-2">
+                    <Badge variant="outline">
+                      {t("chat.sessions.selectedCount", {
+                        count: selected.size,
+                      })}
+                    </Badge>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="destructive"
+                      disabled={busy || disabled || !projectId}
+                      onClick={() => void remove([...selected])}
+                    >
+                      {busy
+                        ? (
+                          <>
+                            <Spinner data-icon="inline-start" />
+                            {t("chat.sessions.deleting")}
+                          </>
+                        )
+                        : t("chat.sessions.deleteSelected", {
+                          count: selected.size,
+                        })}
+                    </Button>
+                  </div>
+                )
+                : null}
             </div>
           </>
         )}

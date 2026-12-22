@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   allRowsSelected,
   filterSessionRows,
+  formatSessionRelativeWhen,
   formatSessionWhen,
+  groupSessionsByRecency,
   pruneSessionSelection,
   toggleAllSessionSelection,
   toggleSessionSelection,
@@ -93,6 +95,54 @@ describe("chat-sessions-list: helper murni", () => {
     expect(formatSessionWhen("2026-01-02 03:04:05")).not.toBe("");
     expect(formatSessionWhen("2026-01-02T03:04:05Z")).not.toBe("");
   });
+
+  it("mengelompokkan sesi hari ini, kemarin, dan lebih lama", () => {
+    const now = new Date(2026, 11, 22, 18, 0, 0);
+    const grouped = groupSessionsByRecency([
+      { id: "today", updatedAt: new Date(2026, 11, 22, 8, 0, 0).toISOString() },
+      {
+        id: "yesterday",
+        updatedAt: new Date(2026, 11, 21, 18, 0, 0).toISOString(),
+      },
+      { id: "old", updatedAt: new Date(2026, 0, 2, 3, 4, 5).toISOString() },
+      { id: "broken", updatedAt: "" },
+    ], now);
+    expect(grouped.map((group) => group.recency)).toEqual([
+      "today",
+      "yesterday",
+      "earlier",
+    ]);
+    expect(grouped[0].sessions.map((row) => row.id)).toEqual(["today"]);
+    expect(grouped[1].sessions.map((row) => row.id)).toEqual(["yesterday"]);
+    expect(grouped[2].sessions.map((row) => row.id)).toEqual(["old", "broken"]);
+  });
+
+  it("waktu ringkas memakai jam, kemarin, atau tanggal pendek", () => {
+    const now = new Date(2026, 11, 22, 18, 0, 0);
+    expect(formatSessionRelativeWhen("", "id", now)).toBe("");
+    expect(formatSessionRelativeWhen("bukan tanggal", "en", now)).toBe("");
+    expect(
+      formatSessionRelativeWhen(
+        new Date(2026, 11, 22, 8, 15, 0).toISOString(),
+        "id",
+        now,
+      ),
+    ).not.toBe("");
+    expect(
+      formatSessionRelativeWhen(
+        new Date(2026, 11, 21, 8, 15, 0).toISOString(),
+        "en",
+        now,
+      ).toLowerCase(),
+    ).toContain("yesterday");
+    expect(
+      formatSessionRelativeWhen(
+        new Date(2026, 0, 2, 3, 4, 5).toISOString(),
+        "en",
+        now,
+      ),
+    ).not.toBe("");
+  });
 });
 
 describe("panel Kelola sesi chat", () => {
@@ -107,12 +157,16 @@ describe("panel Kelola sesi chat", () => {
   it("menyediakan cari, buka, hapus satu baris, dan hapus banyak", () => {
     expect(menu).toContain("filterSessionRows");
     expect(menu).toContain("toggleAllSessionSelection");
+    expect(menu).toContain("groupSessionsByRecency");
+    expect(menu).toContain("SessionDisclosure");
     expect(menu).toContain('t("chat.sessions.searchPlaceholder")');
-    expect(menu).toContain('t("chat.sessions.deleteOneAria"');
+    expect(menu).toContain("chat.sessions.deleteOneAria");
     expect(menu).toContain('t("chat.sessions.deleteSelected"');
     expect(menu).toContain('t("chat.sessions.view.agent")');
+    expect(menu).toContain('t("chat.sessions.new")');
     expect(menu).toContain("CliAgentSessionsList");
     expect(menu).toContain("onOpenSession");
+    expect(menu).toContain("onNewSession");
   });
 
   it("semua penghapusan lewat bulk-delete transaksional", () => {
@@ -171,6 +225,11 @@ describe("panel Kelola sesi chat", () => {
       "chat.sessions.selectOne",
       "chat.sessions.deleteOneAria",
       "chat.sessions.deleteOneConfirm",
+      "chat.sessions.needProject",
+      "chat.sessions.groupsAria",
+      "chat.sessions.group.today",
+      "chat.sessions.group.yesterday",
+      "chat.sessions.group.earlier",
     ];
     for (const key of keys) {
       expect(messages.id[key], `id:${key}`).toBeTruthy();

@@ -36,10 +36,11 @@ Tab **Sesi** di sidebar kanan (`ChatSessionsMenu`) punya dua tampilan
 **Chat** dan **Agent** (satu grup tombol). Tombol **Chat** di title bar membuka/menutup
 sidebar:
 
-1. Di **Agent**, pilih cakupan Workspace / Project / All — tiga tombol dalam satu segmented control
-   (`ToggleGroup`).
-2. Cari judul, cuplikan, atau path (`InputGroup`).
-3. Daftar dikelompokkan per workspace; setiap sesi adalah `Item` yang bisa diklik.
+1. Di **Agent**, cari judul, cuplikan, atau path (`InputGroup`).
+2. Cakupan Workspace / Project / All dan **Muat ulang** ada di bagian collapsible
+   (`<details>`), tetap terbuka secara default.
+3. Daftar dikelompokkan per workspace dalam `<details>` yang bisa dilipat; setiap sesi
+   adalah `Item` yang bisa diklik.
    Ikon Cursor / Antigravity (`CliAgentIcon`) memakai aset hitam di tema terang dan
    putih di tema gelap.
 4. Klik sesi untuk mengimpor transkrip ke `chat_sessions` di project yang cocok, menautkan

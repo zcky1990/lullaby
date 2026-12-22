@@ -9,6 +9,8 @@ export const cliSessions: MessageDict = {
   "cliSessions.search": "Cari sesi",
   "cliSessions.searchPlaceholder": "Judul, cuplikan, atau path…",
   "cliSessions.refresh": "Muat ulang",
+  "cliSessions.filters": "Cakupan dan muat ulang",
+  "cliSessions.groupsAria": "Sesi agent menurut workspace",
   "cliSessions.loading": "Memuat sesi…",
   "cliSessions.empty": "Tidak ada sesi Cursor atau Antigravity di cakupan ini.",
   "cliSessions.needProject": "Pilih project dulu, atau ganti cakupan ke Semua.",

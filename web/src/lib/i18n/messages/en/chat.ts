@@ -90,6 +90,11 @@ export const chat: MessageDict = {
     "Delete {count} chat sessions? This cannot be undone.",
   "chat.sessions.deleting": "Deleting…",
   "chat.sessions.manageEmpty": "No chat sessions yet.",
+  "chat.sessions.needProject": "Select a project first to see chat sessions.",
+  "chat.sessions.groupsAria": "Chat sessions by time",
+  "chat.sessions.group.today": "Today",
+  "chat.sessions.group.yesterday": "Yesterday",
+  "chat.sessions.group.earlier": "Older",
   "chat.sessions.manageFailed": "Failed to delete: {error}",
   "chat.sessions.currentBadge": "Open",
 

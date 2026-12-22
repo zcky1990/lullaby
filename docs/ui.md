@@ -28,8 +28,8 @@ menampilkan **nama project**.
 
 - **Chat** (`MessageSquare`) membuka/menutup sidebar kanan (`aria-pressed`). Kelola sesi ada di
   tab **Sesi** pada sidebar itu (`ChatSessionsMenu`): cari, buka, hapus satu/banyak, dan sesi
-  agent Cursor/Antigravity. Detail: `docs/features/chat-sessions.md`,
-  `docs/features/cli-sessions.md`.
+  agent Cursor/Antigravity. Daftar dikelompokkan dan bisa dilipat (`<details>`). Detail:
+  `docs/features/chat-sessions.md`, `docs/features/cli-sessions.md`.
 - Ukuran: bar **36 px** (`--titlebar-h` di `web/src/chrome.css`), tombol **24 px** (`size-6`), ikon
   **14 px** (`[&_svg]:size-3.5`). Tiap tombol punya `aria-label` + `title`; tombol Focus menyertakan
   hint `Cmd/Ctrl+Shift+D` (`LAYOUT_SHORTCUT`) dan tombol **Chat** adalah toggle
